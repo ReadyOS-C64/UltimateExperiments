@@ -1,6 +1,6 @@
 # C64 LLM - Little Language Model
 
-Both **v0.8** editions run the same three models in native 6502/6510 assembly. **Tiny 2.1** answers general questions, **C64PROGINFO** covers C64 hardware and programming, and **English to Japanese** translates beginner English to spaced romaji.
+The **v0.8 Ultimate** and **REU** editions run three models in native 6502/6510 assembly. **Tiny 2.1** answers general questions, **C64PROGINFO** covers C64 hardware and programming, and **English to Japanese** translates beginner English to spaced romaji. The **BASIC Edition** runs C64PROGINFO in Commodore BASIC V2.
 
 [Download and setup](DOWNLOAD.md) · [Technical details](TECHNICAL.md) · [Build from source](BUILD.md) · [Online guide](https://readyos-c64.github.io/UltimateExperiments/tiny21/)
 
@@ -10,6 +10,7 @@ Both **v0.8** editions run the same three models in native 6502/6510 assembly. *
 | --- | --- | --- | --- |
 | **Ultimate Edition** | C64 Ultimate at 64 MHz with a 16 MB REU | The PRG automatically loads the selected BIN from USB through Ultimate DOS, or reuses its verified REU copy. | [Ultimate ZIP](../downloads/Tiny21-v0.8-English-Japanese.zip) · [Setup](DOWNLOAD.md#ultimate-edition-setup) |
 | **REU Edition** | VICE or a C64 with a compatible REU of at least 1 MiB | You attach or restore one supplied `.REU` image yourself. The PRG identifies it and tells you which image to load when you switch. | [REU ZIP](https://github.com/ReadyOS-C64/UltimateExperiments/releases/download/v0.8-reu/C64LLM-v0.8-REU.zip) · [Setup](REU.md) |
+| **BASIC Edition** | VICE or a C64 with a compatible REU of at least 4 MiB. Use 64 MHz turbo on the Ultimate. | You attach or restore the supplied C64PROGINFO image before inference. | [BASIC ZIP](../downloads/Tiny21-v0.8-BASIC.zip) · [Setup](BASIC.md) |
 
 ## Run v0.8 on the C64 Ultimate
 

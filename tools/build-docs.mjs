@@ -53,9 +53,11 @@ tree('C77Cyberpunk77/screenshots','c77/screenshots');
 register('Tiny21/README.md','tiny21/index.md');
 register('Tiny21/FUTURE.md','tiny21/FUTURE.md');
 tree('Tiny21/docs','tiny21');
+register('Tiny21/basic/README.md','tiny21/BASIC.md');
 tree('Tiny21/screenshots','tiny21/screenshots');
 register('Tiny21/releases/Tiny21-v0.7-C64PROGINFO.zip','downloads/Tiny21-v0.7-C64PROGINFO.zip');
 register('Tiny21/releases/Tiny21-v0.8-English-Japanese.zip','downloads/Tiny21-v0.8-English-Japanese.zip');
+register('Tiny21/releases/Tiny21-v0.8-BASIC.zip','downloads/Tiny21-v0.8-BASIC.zip');
 const downloads=[
  ['ReadyFS/artifacts/readyfs/readyfs-overlay-lab.d81','downloads/readyfs-overlay-lab.d81'],
  ['ReadyFS/artifacts/readyfs/readyfs-lab.d81','downloads/readyfs-lab.d81'],

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>C64 LLM v0.8 BASIC Edition · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: C64 LLM v0.8 BASIC Edition"><link rel="stylesheet" href="../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout"><aside><nav aria-label="Documentation"><a href="../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../supereditor/index.html">Overview and downloads</a></li><li><a href="../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../supereditor/BUILD.html">Build and package</a></li><li><a href="../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../readyfs/index.html">Overview and downloads</a></li><li><a href="../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../dos64/index.html">Overview and downloads</a></li><li><a href="../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../dos64/BUILD.html">Build and tests</a></li><li><a href="../dos64/STATUS.html">Current status and limits</a></li><li><a href="../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../dos64/examples/index.html">Example applications</a></li><li><a href="../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../reusql/index.html">Overview and downloads</a></li><li><a href="../reusql/performance.html">Performance and staged queries</a></li><li><a href="../reusql/shell.html">Interactive shell</a></li><li><a href="../reusql/sql-language.html">SQL language</a></li><li><a href="../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../reusql/architecture.html">Architecture</a></li><li><a href="../reusql/memory-map.html">Memory map</a></li><li><a href="../reusql/public-api.html">Public API</a></li><li><a href="../reusql/storage-format.html">Storage format</a></li><li><a href="../reusql/export-format.html">Export format</a></li><li><a href="../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../c77/index.html">Overview and downloads</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="tiny21" open><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="index.html">Overview and downloads</a></li><li><a href="DOWNLOAD.html">Download and setup</a></li><li><a href="TECHNICAL.html">Technical details</a></li><li><a href="FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#c64-ultimate">C64 Ultimate</a></li><li><a href="#vice-or-other-c64-hardware">VICE or other C64 hardware</a></li><li><a href="#enter-questions">Enter questions</a></li><li><a href="#how-it-works">How it works</a></li><li><a href="#measured-performance">Measured performance</a></li><li><a href="#credits-and-license">Credits and license</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="BASIC.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="c64-llm-v08-basic-edition">C64 LLM v0.8 BASIC Edition</h1>
+<p>The BASIC Edition runs <strong>C64PROGINFO</strong>, the C64 hardware and programming model, in Commodore BASIC V2. The ZIP contains the tokenized <code>PROGINFO-BASIC.PRG</code>, the 4 MiB <code>PROGINFO-BASIC.REU</code> image, and the readable <code>PROGINFO.BAS</code> listing. The model covers the 6510, VIC-II, SID, CIA chips, KERNAL calls, BASIC V2, and assembly.</p>
+<p><strong>You need a compatible REU with at least 4 MiB.</strong> Load the supplied image at REU address zero before asking a question. The program checks for the image each time it starts. It uses the same preloaded image on hardware and in VICE.</p>
+<h2 id="c64-ultimate">C64 Ultimate</h2>
+<ol>
+<li>Unzip the package and copy <code>PROGINFO-BASIC.REU</code> and <code>PROGINFO-BASIC.PRG</code> to a USB drive. Any folder the Ultimate file browser can open is fine.</li>
+<li>In <strong>C64 and Cartridge Settings</strong>, enable <strong>RAM Expansion Unit</strong> and choose <strong>16 MB</strong>. In <strong>U64 Specific Settings</strong>, set <strong>Turbo Control</strong> to <strong>C64U Turbo Registers</strong>. The <strong>64 MHz</strong> turbo setting makes this edition practical to try on hardware.</li>
+<li>In the Ultimate file browser, highlight <strong>PROGINFO-BASIC.REU</strong>, press <strong>RETURN</strong>, and select <strong>Load into REU</strong>. This replaces the beginning of the REU. Save any REU contents you want to keep first.</li>
+<li>Highlight <strong>PROGINFO-BASIC.PRG</strong> and choose <strong>Load</strong>. When you return to the BASIC prompt, enter <code>POKE53297,143</code> to select <strong>64 MHz</strong>, then enter <code>RUN</code>.</li>
+<li>Wait for <strong>Model ready.</strong> Type <code>cpu?</code> and press <strong>RETURN</strong>. The reply is <code>A MOS 6510.</code> Short answers can take many minutes in BASIC.</li>
+</ol>
+<p>If the console asks for the image, load <strong>PROGINFO-BASIC.REU</strong> in the Ultimate browser and press <strong>RETURN</strong> in the console to check again.</p>
+<h2 id="vice-or-other-c64-hardware">VICE or other C64 hardware</h2>
+<ol>
+<li>In VICE&#39;s RAM Expansion Module settings, enable the REU, set its size to <strong>4096 KiB</strong>, and choose <code>PROGINFO-BASIC.REU</code> as the image. Leave image write-back disabled.</li>
+<li>Autostart <code>PROGINFO-BASIC.PRG</code> with <strong>Warp mode</strong> enabled.</li>
+<li>At <strong>Model ready.</strong>, type <code>cpu?</code> and press <strong>RETURN</strong>.</li>
+</ol>
+<pre><code class="language-sh">x64sc -reu -reusize 4096 -reuimage PROGINFO-BASIC.REU +reuimagerw \
+  -autostartprgmode 1 -warp -autostart PROGINFO-BASIC.PRG
+</code></pre>
+<p>On other C64 hardware, use your REU loader to restore the supplied raw image at <code>$000000</code>, then load and run the PRG. <a href="https://vice-emu.sourceforge.io/vice_7.html">VICE REU reference</a></p>
+<h2 id="enter-questions">Enter questions</h2>
+<p>Use <strong>DEL</strong> to edit and <strong>RETURN</strong> to submit. Each dot marks one processed question character. The reply then appears one character at a time. <strong>RUN/STOP</strong> returns to BASIC. Type <code>RUN</code> to start the console again.</p>
+<p>Input is normalized to lowercase ASCII for the model. The C64 editor uses mixed-case PETSCII for display, including <code>#$</code>, parentheses, comparison signs, and the native up arrow for BASIC exponentiation. Generated ASCII symbols the stock character set cannot display are shown as <code>?</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>Subject</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>cpu?</code></td>
+<td>Which CPU the C64 uses</td>
+</tr>
+<tr>
+<td><code>what is the resolution of c64 hires bitmap</code></td>
+<td>High-resolution bitmap dimensions</td>
+</tr>
+<tr>
+<td><code>where is the sid volume register</code></td>
+<td>SID master volume</td>
+</tr>
+<tr>
+<td><code>show assembler code to set border to red</code></td>
+<td>Register writes for the border color</td>
+</tr>
+</tbody></table>
+<p><a href="https://readyos-c64.github.io/UltimateExperiments/tiny21/#try-c64proginfo">More C64PROGINFO prompts and the programming demo</a></p>
+<h2 id="how-it-works">How it works</h2>
+<p>C64PROGINFO has 375,744 parameters and a 224-character context window. It was trained on 3,507 C64 facts and code examples expanded into alternate phrasings. The BASIC port uses the same released quantized weights as the assembly editions. The image builder applies each row&#39;s scale to its signed weights and writes the result in the C64 ROM&#39;s five-byte floating-point format.</p>
+<p>BASIC uses <code>POKE</code> to DMA one weight row at a time from the REU into a BASIC array. It evaluates dot products, RMS normalization, causal attention with the ROM&#39;s <code>EXP</code>, ReLU, and greedy character selection in interpreted BASIC. Each layer&#39;s cache retains the key and value vectors for every earlier character in the current question and answer. The engine reads those vectors back as it generates each new character.</p>
+<table>
+<thead>
+<tr>
+<th>REU address</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>$000000</code></td>
+<td>Original packed C64PROGINFO image</td>
+</tr>
+<tr>
+<td><code>$080000</code></td>
+<td>BASIC edition format marker</td>
+</tr>
+<tr>
+<td><code>$081000–$0BFFFF</code></td>
+<td>Expanded token, position, and normalization rows</td>
+</tr>
+<tr>
+<td><code>$100000–$2FFFFF</code></td>
+<td>Expanded weights, one 512 KiB bank per layer</td>
+</tr>
+<tr>
+<td><code>$300000–$3FFFFF</code></td>
+<td>Key and value caches, one 256 KiB bank per layer</td>
+</tr>
+</tbody></table>
+<p>The screen clock counts C64 jiffies at 60 per second. VICE in warp runs those emulated jiffies faster than real time.</p>
+<h2 id="measured-performance">Measured performance</h2>
+<p>The benchmark starts at <strong>RETURN</strong> and ends when inference completes, including the final step that ends the reply. Loading the REU image is outside the measurement. The test uses <code>cpu?</code> and checks for the full reply <code>A MOS 6510.</code></p>
+<table>
+<thead>
+<tr>
+<th>Machine</th>
+<th align="right">Host wall time</th>
+<th align="right">BASIC screen clock</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>C64 Ultimate, 64 MHz turbo, 16 MB REU</td>
+<td align="right">17m 08s</td>
+<td align="right">17m 07s</td>
+</tr>
+<tr>
+<td>VICE 3.10 <code>x64sc</code>, warp, 4 MiB REU, Apple M3 Max</td>
+<td align="right">1h 13m 28s</td>
+<td align="right">19h 05m 47s</td>
+</tr>
+</tbody></table>
+<p>Both machines ran the same PRG and REU image and returned the same answer. The Ultimate finished <strong>4.3× faster</strong>. It displayed the first character after 5m 11s. It rejected a cleared 16 MB REU and recognized the 4 MiB image after it was loaded separately at address zero. VICE ran in PAL mode with sound and drive 8 disabled. Its BASIC screen clock is emulated time.</p>
+<p><img loading="lazy" decoding="async" src="https://readyos-c64.github.io/UltimateExperiments/tiny21/screenshots/basic-ultimate-answer.png" alt="The BASIC Edition on the Ultimate displays cpu?, A MOS 6510., and the elapsed time"></p>
+<p><img loading="lazy" decoding="async" src="https://readyos-c64.github.io/UltimateExperiments/tiny21/screenshots/basic-vice-answer.png" alt="VICE warp displays the same prompt and answer with its emulated elapsed time"></p>
+<h2 id="credits-and-license">Credits and license</h2>
+<p>The project is distributed under the MIT license. C64 LLM originated as a port of <a href="https://github.com/WollyMonjac/Tiny-2.1">WollyMonjac’s Tiny 2.1 for Pentium/486 DOS</a>. C64PROGINFO training tools adapt parts of <a href="https://github.com/jaydarkseed757/c64-dungeon">jaydarkseed757’s c64-dungeon</a>. The ZIP includes both upstream notices.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../README.html">Build and publishing</a></footer></body></html>

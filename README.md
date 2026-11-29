@@ -30,10 +30,11 @@ A reconstructed dual-bank character ROM, a Cyberpunk palette, and clean/CRT gall
 
 ## C64 LLM
 
-Both v0.8 editions run Tiny 2.1, C64PROGINFO, and English-to-Japanese translation in native 6502/6510 assembly.
+The Ultimate and REU editions run Tiny 2.1, C64PROGINFO, and English-to-Japanese translation in native 6502/6510 assembly. The BASIC Edition runs the C64PROGINFO model in interpreted Commodore BASIC V2.
 
 - **Ultimate Edition** for a 64 MHz C64 Ultimate with a 16 MB REU. The PRG automatically loads the selected model from USB through Ultimate DOS. [Ultimate ZIP and setup](Tiny21/docs/DOWNLOAD.md#ultimate-edition-setup)
 - **REU Edition** for VICE or a C64 with a compatible REU of at least 1 MiB. You attach or restore the supplied model image into REU yourself. [REU ZIP and setup](Tiny21/docs/REU.md)
+- **BASIC Edition** for a C64 Ultimate, VICE, or a C64 with at least 4 MiB of compatible REU memory. Load the C64PROGINFO image before running the BASIC console. [BASIC ZIP](Tiny21/releases/Tiny21-v0.8-BASIC.zip) · [Setup](Tiny21/basic/README.md)
 
 [Project README](Tiny21/README.md) · [Technical details](Tiny21/docs/TECHNICAL.md) · [Download and setup](Tiny21/docs/DOWNLOAD.md) · [Japanese translation demo and examples](Tiny21/README.md#try-english-to-japanese)
 

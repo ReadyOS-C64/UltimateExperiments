@@ -81,6 +81,16 @@ python3 -m probe.package_reu --bundle build/reu-edition \
 
 [Run in VICE and switch models](REU.md)
 
+## Build the v0.8 BASIC Edition
+
+From the Tiny21 directory, use Python 3 and VICE's `petcat` utility. The builder tokenizes the BASIC V2 listing and expands the tracked C64PROGINFO model into the 4 MiB REU image.
+
+```sh
+python3 -m basic.build --out build/basic --zip build/Tiny21-v0.8-BASIC.zip
+```
+
+[BASIC Edition setup and design](BASIC.md)
+
 ## Development models with up to 255 positions
 
 The v0.7 group-eight core accepts T64M layout 4. Use a TNY2 checkpoint with

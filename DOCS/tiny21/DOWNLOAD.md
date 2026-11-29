@@ -2,12 +2,13 @@
 
 ## Choose your edition
 
-Both packages include Tiny 2.1, C64PROGINFO, and English-to-Japanese translation.
+The Ultimate and REU packages include Tiny 2.1, C64PROGINFO, and English-to-Japanese translation. The BASIC package includes C64PROGINFO.
 
 | Edition | What you need | Who loads the model | Download and setup |
 | --- | --- | --- | --- |
 | **Ultimate Edition** | C64 Ultimate with 64 MHz turbo, a 16 MB REU, and USB | The PRG automatically loads the selected BIN from USB through Ultimate DOS or reuses its verified copy in REU. | [Ultimate ZIP](../downloads/Tiny21-v0.8-English-Japanese.zip) · [Ultimate setup](#ultimate-edition-setup) |
 | **REU Edition** | VICE or a C64 with a compatible REU of at least 1 MiB and a way to restore REU images | You attach or restore one supplied `.REU` image at address zero. F1, F3, and F5 show the filename to load before you press **RETURN** to verify it. | [REU ZIP](https://github.com/ReadyOS-C64/UltimateExperiments/releases/download/v0.8-reu/C64LLM-v0.8-REU.zip) · [VICE and hardware setup](REU.md) |
+| **BASIC Edition** | VICE or a C64 with a compatible REU of at least 4 MiB. Use 64 MHz turbo on the Ultimate. | You attach or restore the ready-to-run C64PROGINFO image at address zero. | [BASIC ZIP](../downloads/Tiny21-v0.8-BASIC.zip) · [VICE and hardware setup](BASIC.md) |
 
 ## Ultimate Edition setup
 

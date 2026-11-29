@@ -192,12 +192,32 @@ with zipfile.ZipFile(ultimate_zip) as archive:
         if archive.read(model) != (ROOT / 'Tiny21/models' / model).read_bytes():
             errors.append(f'C64 LLM v0.8 ZIP differs from the project model: {model}')
     ultimate_readme = archive.read('README.md').decode()
+basic_zip = ROOT / 'Tiny21/releases/Tiny21-v0.8-BASIC.zip'
+if basic_zip.read_bytes() != (DOCS / 'downloads' / basic_zip.name).read_bytes():
+    errors.append('C64 LLM BASIC Pages download differs from the project ZIP')
+with zipfile.ZipFile(basic_zip) as archive:
+    expected = {'PROGINFO-BASIC.PRG', 'PROGINFO-BASIC.REU', 'PROGINFO.BAS',
+                'README.md', 'LICENSE', 'LICENSE-TINY21.txt', 'LICENSE-C64-DUNGEON.txt'}
+    if set(archive.namelist()) != expected or len(archive.namelist()) != len(expected):
+        errors.append('C64 LLM BASIC package member allowlist')
+    if archive.testzip() is not None:
+        errors.append('C64 LLM BASIC package CRC failure')
+    model = (ROOT / 'Tiny21/models/C64PROGINFO.BIN').read_bytes()
+    reu = archive.read('PROGINFO-BASIC.REU')
+    if len(reu) != 4 << 20 or not reu.startswith(model) or reu[0x80000:0x80008] != b'PBAS01\r\n':
+        errors.append('C64 LLM BASIC image must contain the C64PROGINFO model and BASIC marker')
+    if not archive.read('PROGINFO-BASIC.PRG').startswith(b'\x01\x08'):
+        errors.append('C64 LLM BASIC PRG must load at the BASIC program start address')
+    for member, source in (('README.md', 'README.md'), ('PROGINFO.BAS', 'proginfo.bas')):
+        if archive.read(member) != (ROOT / 'Tiny21/basic' / source).read_bytes():
+            errors.append(f'C64 LLM BASIC package differs from source: {member}')
 tiny_guide = (DOCS / 'tiny21/DOWNLOAD.html').read_text()
 reu_zip = 'https://github.com/ReadyOS-C64/UltimateExperiments/releases/download/v0.8-reu/C64LLM-v0.8-REU.zip'
 for name in ('tiny21/index.html', 'tiny21/DOWNLOAD.html'):
     links = pages[DOCS / name].refs
-    if f'../downloads/{ultimate_zip.name}' not in links or reu_zip not in links:
-        errors.append(f'{name}: link to both the Ultimate and REU edition ZIPs')
+    expected = {f'../downloads/{ultimate_zip.name}', reu_zip, f'../downloads/{basic_zip.name}', 'BASIC.html'}
+    if expected.difference(links):
+        errors.append(f'{name}: link to all three edition ZIPs and BASIC setup')
 for guide in (tiny_readme, ultimate_readme, tiny_guide):
     if any(text not in guide for text in ('64 MHz', '16 MB', 'USB1', 'TINY64-MODELS', 'F1', 'F3')):
         errors.append('C64 LLM setup guide is missing installation or model-switching instructions')
