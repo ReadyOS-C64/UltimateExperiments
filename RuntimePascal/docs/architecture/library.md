@@ -12,7 +12,7 @@ The library keeps one directory slot per published unit. It records the unit nam
                                 for slot/ordinal            after F1 or F6
 ```
 
-A gate is a three-byte absolute JMP. Cross-unit callers JSR to this gate and the callee returns to the caller using the original JSR return address. The extra JMP takes three 6510 cycles. Same-unit calls relocate directly to the image offset of their target. The gate address depends on the registered slot and the export ordinal, and the current jump target depends on code placement.
+A gate is a three-byte absolute JMP. Cross-unit callers JSR to this gate and the callee returns to the caller using the original JSR return address. The extra JMP takes three 6510 cycles. Same-unit calls relocate directly to the image offset of their target. The gate address depends on the registered slot and the export ordinal, and the current jump target depends on code placement. [Measured call costs](timing.md#repeated-dll-calls) show how that jump affects a tight loop.
 
 ## When the linker can bind a call
 

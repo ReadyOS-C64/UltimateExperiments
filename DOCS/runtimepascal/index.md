@@ -14,6 +14,7 @@ Runtime Pascal is an editor, native Pascal and 6510 assembler compiler, and live
 | Learn by building a Pascal application and mixing in 6510 assembly | [Tutorial book](tutorial/README.md) |
 | Look up a language rule, directive, key, or error | [Reference](reference/README.md) |
 | Trace a call through the ABI, allocator, or REU | [Architecture and ABI](architecture/README.md) |
+| Compare first Build, rebuild, and repeated DLL call timings | [Measured performance](architecture/timing.md) |
 | See actual edit, build, error, run, and disk-load screens | [Gallery](gallery.md) |
 | Build the PRGs and signed D81 from the repository | [Build and release](build.md) |
 

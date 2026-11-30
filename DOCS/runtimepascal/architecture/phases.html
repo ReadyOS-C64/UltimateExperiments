@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Phase ownership and memory profiles · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Phase ownership and memory profiles"><link rel="stylesheet" href="../../style.css"></head>
-<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#follow-an-f1-build">Follow an F1 Build</a></li><li><a href="#pascal-overflow-and-the-routine-archive">Pascal overflow and the routine archive</a></li><li><a href="#backing-and-placement">Backing and placement</a></li><li><a href="#source-and-runtime-coexistence">Source and runtime coexistence</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="phases.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="phase-ownership-and-memory-profiles">Phase ownership and memory profiles</h1>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="README.html">Architecture and ABI</a></li><li><a href="timing.html">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#when-the-window-changes-hands">When the window changes hands</a></li><li><a href="#main-images-helper-packets-and-caches">Main images, helper packets and caches</a></li><li><a href="#follow-an-f1-build">Follow an F1 Build</a></li><li><a href="#pascal-overflow-and-the-routine-archive">Pascal overflow and the routine archive</a></li><li><a href="#backing-and-placement">Backing and placement</a></li><li><a href="#source-ownership-by-phase">Source ownership by phase</a></li><li><a href="#what-a-run-reacquires">What a Run reacquires</a></li><li><a href="#what-to-count-in-a-trace">What to count in a trace</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="phases.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="phase-ownership-and-memory-profiles">Phase ownership and memory profiles</h1>
 <p><a href="README.html">Architecture index</a></p>
-<p>The work area beginning at <code>$4000</code> changes owner as the shell moves between Edit, Parse, Emit, Run, and Disk. All five commands have their own code and scratch requirements. The resident shell holds the state each command needs to leave behind, including the live unit directory, the source&#39;s logical length, and the editor’s caret and search query.</p>
+<p>The work area beginning at <code>$4000</code> changes owner as the shell moves between Edit, Parse, Emit, Run, and Disk. The resident shell outlives those images. It holds the dispatch code and keeps the live unit directory, source length, caret and Find query available across commands. The active phase identifies the code in the window, even while the shell is waiting for a key.</p>
 <pre><code class="language-text">           resident shell, phase dispatcher and registry
                   │          owns handoff          │
                   └──────────────┬─────────────────┘
@@ -18,6 +18,129 @@
    linked units         canonical DLLs         Assembly macro SEQ files
                        allocated state
 </code></pre>
+<h2 id="when-the-window-changes-hands">When the window changes hands</h2>
+<p>The resident dispatcher compares the requested phase with <code>active_overlay</code>. A matching phase can enter immediately. On a change, the dispatcher first synchronizes ownership of any extended source. For an incoming phase other than Run, it parks DLL placements in the ranges the phase needs and invalidates transient Run providers when required. It then transfers or decodes the incoming image and calls its entry. The old Edit, Compile, Run, or Disk entry has already yielded to resident code. This makes a single window safe to reuse synchronously.</p>
+<table>
+<thead>
+<tr>
+<th>Trigger</th>
+<th>Sequence of requested phases</th>
+<th>What happens at the boundary</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Ctrl-E, Ctrl-G from the shell, or a text entry key</td>
+<td>Edit</td>
+<td>Restore the source extension if necessary. Start the editor or move to the stored diagnostic position. Cursor movement and Find stay in Edit.</td>
+</tr>
+<tr>
+<td>F1 from the shell</td>
+<td>Parse → Emit → resident Link</td>
+<td>Shift long source to its compiler backing. Parse leaves declarations and body descriptions for Emit. A Parse error stops before Emit. Successful Emit passes its candidate to Link for validation and publication.</td>
+</tr>
+<tr>
+<td>F1 from Edit</td>
+<td>Edit → Parse → Emit → resident Link → Edit</td>
+<td>The editor yields before compilation. The shell always requests Edit for the result, including after a Parse, Emit or Link failure.</td>
+</tr>
+<tr>
+<td>F3 from the shell</td>
+<td>Run</td>
+<td>Validate selection and scalar entry first in the resident shell. A rejected entry can return before fetching Run. Activate dependencies and execute the native entry. The shell usually keeps Run active for the next F3.</td>
+</tr>
+<tr>
+<td>F3 from Edit</td>
+<td>Edit → Run → Edit</td>
+<td>The editor yields, Run supplies the result or status, and the shell re-enters the editor to restore its view and repaint the footer.</td>
+</tr>
+<tr>
+<td>Ctrl-F from the shell</td>
+<td>Disk → Run</td>
+<td>Disk owns the prompt for a named export and arguments. A successful selection enters Run. Cancelling stops in the prompt phase. Ctrl-F inside Edit goes to Find.</td>
+</tr>
+<tr>
+<td>F2, F4, Ctrl-K or a DLL disk command</td>
+<td>Disk</td>
+<td>Restore long source where applicable. Use IEC for the selected source or object operation. Ctrl-K from Edit requests Edit again after the save.</td>
+</tr>
+<tr>
+<td>F6, Ctrl-R, Ctrl-U, F8, or Ctrl-W from the shell</td>
+<td>Resident operation</td>
+<td>Release linked RAM, park one DLL, remove a unit, change selection, or list the directory. These operations can change the library with the current window image still installed.</td>
+</tr>
+<tr>
+<td>F7 or Ctrl-B from ReadyOS</td>
+<td>Resident suspend</td>
+<td>Park execution pages and stage the app snapshot. On resume the shell invalidates the active-phase marker and fetches the next requested image.</td>
+</tr>
+</tbody></table>
+<p>Link is resident and uses additional checked tools where needed. It has no phase number of its own. Returning to the shell does not by itself reload the window. For example, a successful shell F1 usually leaves Emit active. The next F1 still requests Parse first, so a <strong>warm Build</strong> can reload both main images even when it benefits from their REU caches.</p>
+<pre><code class="language-text">Editor F1          Parse result    Emit result     Link outcome      Editor again
+   yield ────→ resident → Parse ────→ Emit ────────→ publish ────────→ redraw
+                            │             │             │
+                            └─ error ─────┴── error ─────┴──────────→ redraw
+
+Editor F3          Root and entry check       Native execution      Editor again
+   yield ────→ resident ───────────────→ Run → gates → return ─────→ redraw
+</code></pre>
+<p><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/resident.asm">Resident dispatcher and Build entry</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/standalone.asm">Shell and editor handoffs</a> · <a href="readyos.html#cold-entry-suspend-and-re-entry">ReadyOS suspend</a></p>
+<h2 id="main-images-helper-packets-and-caches">Main images, helper packets and caches</h2>
+<p>Keeping the requested phase active reuses the installed CPU code. On a phase change, a valid decoded cache lets the loader DMA an uncompressed image straight from REU to <code>$4000</code>. If the decoded cache is unavailable, the loader reads the packed seed to a staging address and decodes it in CPU RAM. With compiler backing, it writes that newly decoded image back to REU and marks the cache valid. Run reads its raw 127-byte image directly from the primary extent.</p>
+<table>
+<thead>
+<tr>
+<th>Main image</th>
+<th align="right">Standalone seed</th>
+<th align="right">Standalone decoded fetch</th>
+<th align="right">ReadyOS seed</th>
+<th align="right">ReadyOS decoded fetch with backing</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Edit</td>
+<td align="right">1,376 B</td>
+<td align="right">1,787 B</td>
+<td align="right">1,375 B</td>
+<td align="right">1,784 B</td>
+</tr>
+<tr>
+<td>Parse</td>
+<td align="right">3,105 B</td>
+<td align="right">4,054 B</td>
+<td align="right">3,041 B</td>
+<td align="right">4,036 B</td>
+</tr>
+<tr>
+<td>Emit</td>
+<td align="right">2,896 B</td>
+<td align="right">4,154 B</td>
+<td align="right">2,775 B</td>
+<td align="right">4,209 B</td>
+</tr>
+<tr>
+<td>Run</td>
+<td align="right">127 B raw</td>
+<td align="right">127 B raw</td>
+<td align="right">127 B raw</td>
+<td align="right">127 B raw</td>
+</tr>
+<tr>
+<td>Disk</td>
+<td align="right">1,184 B</td>
+<td align="right">1,452 B</td>
+<td align="right">1,166 B</td>
+<td align="right">1,421 B</td>
+</tr>
+</tbody></table>
+<p>These are main-image lengths from the signed PRG descriptors and cache symbols. A seed load includes the decoder&#39;s CPU work, and making a new decoded cache adds a write in the opposite direction. The table excludes source parking, Parse helpers, Assembly subtools, checked stock reads, Publish, and DLL or provider activation. Warm reads can move <strong>more bytes</strong> per image than the packed path while saving decode time.</p>
+<ul>
+<li><strong>Cold boot with backing.</strong> The bootstrap installs the immutable seeds in REU and prepares the backed Edit cache and Parse helper caches at startup. Main Parse, Emit and Disk caches can be populated on use. The first command therefore need not be the first time its code has been decoded.</li>
+<li><strong>Backed ReadyOS.</strong> Like standalone, it can retain the decoded main images and displaced compiler records. Its optional work bank is owned by the application and stays allocated across a normal launcher return. The app&#39;s primary snapshot bank holds a separate set of resources.</li>
+<li><strong>Bankless ReadyOS.</strong> Edit, Parse, Emit, and Disk still start from packed REU seeds when the active window changes. The resident fallback Parse support keeps some helper regions in CPU RAM. Other packets can come from the signed disk or, where supported and verified, from a scoped REU cache. This profile retains the canonical DLL cache even though it lacks the extra compiler bank.</li>
+<li><strong>Parse helper reloads.</strong> Loading Parse also makes its scanner and lookup helpers available. The backed loader restores displaced helper ranges from the compiler bank. If a DLL placement has used the app-managed high RAM above the ReadyOS shim, the load includes the affected high Parse code. The bankless path expands its packed scanner and lookup seed and uses its resident helper set.</li>
+<li><strong>Feature-specific workers.</strong> A phase may need further tools after entry. Examples include Assembly macro expansion, layout and typed call verification, private ordinal compilation and aggregate Record handling. The signed build uses checked packaged stocks for some of these workers. For example, <code>RPTYPE</code> supplies the ReadyOS typed qualifier. A valid packet in a supported REU cache can avoid opening the file. A cache miss or a workspace conflict can require an IEC read. This read is a subtool operation, independent of which main phase owns <code>$4000</code>.</li>
+</ul>
+<p><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/compilerunpack.asm">Overlay unpack and cache writeback</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/bootstrap.asm">Cold seeding</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/asmemit.asm">Assembly helper loader</a></p>
 <h2 id="follow-an-f1-build">Follow an F1 Build</h2>
 <ol>
 <li><strong>Save the context and open the compiler map.</strong> The resident Build entry resets the previous diagnostic, records the incoming 6510 memory configuration, and makes the compiler&#39;s RAM under BASIC visible. A source line in the editor keeps its logical byte offset even when its bytes move.</li>
@@ -31,7 +154,9 @@
 <h2 id="pascal-overflow-and-the-routine-archive">Pascal overflow and the routine archive</h2>
 <p>The ordinary Parse path stores compiler records in parallel CPU tables. The parser tracks up to 176 term and 160 statement records in this workspace. Short units use it directly and avoid the archive cost. A backed build can retry with per-routine records when the aggregate table fills after earlier routines have used it. It preserves unit-wide call keys and body summaries, and Emit restores the live routine records that it needs. The branch mode lane records widening decisions between Emit passes.</p>
 <p>The same physical tables impose the per-unit ceiling on bankless ReadyOS. A single, very large routine must still fit its routine tables in a backed session. Source capacity, statement capacity, import capacity and object payload capacity are independent. A short source can legitimately run out of one of the other budgets.</p>
+<p>On a paged Parse retry, each completed routine writes its live columns to an archive slot before the CPU tables are cleared for the next routine. The slot reserves <code>$0A00</code> bytes. There are nine byte-per-term columns and six byte-per-statement columns, so a routine at both table limits uses <code>9 × 176 + 6 × 160 = 2,544</code> archived bytes. DMA transfers only the initialized prefix of each column. The Emit walk restores the current routine into those CPU tables and can write back updated branch modes if relaxation needs another pass. The archive is for the current Build and can be reused by backed Edit once that Build returns.</p>
 <p>The assembler expands macro invocations before its layout iterations. The expanded view and diagnostic position mapping let layout iterate over the same source. The first layout assumes short forms for dotted branches. The next pass checks their signed displacements against the complete layout and widens the ones that need it. Widening can move a second target out of range, so layout repeats until no further branch widens. Local routines reachable from actual code or retained address tables feed emission. Assembly and Pascal each finish in the same object format and publication machinery.</p>
+<p><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/termarchive.asm">Routine archive and DMA columns</a> · <a href="objects.html">Canonical objects and relocation</a></p>
 <h2 id="backing-and-placement">Backing and placement</h2>
 <table>
 <thead>
@@ -64,17 +189,82 @@
 <p>All three profiles have eight directory slots and a maximum payload of 511 bytes per DLL. The placement totals count distinct eligible CPU pages. The allocator can use 4,608 bytes of fixed placement plus up to 7,168 borrowed bytes with compiler backing. Bankless ReadyOS has 2,048 borrowed bytes. The directory has 27 placement entries, some of which describe page pairs. The number of entries and the number of physical pages describe different constraints.</p>
 <p>The verified stress example fills all eight slots with units of 22 source lines each. The 176-line backed variant used 3,084 bytes of source and 3,406 bytes of object payload. The 176-line bankless variant used 2,892 bytes of source and 2,302 payload bytes. Source shape and emitted size determine how much a session can hold. Expressions, named imports, metadata, initializers and relocations can reach their limits independently.</p>
 <p>One additional constraint lies in REU. Bankless ReadyOS has a shared extension pool of four pages, represented as eight half-pages. Eligible extensions with a prefix of at most 128 bytes can use halves. A full extension takes a whole page. Four full extensions exhaust that pool even when directory slots remain available. Profiles with compiler backing have an overflow mechanism.</p>
-<h2 id="source-and-runtime-coexistence">Source and runtime coexistence</h2>
-<p>The first nine source pages begin at <code>$8000</code>. With compiler backing, Edit and Disk can use twelve extra pages beginning at <code>$8900</code>. Parse and Run need that aperture for compiler helpers or linked DLLs. The resident dispatcher parks the populated extension and its terminator in REU while those phases own the space. On Edit or Disk entry it reclaims any overlapping linked pages, then restores the bytes.</p>
-<p>A long-source Parse can map parked source into an idle section of the arena beneath BASIC, while preserving the prior owner through a scoped exchange. Diagnostics refer to logical source offsets. Code that changes a processor mapping or writes into one of these ranges without using the corresponding phase path can violate both ownership contracts.</p>
-<p>On entering Run, the resident code installs the small runner and activates the required providers and modules. When another phase needs borrowed placement pages, it parks any live DLL whose current image overlaps those pages. The permanent directory and cached canonical object let the next Run bind the gate again. Declared mutable state has a separate backing and lifetime.</p>
-<h3 id="what-the-cache-actually-saves">What the cache actually saves</h3>
-<ul>
-<li><strong>Tool seed and decoded tool cache.</strong> A packed seed can be staged and decoded when an overlay is cold. With a compiler backing extent, a decoded tool can be reused while valid. Re-entering the active phase can skip loading altogether. Disk is also an overlay.</li>
-<li><strong>Canonical object cache.</strong> This independent REU cache holds the object the compiler emitted or the disk loader verified. It reconstructs executable code as needed and retains the original relocation operands.</li>
-<li><strong>Runtime providers.</strong> Activation combines demand from the reachable DLL graph. Some provider code is resident, while larger slices can be mounted only for a root that needs them.</li>
-<li><strong>Source and mutable state.</strong> The editor parks long source when its extension window changes owner. Buffer, Heap, aggregate and scalar state use their own backing and ownership rules.</li>
-</ul>
-<p>A checked stock disk read can dominate warm Build time on a bankless host. Treat first Build, repeated Build, tool cache recovery and Run activation as separate cases in a stopwatch. Include disk I/O, DMA size and host profile in any reported number.</p>
-<p><a href="library.html">DLL lifecycle</a> · <a href="readyos.html">ReadyOS ownership and debugging</a></p>
+<h2 id="source-ownership-by-phase">Source ownership by phase</h2>
+<p>The first nine source pages begin at <code>$8000</code>. With compiler backing, Edit and Disk can use twelve extra pages beginning at <code>$8900</code>, through <code>$94FF</code>. A source of up to <code>$08FF</code> text bytes and its terminal zero fits in the first nine pages, so it gives the dispatcher no extension to move.</p>
+<table>
+<thead>
+<tr>
+<th>Requested phase</th>
+<th>Owner of a populated extension</th>
+<th>Exact transfer trigger</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Edit or Disk</td>
+<td>Contiguous CPU source at <code>$8900</code></td>
+<td>If parked in REU, park overlapping linked DLL pages first, then fetch the occupied source pages.</td>
+</tr>
+<tr>
+<td>Parse, Emit, or Run</td>
+<td>Compiler REU source backing</td>
+<td>If contiguous in CPU RAM, save the occupied source pages, including the page containing the terminal zero. These phases can reuse the old CPU aperture.</td>
+</tr>
+<tr>
+<td>Another phase in the same row</td>
+<td>Current owner</td>
+<td>Leave the extension where it is. Parse → Emit therefore needs no extension handoff.</td>
+</tr>
+</tbody></table>
+<p>For a 3,000-byte source, the extension occupies three pages. Edit → Parse does one 768-byte C64-to-REU transfer for the extension at the phase boundary. Emit inherits that parked representation. Reopening Edit requires the matching 768-byte REU-to-C64 restore. Additional Parse and Emit transfers depend on the frontend and its needs.</p>
+<p>Backed Pascal Parse reads the contiguous prefix directly. It exchanges a portion of the aggregate arena with REU to preserve its runtime owner, then makes parked source bytes visible from CPU <code>$AA00</code> onward. The signed standalone map preloads up to nine extension pages and uses the last of those pages at <code>$B200</code> as the cache for the remaining logical pages. Backed ReadyOS uses a single page at <code>$AA00</code> for the whole extension, fetching a different logical page as needed. Both use logical source offsets so diagnostics still point to the editor&#39;s text. The compiler returns the arena loan after Parse, including after a retry or a failure, before entering Emit. The Assembly body reader can fetch one parked source page into <code>$5500</code> when it crosses a logical page boundary.</p>
+<p>The backed editor can also claim reusable compiler space on the first text change, rather than fetching it for every keystroke. On the first insertion or deletion it exchanges its aggregate arena with REU and holds that loan during Edit. It restores the displaced runtime bytes before yielding to the resident shell for Build, Run or another command. Ordinary navigation and Find use the editor&#39;s own state.</p>
+<p><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/sourceswap.asm">Source extension switch</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/parsearena.asm">Pascal source mapping</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/editarena.asm">Editor and parser arena loans</a></p>
+<h2 id="what-a-run-reacquires">What a Run reacquires</h2>
+<p>The raw runner image is only the entry and exit code for Run. Once the selected export passes the resident checks, Run activates the transitive closure of its DLL slots. It restores only parked members of that graph, checks their REU objects, chooses CPU placement, reapplies relocations and retargets the stable gates. It also activates the provider slices required by that closure. A warm root can reuse a recorded runnable closure while its placements and providers remain valid. Runtime operations such as REU array or Heap access can still issue their own DMA.</p>
+<p>Which code must be reclaimed depends on the next phase. In the signed layout, <code>$4300–$48FF</code> includes three pairs available during Run. The initial Edit load reaches into the two pairs beginning at <code>$4300</code> and <code>$4500</code>, as does Disk. Parse and Emit reclaim all three pairs and can also use the helper and compiler arenas, with source and table occupancy checked separately. A later subtool can claim further pages. Reclaiming a linked range parks its affected DLL and turns those gates inactive. Its canonical code is already in REU from publication, ready for relinking.</p>
+<table>
+<thead>
+<tr>
+<th>Data or code</th>
+<th>Where its lifetime lives</th>
+<th>Effect of switching to Edit, Parse, Emit or Disk</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Directory, signatures, dependency bits, selection and gate addresses</td>
+<td>Resident CPU data</td>
+<td>Continue to identify the live library.</td>
+</tr>
+<tr>
+<td>Canonical object bytes</td>
+<td>Per-slot REU entries, with shared or backed extension space</td>
+<td>Remain available for verified restore and disk saving.</td>
+</tr>
+<tr>
+<td>Linked native bytes and private image scratch</td>
+<td>Claimed CPU execution pages</td>
+<td>An overlapping image can be parked and rebuilt from its canonical bytes. Scratch in that image follows the placement.</td>
+</tr>
+<tr>
+<td>Working unit scalars and owned aggregates</td>
+<td>Separate CPU or REU state according to the declaration</td>
+<td>Checked loans return displaced values before Run. Successful replacement creates the new unit&#39;s declared state.</td>
+</tr>
+<tr>
+<td>Buffer and Heap working bytes</td>
+<td>Per-unit Buffer and session Heap backing</td>
+<td>Provider code can be evicted independently. The active Buffer owner and dirty data follow the Buffer handoff. Live Heap handles remain valid across normal phase switches.</td>
+</tr>
+<tr>
+<td>Hardware stack, parameters and invocation locals</td>
+<td>The running call and its frame</td>
+<td>The call completes before the shell switches. New calls build new frames.</td>
+</tr>
+</tbody></table>
+<p>For a quick distinction, run a near/REU counter DLL, press F6, and run it again. F6 clears linked placements and runnable marks, so the second F3 restores the object from REU even if the 127-byte runner is still active. The declared counter advances from its current value. If the next operation were F1, it would use the same resident directory to resolve imports while borrowing code pages for the compiler.</p>
+<p><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/cache.asm">Run and closure activation</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/runproviders.asm">Provider invalidation</a> · <a href="library.html">Library state and replacement</a></p>
+<h2 id="what-to-count-in-a-trace">What to count in a trace</h2>
+<p>Record the starting phase, whether the app has compiler backing, and whether the source extension is parked. Watch <code>overlay_load</code> and the descriptor alongside <code>$DF01</code>, the REU command register. <code>$90</code> saves to REU, <code>$91</code> fetches to CPU, and <code>$92</code> exchanges the two ranges. Trace each group&#39;s address, size and purpose. Source movement, main-image loads, helper loads and runtime activation can all occur during one resident command. Count IEC file activity separately from REU DMA.</p>
+<p>An isolated main-image DMA is only part of the cost. A cold CPU decode, archive spill, or checked stock disk read can cost more than the image load itself. Compare a shell F1 and an Edit F1 with their own start and end points, then isolate a warm F3 and an F6 → F3 restore if you need compiler and runtime figures side by side.</p>
+<p><a href="library.html">DLL lifecycle</a> · <a href="readyos.html">ReadyOS ownership and debugging</a> · <a href="timing.html">Measured Build and call performance</a></p>
 </main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

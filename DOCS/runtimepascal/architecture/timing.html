@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Measured Build and DLL call performance · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Measured Build and DLL call performance"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="README.html">Architecture and ABI</a></li><li><a href="timing.html" aria-current="page">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#compiling-a-500-line-module">Compiling a 500-line module</a></li><li><a href="#repeated-dll-calls">Repeated DLL calls</a></li><li><a href="#reproduce-the-measurements">Reproduce the measurements</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="timing.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="measured-build-and-dll-call-performance">Measured Build and DLL call performance</h1>
+<p><a href="README.html">Architecture index</a> · <a href="phases.html">Phase ownership and memory profiles</a></p>
+<p>Build time and runtime call time measure different paths. F1 enters the compiler, mounts and runs its phases, and publishes a candidate. F3 activates the selected dependency graph before it enters the first export. Once the graph is active, an imported call follows the linked gate from the caller to the provider.</p>
+<p>The fixtures run on the signed Runtime Pascal disk in VICE 3.10&#39;s cycle-accurate C64 emulator. Use the PAL clock of 985,248 cycles per second to convert the emulated measurements on this page. A host running VICE at warp speed can finish the test in a different amount of wall time. <a href="https://vice-emu.sourceforge.io/vice_17.html">VICE C64 clock rates</a></p>
+<h2 id="compiling-a-500-line-module">Compiling a 500-line module</h2>
+<p>The source line count describes physical lines after conversion to C64 line endings. Source bytes, parsed records, emitted code, initializers and canonical object payload are separate budgets. A 500-line source with comments, data, or short statements can fit where 500 statements that each emit a sequence of instructions hit a compiler or object limit.</p>
+<p>The 5,375-byte source buffer applies to standalone and backed ReadyOS. Bankless ReadyOS allows 2,303 normalized source bytes. Each DLL has a maximum compiled payload of 511 bytes. The <a href="phases.html#backing-and-placement">phase guide</a> gives the placement and overlay constraints for each profile.</p>
+<p>The stopwatch starts at the resident F1 Build entry and stops when it returns to the shell. It includes Parse, Emit, validation, publication, and any stock transfers or IEC reads those stages request. F2 has already loaded the source, and the shell draws its completion message after the stop. First Build uses a fresh VICE session for each fixture. The next F1 immediately rebuilds the same source in the same session, where the compiler can reuse eligible caches and replace the currently published unit. VICE used an emulated 1581 with true drive enabled. <a href="https://vice-emu.sourceforge.io/vice_12.html">VICE stopwatch</a></p>
+<table>
+<thead>
+<tr>
+<th>500-line module</th>
+<th>Normalized source</th>
+<th align="right">DLL payload</th>
+<th align="right">Run result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Pascal table</td>
+<td>1,438 B, 400 initialized array entries and one array lookup</td>
+<td align="right">443 B</td>
+<td align="right">$09</td>
+</tr>
+<tr>
+<td>Native Assembly increment sequence</td>
+<td>2,083 B, 493 explicit instructions</td>
+<td align="right">497 B</td>
+<td align="right">$EB</td>
+</tr>
+</tbody></table>
+<table>
+<thead>
+<tr>
+<th>PAL profile</th>
+<th>Fixture</th>
+<th align="right">First F1</th>
+<th align="right">Immediate rebuild</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Standalone, 128 KiB REU</td>
+<td>Pascal</td>
+<td align="right">61,719,676 cycles · <strong>62.64 s</strong></td>
+<td align="right">1,491,213 cycles · <strong>1.51 s</strong></td>
+</tr>
+<tr>
+<td>Standalone, 128 KiB REU</td>
+<td>Assembly</td>
+<td align="right">72,603,156 cycles · <strong>73.69 s</strong></td>
+<td align="right">14,064,767 cycles · <strong>14.28 s</strong></td>
+</tr>
+<tr>
+<td>ReadyOS, 128 KiB REU, bankless</td>
+<td>Pascal</td>
+<td align="right">50,559,596 cycles · <strong>51.32 s</strong></td>
+<td align="right">45,954,963 cycles · <strong>46.64 s</strong></td>
+</tr>
+<tr>
+<td>ReadyOS, 128 KiB REU, bankless</td>
+<td>Assembly</td>
+<td align="right">56,503,134 cycles · <strong>57.35 s</strong></td>
+<td align="right">55,757,192 cycles · <strong>56.59 s</strong></td>
+</tr>
+<tr>
+<td>ReadyOS, 1 MiB REU, backed</td>
+<td>Pascal</td>
+<td align="right">50,439,996 cycles · <strong>51.20 s</strong></td>
+<td align="right">45,191,080 cycles · <strong>45.87 s</strong></td>
+</tr>
+<tr>
+<td>ReadyOS, 1 MiB REU, backed</td>
+<td>Assembly</td>
+<td align="right">56,313,894 cycles · <strong>57.16 s</strong></td>
+<td align="right">51,113,435 cycles · <strong>51.88 s</strong></td>
+</tr>
+</tbody></table>
+<p>The Pascal table uses 89 blank lines. The Assembly source has 491 <code>INX</code> instructions, bracketed by <code>LDX #0</code> and <code>TXA</code>. A 464-entry version kept the same 500-line total and grew the DLL payload to 507 bytes. It took 62.75 seconds on first Build and 1.61 seconds on immediate rebuild. At 480 entries, F1 reported the limit diagnostic <code>ERROR $03</code>. Both timed sources fit in the primary source buffer, so neither measures a long-source extension transfer. Each row is one first/rebuild pair. Both standalone cases were repeated and their times agreed within 0.03 seconds. The fixtures exercise different compiler workloads. The longer ReadyOS rebuilds are combined Build times. These measurements group CPU work, overlay/cache transfers and IEC waits together.</p>
+<p>An additional Pascal unit with ten word updates, a conditional and fourteen executable statements returned <code>$0A0B</code>. Its 500 physical lines include 476 blanks. It built a 254-byte payload in <strong>56.88 s</strong> and rebuilt in <strong>1.00 s</strong> on standalone PAL. This gives a second Pascal workload with executable arithmetic and branching.</p>
+<h2 id="repeated-dll-calls">Repeated DLL calls</h2>
+<p>A statically linked inter-unit scalar call uses a <code>JSR</code> to a stable export gate. The gate contains an absolute <code>JMP</code> whose destination is the provider&#39;s current linked entry. The provider&#39;s <code>RTS</code> returns directly to the caller. A comparable local call uses a <code>JSR</code> to the target and has no gate jump. The absolute <code>JMP</code> costs three 6510 instruction cycles.</p>
+<p>The benchmark compiled and published eight units through the shell and verified all six benchmark cases with ordinary Run before timing them. It reached each already linked entry from a calibrated 6510 harness using cascaded CIA2 timers. The harness disabled display fetches and interrupts for these CPU-cycle readings. The native loop made 16 blocks of 255 calls to a byte function returning 42. The Pascal loop made the same 4,080 calls and accumulated their result in a word. The harness and shell checked both results. Three measurements of every loop agreed.</p>
+<table>
+<thead>
+<tr>
+<th>4,080 iterations</th>
+<th align="right">Inline value, cycles</th>
+<th align="right">Same-unit call, cycles</th>
+<th align="right">Cross-DLL call, cycles</th>
+<th align="right">Extra cycles per cross-DLL call</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Native Assembly</td>
+<td align="right">28,657</td>
+<td align="right">77,617</td>
+<td align="right">89,857</td>
+<td align="right">3</td>
+</tr>
+<tr>
+<td>Pascal</td>
+<td align="right">261,967</td>
+<td align="right">449,647</td>
+<td align="right">461,887</td>
+<td align="right">3</td>
+</tr>
+</tbody></table>
+<p>On standalone PAL, the native cross-DLL loop took <strong>91.20 ms</strong> and the Pascal cross-DLL loop took <strong>468.80 ms</strong>. That is about <strong>44,736</strong> and <strong>8,703</strong> calls per second in these specific loops, including the loop body and result handling. The gate added <strong>12,240 cycles</strong> across 4,080 calls in both languages, or <strong>3.05 µs per call</strong> at the PAL clock. The native same-unit call added 12 cycles per iteration over its inline baseline, from the JSR and RTS alone. The cycle counts matched across standalone, bankless ReadyOS, and backed ReadyOS in both PAL and NTSC. At 1,022,730 Hz, the cross-DLL fixtures took 87.86 ms and 451.62 ms, with 2.93 µs of gate cost per call.</p>
+<p>A loop that calls an already active DLL measures the steady-state call path. Restoring parked code, relocating the graph, mounting providers, copying aggregates, preparing arguments, and accessing REU state have their own costs. See <a href="library.html#activation-and-library-commands">activation</a> and <a href="calling.html">calling conventions</a> for where those operations occur.</p>
+<h2 id="reproduce-the-measurements">Reproduce the measurements</h2>
+<p>From the Runtime Pascal directory, <a href="../build.html#rebuild-the-signed-disk">build the signed release</a> to obtain its symbol maps under <code>build/release</code>. Use the exact matching D81. The two scripts copy the disk to temporary storage and generate their sources there.</p>
+<pre><code class="language-sh">python3 tests/build_timing_vice.py --profile standalone --standard pal
+python3 tests/call_timing_vice.py build/release --profile standalone --standard both
+</code></pre>
+<p>The scripts verify the return values and print the fixture configuration, cycle counts and converted times as JSON. Pass <code>--fixture near-cap</code> for the 464-entry Pascal variant or <code>--fixture arithmetic</code> for the word update example. Select <code>--profile bankless</code> for 128 KiB ReadyOS or <code>--profile backed</code> for 1 MiB ReadyOS. <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/build_timing_vice.py">Build benchmark source</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/call_timing_vice.py">Call benchmark source</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

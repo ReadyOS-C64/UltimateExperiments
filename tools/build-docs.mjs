@@ -154,6 +154,7 @@ const experiments=[
   ['Tutorial book','tutorial/README.html'],
   ['Language and editor reference','reference/README.html'],
   ['Architecture and ABI','architecture/README.html'],
+  ['Measured performance','architecture/timing.html'],
   ['Build and release','build.html'],
   ['Screenshot gallery','gallery.html']
  ]},

@@ -26,6 +26,7 @@ The terms **published**, **parked**, and **saved** describe different things. A 
 | Question | Chapter |
 | --- | --- |
 | Who owns C64 RAM while I edit, build or run? | [Phase ownership and memory profiles](phases.md) |
+| How much time do Build and repeated DLL calls take? | [Measured performance](timing.md) |
 | How does a rebuilt provider keep a caller working? | [Library registry, replacement and runtime state](library.md) |
 | What do registers, stack words and reference descriptors mean? | [Calls, frames and type contracts](calling.md) |
 | What is actually inside a saved `.RPD`? | [Canonical objects and relocations](objects.md) |

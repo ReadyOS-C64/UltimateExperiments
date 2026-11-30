@@ -21,7 +21,8 @@ class Monitor:
         self.stream = connection.makefile("rb")
         self.request = 0
 
-    def command(self, operation, data=b""):
+    def command(self, operation, data=b"", *, response=None):
+        response = operation if response is None else response
         self.request += 1
         self.connection.sendall(struct.pack("<BBIIB", 2, 2, len(data),
                                             self.request, operation) + data)
@@ -34,7 +35,7 @@ class Monitor:
             if len(body) != size or (stx, version) != (2, 2):
                 raise RuntimeError("Invalid VICE monitor response")
             if request == self.request:
-                if error or event != operation:
+                if error or event != response:
                     raise RuntimeError(f"VICE operation {operation:#x} failed ({event:#x}, {error})")
                 return body
 
@@ -1430,7 +1431,7 @@ def library_replacement_workflow(monitor, symbols):
     monitor.wait_for("RESULT $18")
 
 
-def run_monitor(disk, image, symbols, workflow, *, reu_kib=16384, vice_args=()):
+def run_monitor(disk, image, symbols, workflow, *, reu_kib=16384, vice_args=(), log_directory=None):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -1448,7 +1449,8 @@ def run_monitor(disk, image, symbols, workflow, *, reu_kib=16384, vice_args=()):
     boot = image.suffix[1:] if image is not None else (
         "readyos-basic" if "readyos_token" in symbols else "standalone-basic"
     )
-    log_path = ROOT / "build" / f"{workflow.__name__}-{boot}.log"
+    log_directory = ROOT / "build" if log_directory is None else log_directory
+    log_path = log_directory / f"{workflow.__name__}-{boot}.log"
     with log_path.open("w") as log, subprocess.Popen(
             args, stdout=log, stderr=subprocess.STDOUT) as process:
         try:
