@@ -1,0 +1,247 @@
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -24,15 +24,45 @@
+     ; pointee's var kind, while Emit still needs the indexed address recipe.
+     jsr abi_address_shape
+ abi_component_var_kind:
++    cmp #abi_nominal_record
++    bcs abi_bad_owned
+     cmp #signature_pointer|signature_pointer_word
+     lda #typed_argument_var_byte
+     bcc +
+     lda #typed_argument_var_word
+ +   rts
+ 
++abi_owned_pointer_type:
++    txa
++    and #max_vars-1
++    tay
++    lda var_kinds,y
++    and #type_word
++    asl
++    asl
++    asl
++    ora #signature_pointer
++    ldy #1
++    jmp abi_record_owned
++
++; The source reader preserves the argument index in X.
++abi_address_frame_field:
++    bit abi_typed_frame
++    bpl abi_bad_owned
++    jsr asm_space
++    cmp #'^'
++    bne abi_bad_owned
++    jsr abi_typed_reference_slot
++    bpl abi_bad_owned          ; only nominal frame kinds have bit 7 set
++    jsr asm_address_borrowed_field
++    jmp abi_finish_selected_reference
++
++abi_bad_owned:
++    jmp abi_call_error
++
+ abi_address_owned:
+     jsr abi_find_arg
+-    bcc abi_bad_owned
++    bcc abi_address_frame_field
+     jsr abi_find_local
+     bcc abi_bad_owned
+     jsr abi_find_owned_name
+@@ -72,26 +103,10 @@
+ .row:
+     jmp abi_begin_record_address
+ 
+-abi_owned_pointer_type:
+-    txa
+-    and #max_vars-1
+-    tay
+-    lda var_kinds,y
+-    and #type_word
+-    asl
+-    asl
+-    asl
+-    ora #signature_pointer
+-    ldy #1
+-    jmp abi_record_owned
+-
+ abi_find_owned_name:
+     jsr abi_find_variable
+     bcs abi_bad_owned
+     rts
+-
+-abi_bad_owned:
+-    jmp abi_call_error
+ 
+ !zone abi_capture_owned
+ abi_capture_owned:
+@@ -206,34 +221,23 @@
+     jsr asm_space
+     cmp #'.'
+     bne .whole
+-    jsr asm_step
+-    jsr abi_read_name
+-    jsr abi_call_match_name
+     ldx .owner
+     lda array_origin_hi,x
+     sta array_lower+1
+     lda array_origin_lo,x
+-    tax
+-    jsr find_scalar_record_field
+-    bcs .bad
+-    lda record_names,x
+-    pha
+-    cmp #$80
+-    lda #signature_pointer
+-    bcc .capture
+-    ora #signature_pointer_word
+-    bne .capture
++    sta array_lower
++    jsr asm_address_field
++    tay
++    lda asm_projected_offset
++    bpl .capture
+ .whole:
+     jsr load_asm_references
+-    lda #0
+-    pha
+     lda .owner
+     ora #abi_nominal_owned
++    tay
++    lda #0
+ .capture:
+-    tay
+     ldx .owner
+-    pla
+-    and #$7f
+     clc
+     adc array_base_by_var,x
+     sta abi_owned_address_lo
+@@ -245,10 +249,25 @@
+     ora #$40
+     tax
+     tya
++    jmp abi_finish_owned_selector
++
++; A selected child uses its declared shape when matching an actual.
++; Leave the ordinary nominal kind in the capture slot for Emit.
++abi_finish_owned_selector:
+     ldy #1
+-    jmp abi_record_owned
+-.bad:
+-    jmp abi_bad_owned
++    jsr abi_record_owned
++abi_finish_selected_reference:
++    bpl .done                    ; both classifiers return N from the kind
++    cmp #abi_nominal_owned
++    bcs .done
++    pha
++    jsr load_asm_references
++    pla
++    ora #abi_nominal_child-abi_nominal_record
++.done:
++    rts
++
++
+ .owner: !byte 0
+ abi_owned_address_lo: !byte 0
+ abi_owned_address_hi: !byte 0
+--- a/src/asmrecord.asm
++++ b/src/asmrecord.asm
+@@ -36,12 +36,6 @@
+     jmp abi_bad_owned
+ .field:
+     jsr asm_step
+-    jsr asm_space
+-    cmp #'.'
+-    bne .bad
+-    jsr asm_step
+-    jsr abi_read_name
+-    jsr abi_call_match_name
+     ldx .owner
+     lda array_span_hi,x
+     asl
+@@ -51,24 +45,22 @@
+     sta .stride
+     lda declaration_shapes+1,y
+     sta array_lower+1
+-    ldx declaration_shapes,y
+-    jsr find_scalar_record_field
+-    bcs .bad
++    lda declaration_shapes,y
++    sta array_lower
++    jsr asm_address_field
++    sta .field_kind
+     ldy .owner
+-    lda record_names,x
+-    sta .field_shape
+-    and #$7f
++    lda asm_projected_offset
+     clc
+     adc array_base_by_var,y
+     sta .base
+     lda array_base_hi,y
+     and #1
+     adc #array_strided_index|array_element_address
+-    ldx #signature_pointer
+-    bit .field_shape
+-    bpl .base_mode
++    ldx .field_kind
++    cpx #signature_pointer|signature_pointer_word
++    bne .base_mode
+     ora #$40
+-    ldx #signature_pointer|signature_pointer_word
+ .base_mode:
+     sta .mode
+     ldy #1
+@@ -84,8 +76,7 @@
+     ora #$70
+     tax
+     pla
+-    ldy #1
+-    jmp abi_record_owned
++    jmp abi_finish_owned_selector
+ 
+ abi_capture_record_index:
+     lda .base
+@@ -108,8 +99,8 @@
+ .bracket = .owner+1
+ .suffix = .bracket+2
+ .stride = .suffix+2
+-.field_shape = .stride+1
+-.base = .field_shape+1
++.field_kind = .stride+1
++.base = .field_kind+1
+ .mode = .base+1
+ 
+ ; Compare the owned variable's declared shape with the nominal formal.
+@@ -117,9 +108,19 @@
+ ; different field rows even if their fields have the same names.
+ !zone abi_match_owned_record
+ abi_match_owned_record:
++    cmp #abi_nominal_child
++    bcc .whole
++    and #15
++    asl
++    asl
++    tay
++    lda declaration_shapes,y
++    jmp .shape
++.whole:
+     and #max_vars-1
+     tay
+     lda array_origin_lo,y
++.shape:
+     sta .origin+1
+     lda abi_call_reference
+     sec
+--- a/src/asmpointer.asm
++++ b/src/asmpointer.asm
+@@ -72,6 +72,8 @@
+     jsr abi_address_owned
+     cmp .kind
+     bne .bad
++    bit abi_reference_slot
++    bpl .bad                     ; an invocation handle cannot be stored
+     lda abi_reference_slot
+     and #$20
+     bne .checked

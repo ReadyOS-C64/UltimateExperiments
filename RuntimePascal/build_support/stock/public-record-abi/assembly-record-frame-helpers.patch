@@ -1,0 +1,150 @@
+--- a/src/asmabi.asm
++++ b/src/asmabi.asm
+@@ -340,7 +340,7 @@
+     jsr abi_read_name
+     jsr abi_find_arg
+     bcs abi_name_error
+-    jsr abi_require_scalar_slot
++    jsr abi_require_word_slot
+     txa
+     bpl abi_load_word
+ 
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -2,9 +2,8 @@
+ ; to drive the native call's argument list and physical stack cleanup.
+ !zone abi_stage_typed_call
+ abi_stage_typed_call:
+-    lda #1
++    lda abi_call_type
+     sta abi_call_typed
+-    lda abi_call_type
+     jsr compile_gate_descriptor
+     jsr abi_save_argument_kinds
+     txa
+@@ -102,9 +101,8 @@
+     lda abi_expected_scalar
+     cmp #typed_argument_byte
+     bcc .literal
+-    lda asm_number_high
+-    bne .bad
+-    lda abi_expected_scalar
++    ldx asm_number_high
++    bne .bad
+     cmp #typed_argument_boolean
+     bne .literal
+     lda asm_number_low
+@@ -125,7 +123,8 @@
+ .parameter:
+     jsr abi_find_arg
+     bcs .bad
+-    jsr abi_require_scalar_slot
++    jsr abi_require_word_slot
++    bcs .bad
+     jsr abi_check_scalar_kind
+     txa
+ .load:
+@@ -223,7 +222,6 @@
+     jsr load_asm_owned
+     jmp abi_capture_owned
+ .scalar:
+-    lda abi_reference_slot
+     and #abi_state_capture
+     bne abi_emit_state_capture
+     lda abi_reference_slot
+--- a/src/asmtypedframe.asm
++++ b/src/asmtypedframe.asm
+@@ -5,13 +5,14 @@
+     lda #0
+     sta abi_typed_frame
+     lda body_types,x
++    tay
+     beq .legacy
+     and #signature_type_mask
+     bne .legacy
+     dec abi_typed_frame
+     lda body_argument_words,x
+     sta abi_arg_count
+-    lda body_types,x
++    tya
+     jsr compile_header_descriptor
+     jsr abi_save_argument_kinds
+     txa
+@@ -22,14 +23,12 @@
+     ldy #0
+     ldx #0
+ .next:
++    txa
++    sta abi_typed_slots,y
+     jsr abi_next_argument_kind
+     beq .ready
+     sta abi_typed_kinds,y
+-    pha
+-    txa
+-    sta abi_typed_slots,y
+     inx
+-    pla
+     cmp #typed_argument_byte_array
+     bcc .shift
+     cmp #typed_argument_var_word
+@@ -43,7 +42,7 @@
+     sty abi_argument_names
+     rts
+ .legacy:
+-    lda body_types,x
++    tya
+     and #signature_type_mask|boolean_type_flag
+     sta abi_return_kind
+     and #signature_type_mask
+@@ -61,13 +60,16 @@
+ +   sty abi_argument_names
+     rts
+ 
+-abi_typed_scalar_slot:
+-    lda abi_typed_kinds,x
+-    cmp #typed_argument_byte_pointer
++abi_typed_word_slot:
++    ; Carry marks an opaque record handle for scalar-only callers.
++    ldy abi_typed_kinds,x
++    cpy #typed_argument_limit
++    beq +
++    cpy #typed_argument_byte_pointer
+     bcc +
++abi_bad_typed_argument:
+     jmp abi_call_error
+-+   tay
+-    lda abi_typed_slots,x
+++   lda abi_typed_slots,x
+     tax
+     tya
+     rts
+@@ -76,6 +78,8 @@
+     lda abi_typed_slots,x
+     sta abi_reference_slot
+     lda abi_typed_kinds,x
++    cmp #typed_argument_limit
++    beq abi_bad_typed_argument
+     cmp #typed_argument_byte_pointer
+     bcs +
+     ldx abi_reference_slot
+@@ -121,16 +125,15 @@
+     sty scratch_offset
+     rts
+ 
+-!zone abi_require_scalar_slot
+-abi_require_scalar_slot:
++!zone abi_require_word_slot
++abi_require_word_slot:
+     bit abi_typed_frame
+-    bmi abi_typed_scalar_slot
++    bmi abi_typed_word_slot
+     jsr abi_parameter_reference_kind
+     jsr abi_first_reference_slot
+     sta .first_reference+1
+-    txa
+ .first_reference:
+-    cmp #0
++    cpx #0
+     bcc .done
+     jmp abi_call_error
+ .done:

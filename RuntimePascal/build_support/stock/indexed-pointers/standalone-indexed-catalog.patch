@@ -1,0 +1,57 @@
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -37,6 +37,8 @@
+ validate_code_end:
+     ldy #<validate_code_end_overlay
+ .start:
++    jmp catalog_native_entry
++validate_plain_body:
+     sty .validator+1
+     pha
+     txa
+@@ -75,6 +77,7 @@
+ .validator:
+     jsr link_validator_ram
+ .restore:
++restore_plain_validation:
+     php
+     pha
+     lda #$91
+--- a/src/linker.asm
++++ b/src/linker.asm
+@@ -166,7 +166,7 @@
+     lda #0
+     sta pending_deps
+     sta pending_providers
+-    sta pending_heap_providers
++    jsr catalog_native_bind_owner
+     sta pending_near
+     ; Resolve each unique import into a resident gate once.
+     ldx #0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -2132,6 +2132,12 @@
+ indexed_parse_limit = indexed_parse_ram+$200
+ !if indexed_parse_limit > app_high_ram { !error "indexed parser overlaps the high DLL window" }
+ 
++; The checked catalog loader shares the trailing standalone helper block.
++catalog_native_link_ram = indexed_parse_limit
++catalog_native_entry = catalog_native_link_ram
++catalog_native_bind_owner = catalog_native_entry+3
++catalog_native_link_limit = app_high_ram
++
+ boot_manifest:
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -613,7 +613,8 @@
+     deferred.extend(indexed_gateway)
+     if "indexed_parse_ram" in symbols:
+         target = symbols["indexed_parse_ram"]
+-        if not indexed_parse_code or target + len(indexed_parse_code) > symbols["indexed_parse_limit"]:
++        limit = symbols.get("catalog_native_link_limit", symbols["indexed_parse_limit"])
++        if not indexed_parse_code or target + len(indexed_parse_code) > limit:
+             raise ValueError("Indexed Parse helper exceeds its standalone window")
+         deferred.append((target, indexed_parse_code))
+     for target, data in deferred:

@@ -1,0 +1,103 @@
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -141,7 +141,38 @@
+     pha
+     txa
+     pha
++    jsr emit_pointer_mode_argument
++    jsr record_zero_argument
++    jsr pointer_handle_argument
++finish_pointer_arguments:
+     lda actual_signature
++    pha
++    bpl .empty
++    cmp #$c0
++    bcs .boolean
++    and #signature_type_mask
++    jsr parse_array_value
++    jmp .finish
++.boolean:
++    jsr parse_boolean_reference_value
++    jmp .finish
++.empty:
++    jsr record_zero_argument
++.finish:
++    pla
++    and #$3f-array_scalar_reference
++    cmp #4*4|pointer_address_signature
++    bcc +
++    lda #4*4|type_word
+++   sta actual_signature
++    ldx current_term
++    lda term_count
++    sta argument_end,x
++    jmp finish_pointer_gate
++
++; Both caret and indexed access pass mode and handle as ordinary arguments.
++emit_pointer_mode_argument:
++    lda actual_signature
+     and #$81|pointer_address_signature|array_scalar_reference
+     eor #array_pointer_read|1
+ !if public_pointer {
+@@ -164,8 +195,9 @@
+     sta value+1
+     lda #0
+     sta value
+-    jsr array_literal_argument
+-    jsr record_zero_argument
++    jmp array_literal_argument
++
++pointer_handle_argument:
+     lda array_reference_id
+     bmi .borrowed_argument
+     cmp #pointer_frame_tag
+@@ -175,7 +207,7 @@
+     bcc +
+ record_result_handle_hook:
+     jsr parse_pointer_handle_call
+-    jmp .after_handle
++    rts
+ .frame_handle:
+ } else {
+     bcc +
+@@ -184,38 +216,12 @@
+ +
+ record_handle_hook:
+     jsr append_variable_term
+-    jsr single_term_argument
+-    jmp .after_handle
++    jmp single_term_argument
+ .borrowed_argument:
+     and #$7f
+     tax
+     lda #0
+-    jsr reference_parameter_argument
+-.after_handle:
+-    lda actual_signature
+-    pha
+-    bpl .empty
+-    cmp #$c0
+-    bcs .boolean
+-    and #signature_type_mask
+-    jsr parse_array_value
+-    jmp .finish
+-.boolean:
+-    jsr parse_boolean_reference_value
+-    jmp .finish
+-.empty:
+-    jsr record_zero_argument
+-.finish:
+-    pla
+-    and #$3f-array_scalar_reference
+-    cmp #4*4|pointer_address_signature
+-    bcc +
+-    lda #4*4|type_word
+-+   sta actual_signature
+-    ldx current_term
+-    lda term_count
+-    sta argument_end,x
+-    jmp finish_pointer_gate
++    jmp reference_parameter_argument
+ 
+ !zone encode_frame_pointer
+ encode_frame_pointer:

@@ -1,0 +1,184 @@
+--- /dev/null
++++ b/src/lookupimported.asm
+@@ -0,0 +1,19 @@
++; Explicit aliases take priority over units made visible by uses.
++!zone lookup_imported_routine
++lookup_imported_routine:
++    jsr lookup_external
++    bcs .used
++    lda lookup_index
++    jsr external_key_offset
++    ldx #0
++-   lda extern_keys,y
++    sta import_name,x
++    iny
++    inx
++    cpx #16
++    bne -
++    lda extern_keys,y
++    clc
++    rts
++.used:
++    jmp lookup_used_routine
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -4,6 +4,8 @@
+ !ifndef pointer_postfix { pointer_postfix = 0 }
+ !ifndef public_pointer { public_pointer = 0 }
+ !ifndef public_pointer_use { public_pointer_use = 0 }
++!ifndef public_pointer_var_calls { public_pointer_var_calls = 0 }
++!if public_pointer_var_calls & (public_pointer_use = 0) { !error "unqualified var calls require borrowed pointer results" }
+ !if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+ !if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+ !if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+@@ -656,7 +658,7 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
+-typed_parse_bytes = $15e
++typed_parse_bytes = $15e-3*public_pointer_var_calls
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+@@ -876,6 +878,7 @@
+ 
+ !source "src/linkstate.asm"
+ !source "src/scannerload.asm"
++!if public_pointer_var_calls { !source "src/lookupimported.asm" }
+ !if public_array_wire {
+     !source "src/publicarrayemit.asm"
+ }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -10,6 +10,11 @@
+     pha
+     jsr reserve_term
+     jsr record_term_source
++!if public_pointer_var_calls {
++    jsr peek
++    cmp #'('
++    beq .call_target
++}
+     jsr lookup_parameter
+     bcs .variable
+     lda parameter_kinds,x
+@@ -59,7 +64,19 @@
+     jmp .save
+ !if pointer_postfix {
+ .call_target:
++!if public_pointer_var_calls {
++    jsr lookup_routine
++    bcc .declared
++    jsr lookup_imported_routine
++    bcs .invalid
++    ldy .operation
++    jsr parse_public_call_mode
++    jmp .save
++.declared:
++    jsr pointer_result_type
++} else {
+     jsr lookup_private_pointer_result
++}
+     bcs .invalid
+     +pointer_result_width
+     bit .operation
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -870,6 +870,10 @@
+     lda #term_local
+     rts
+ .external:
++!if public_pointer_var_calls {
++    jsr lookup_imported_routine
++    bcs .used
++} else {
+     jsr lookup_external
+     bcs .used
+     lda lookup_index
+@@ -882,6 +886,7 @@
+     cpx #16
+     bne -
+     lda extern_keys,y
++}
+ typed_call_operand:
+ !if public_pointer {
+     jmp parse_public_call_operand
+@@ -926,8 +931,10 @@
+ +
+     jmp qualified_subscript_call
+ .used:
++!if public_pointer_var_calls = 0 {
+     jsr lookup_used_routine
+     bcc typed_call_operand
++}
+     jsr is_length_name
+     bne +
+     jmp parse_string_length
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -53,6 +53,7 @@
+ lookup_private_pointer_result:
+     jsr lookup_routine
+     bcs .miss
++pointer_result_type:
+     jsr compile_return_type
+ check_private_pointer_result:
+     cmp #pointer_result_byte
+--- a/src/publicpointercall.asm
++++ b/src/publicpointercall.asm
+@@ -34,14 +34,21 @@
+ !if public_pointer_use {
+ .mode:
+     ldy #0
++    !if public_pointer_var_calls { bmi + }
+     bne .reference
+++
+ }
+     lda expression_type
+     cmp #type_procedure
+     beq .write
+     txa
+     jsr require_operand_type
+-    jmp .prepare
++    !if public_pointer_var_calls {
++        ; The checked width is positive, including after byte promotion.
++        bpl .prepare
++    } else {
++        jmp .prepare
++    }
+ .write:
+     txa
+     ora #$80
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -18,6 +18,9 @@
+     jsr compile_return_type
+     jmp check_private_pointer_result
+ .alias:
++!if public_pointer_var_calls {
++    jsr lookup_imported_routine
++} else {
+     jsr lookup_external
+     bcs .used
+     lda lookup_index
+@@ -26,6 +29,7 @@
+     bne .result
+ .used:
+     jsr lookup_used_routine
++}
+     bcc .result
+     bcs .missing
+ .qualified:
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -117,6 +117,10 @@
+     jsr peek
+     cmp #'^'
+     beq .pointer
++!if public_pointer_var_calls {
++    cmp #'('
++    beq .pointer
++}
+     cmp #'.'
+     beq .qualified
+     jsr lookup_parameter

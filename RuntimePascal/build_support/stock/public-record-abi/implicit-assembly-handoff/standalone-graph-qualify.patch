@@ -1,0 +1,177 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -57,7 +57,7 @@
+ parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $350
++asm_typed_token_bytes = $360
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -376,7 +376,7 @@
+ schema_tool_ram = $7400
+ schema_tool_reu = $8500
+ schema_loan_pages = 11
+-schema_qualifier_reu = $7800
++schema_qualifier_reu = $2800 ; bank one
+ schema_qualifier_ram = $7300
+ schema_owners_reu = schema_qualifier_reu+$b00
+ schema_qualifier_pages = 12
+@@ -385,11 +385,9 @@
+ schema_qualifier_cold_ram = schema_qualifier_ram+schema_qualifier_pages*$100-$20
+ !if schema_qualifier_reu+schema_qualifier_pages*$100 > schema_tool_reu { !error "qualified lookup crosses Link backing" }
+ qualified_schema_zp = $02
+-qualified_import_gate = record_external_select_ram+$f4
+-qualified_import_wire = qualified_import_gate+1
+-implicit_frontier = qualified_import_wire+2
++implicit_frontier = record_external_select_ram+$f7
+ implicit_gate = implicit_frontier+1
+-schema_import_meta_reu = $7400
++schema_import_meta_reu = schema_qualifier_reu+schema_qualifier_pages*$100
+ schema_tool_encode = schema_tool_ram+3
+ schema_tool_append = schema_tool_ram+6
+ schema_tool_match = schema_tool_ram+9
+@@ -402,6 +402,11 @@
+ schema_publisher_input_ram = schema_publisher_ram+(schema_publisher_pages-schema_publisher_stock_pages+1)*$100
+ schema_publisher_cold_ram = schema_publisher_ram+schema_publisher_pages*$100-$20
+ schema_publisher_emit = schema_publisher_ram+3
++schema_snapshot_ram = schema_publisher_ram+schema_publisher_code_pages*$100
++schema_declarations = schema_snapshot_ram
++schema_declaration_bytes = declaration_shapes+max_named_declarations*4-declaration_names
++schema_fields = schema_declarations+schema_declaration_bytes
++publisher_declaration_floor = schema_publisher_ram+schema_publisher_pages*$100-$22
+ !if schema_publisher_ram+schema_publisher_pages*$100 > array_code_ram { !error "publisher crosses Array helpers" }
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+@@ -725,6 +723,7 @@
+ asm_parameters = term_low     ; owns the obsolete term lanes after declarations
+ asm_record_rows = asm_parameters+max_bodies*max_args*8
+ asm_record_row_bytes = 2*(max_bodies+max_imports)
++asm_implicit_floor = asm_record_rows+asm_record_row_bytes
+ ; The emitter reuses parser-only alias and constant storage.
+ body_return = externs
+ body_return_page = body_return+max_bodies
+@@ -873,11 +872,7 @@
+     asm_macro_map_reu = array_upper_ram-$1000
+ } else {
+     asm_macro_map_reu = $9000
+-    ; Typed Link may run between builds. Its workspace backup can
+-    ; hold the candidate during Parse while the importer sits above it.
+-    !if schema_import_meta_reu <> typed_abi_backup_reu | schema_import_meta_reu+$300 > schema_qualifier_reu { !error "qualified candidate backup exceeds typed scratch" }
+-    !if schema_qualifier_reu < typed_abi_backup_reu+typed_abi_end-typed_abi_ram { !error "typed Link would overwrite the qualified compiler" }
+-    !if schema_qualifier_reu+schema_qualifier_pages*$100 > asm_macro_text_reu+asm_macro_text_bytes { !error "qualified type compiler exceeds native scratch" }
++    !if schema_import_meta_reu+$300 > $4000 { !error "qualifier candidate crosses the graph cache" }
+     !if schema_tool_reu+schema_loan_pages*$100 > asm_macro_map_reu { !error "schema tool overlaps macro map" }
+     !if asm_macro_text_reu+asm_macro_text_bytes > asm_macro_map_reu { !error "macro text overlaps the diagnostic map" }
+ }
+@@ -1851,6 +1846,7 @@
+     !source "src/asmtypedframe.asm"
+     !source "src/asmtypedcall.asm"
+     !source "src/asmtypedprepared.asm"
++    !source "src/select-graph-import.asm"
+ }
+ end_asm_typed:
+ 
+--- a/src/declarations.asm
++++ b/src/declarations.asm
+@@ -62,8 +62,7 @@
+     jsr lookup_routine
+     bcc .duplicate
+     lda declaration_count
+-record_import_declaration_floor = *+1
+-    cmp #max_named_declarations
++    cmp record_import_declaration_floor
+     bcc +
+     jmp limit
+ +   asl
+--- a/src/recordexternseed.asm
++++ b/src/recordexternseed.asm
+@@ -22,7 +22,7 @@
+     jsr dma
+     jmp park_compiler_tables
+ 
+-    !if * > qualified_import_gate { !error "extern selector overlaps implicit alias state" }
++    !if * > implicit_frontier-3 { !error "extern selector overlaps implicit alias state" }
+     !if * > record_external_select_ram+$100 { !error "extern selector crosses its banked page" }
+     !fill record_external_select_ram+$100-*,0
+ }
+--- a/src/schemaparse.asm
++++ b/src/schemaparse.asm
+@@ -1,7 +1,5 @@
+ !zone emit_with_schema_publisher
+ emit_with_schema_publisher:
+-    lda record_import_declaration_floor
+-    sta schema_saved_decl_floor
+     jsr acquire_schema_publisher
+     jsr schema_publisher_ram
+     lda #phase_emit
+@@ -38,7 +36,10 @@
+     jmp dma
+ 
+ schema_public_bound: !byte 0
++record_import_declaration_floor:
+ schema_saved_decl_floor: !byte 0
++qualified_import_gate: !byte 0
++qualified_import_wire: !word 0
+ 
+ ; The legacy schema image retains these scratch aliases.
+ schema_annex_size = schema_publisher_ram+schema_publisher_pages*$100-4
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -169,6 +169,7 @@
+     jsr abi_search_used
+ .resolved:
+     bcs .missing
++    jsr asm_select_import_marker
+     sta import_name+16
+ .external:
+     lda #0
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -9,7 +9,6 @@
+ record_annex_zp = record_schema_zp+12
+ schema_zp_bytes = 20
+ record_schema_work = import_pack_work
+-schema_snapshot_ram = schema_publisher_ram+schema_publisher_code_pages*$100
+ schema_tables_end = schema_publisher_ram+schema_publisher_pages*$100
+ record_annex_work = schema_tables_end-$68
+ signature_header_work = schema_tables_end-$1c
+@@ -20,11 +19,8 @@
+ signature_emit_roots = signature_emit_root_count+1
+ signature_emit_ordinal = signature_emit_roots+16
+ signature_emit_cursor = signature_emit_ordinal+1
+-record_encode_declaration_floor = schema_tables_end-$22
++record_encode_declaration_floor = publisher_declaration_floor
+ ; The statement destinations overwrite the field rows during Emit.
+-schema_declarations = schema_snapshot_ram
+-schema_declaration_bytes = declaration_shapes+max_named_declarations*4-declaration_names
+-schema_fields = schema_declarations+schema_declaration_bytes
+ record_schema_parse_count = schema_fields+record_field_bytes
+ record_schema_parse_field_extent = record_schema_parse_count+1
+ schema_public_names = record_schema_parse_field_extent+1
+--- a/src/qualifiedimage.asm
++++ b/src/qualifiedimage.asm
+@@ -89,7 +89,12 @@
+     pha
+     txa
+     pha
+-    lda #$91
++    bcs +
++    lda qualified_import_gate
++    and #1
++    beq +
++    jsr refresh_graph_schema_rows
+++   lda #$91
+     jsr transfer_qualified_candidate
+     lda qualified_cache_state
+     sta pending_slot
+@@ -302,6 +307,8 @@
+     !source "src/qualifiedroots.asm"
+ }
+ 
++!source "src/qualify-publisher-refresh.asm"
++
+ !if * > record_schema_work { !error "qualified record code overlaps scratch" }
+ !if record_materialize_work_end > qualified_saved_zp { !error "materializer overlaps compiler state" }
+ !if hosted {

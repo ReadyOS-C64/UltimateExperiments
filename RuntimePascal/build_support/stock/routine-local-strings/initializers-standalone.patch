@@ -1,0 +1,96 @@
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -93,13 +93,46 @@
+     inx
+     cpx routine_local_count
+     bne .next
+-    +punctuation ';'
+-    jmp finish_local_group
++    jmp .maybe_initializer
+ .limit:
+     jmp limit
+ .elements: !byte 0
+ .size_bytes: !byte 0
+ .low_bias: !byte 0
++
++.maybe_initializer:
++    lda local_group_type
++    cmp #var_array|var_string|type_byte
++    bne .end
++    jsr peek
++    cmp #'='
++    bne .end
++    jsr bump
++    jsr parse_string_operand_literal
++    lda #array_string_copy
++    sta string_assignment_mode
++    ldx local_group_first
++.initialize:
++    txa
++    pha
++    ora #frame_string_slot
++    sta destination
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr parse_string_initializer_term
++    pla
++    tax
++    jsr finish_statement_terms
++    pla
++    tax
++    inx
++    cpx routine_local_count
++    bcc .initialize
++.end:
++    +punctuation ';'
++    jmp finish_local_group
+ 
+ !zone local_aggregate_operand
+ local_aggregate_operand:
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -133,7 +133,13 @@
+ +   rts
+ 
+ !zone parse_string_assignment_term
++parse_string_initializer_term:
++    sec
++    bcs .begin
+ parse_string_assignment_term:
++    clc
++.begin:
++    ror string_character_source
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -146,10 +152,13 @@
+     ldx #0
+     jmp save_term
+ .arguments:
++    bit string_character_source
++    bpl +
++    clc
++    bcc .source_ready
+++   lda #$ff
+     ldx destination
+-    lda #$ff
+-    cpx #max_vars
+-    bcs .capacity
++    bmi .capacity
+     lda array_span_by_var,x
+ .capacity:
+     sta array_span
+@@ -162,9 +171,8 @@
+     jmp .operand
+ .read:
+     jsr parse_string_assignment_source
+-    lda #0
+-    ror
+-    sta string_character_source
++.source_ready:
++    ror string_character_source
+     ldy #18*8                    ; Array.WriteXB
+     jsr reserve_array_key
+     tax

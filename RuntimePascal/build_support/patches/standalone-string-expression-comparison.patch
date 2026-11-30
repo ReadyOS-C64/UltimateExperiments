@@ -1,0 +1,114 @@
+--- a/src/emittrailers.asm
++++ b/src/emittrailers.asm
+@@ -68,6 +68,9 @@
+     !if public_pointer {
+         cmp #pointer_result_byte*16
+         bcc ++
++        lda magic+2
++        cmp #object_pointer_result
++        bcs +
+         lda #object_pointer_result
+         sta magic+2
+         bne +
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -233,6 +233,7 @@
+ term_strided_pointer = 10
+ term_string_character = 11
+ term_string_mixed_compare = 18
++term_string_expression = 21
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+@@ -254,6 +255,9 @@
+ array_string_copy_mode = array_string_mode|4
+ array_string_compare_mode = array_string_mode|8
+ array_string_compare_char = array_string_compare_mode|2
++array_expression_first = $3c
++array_expression_next = array_expression_first+1
++array_expression_compare = array_expression_first+2
+ array_string_copy = $80|array_string_copy_mode
+ array_string_concat_first = $80|array_string_compare_mode|2
+ array_string_concat_next = array_string_concat_first+2
+@@ -326,7 +330,8 @@
+ object_string_mixed_compare = 83
+ object_public_array = 85
+ object_pointer_result = 87
+-object_typed_end = object_string_mixed_compare+2+2*public_array_wire+2*public_pointer
++object_string_expression = 89
++object_typed_end = object_string_expression+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -864,7 +869,11 @@
+     !source "src/bootstrap_unpack.asm"
+     !source "src/bootstrap.asm"
+ cold_bootstrap_end:
+-    !if * > $1000 { !error "cold bootstrap overlaps the resident entry" }
++standalone_comparison_ram:
++    !source "src/stringexpressionprobe.asm"
++    !source "src/stringexpressioncmp.asm"
++    !source "src/stringexpressionrun.asm"
++    !if * > $1000 { !error "standalone bootstrap and comparison code overlap the resident entry" }
+ }
+ 
+ * = $1000
+@@ -1125,7 +1134,7 @@
+ !if run_dll_end > library_stage_window { !error "Run DLLs overlap library staging" }
+ !if run_dll_end > string_concat_buffer { !error "Run DLLs overlap string concatenation scratch" }
+ !if <string_concat_buffer { !error "string concatenation scratch must be page aligned" }
+-!if string_character_buffer+2 > compiler_key_ram { !error "string staging overlaps always-resident call helpers" }
++!if string_character_buffer+2+3*string_concat_pages > compiler_key_ram { !error "string staging overlaps always-resident call helpers" }
+ !if module_ram+single_execution_pages*$100 > placement_ram { !error "DLL pages overlap placement code" }
+ !if single_execution_pages/2+upper_execution_pairs < max_modules+1 { !error "insufficient wide execution pairs" }
+ !if cache_extension_halves <> max_modules { !error "cache extension mask must cover every half page" }
+--- a/src/parsebool.asm
++++ b/src/parsebool.asm
+@@ -69,7 +69,7 @@
+ .atom:
+     cmp #'('
+     bne .comparison
+-    jsr boolean_group
++    jsr classify_string_or_boolean_group
+     bcc .comparison
+     jsr enter_expression
+     jsr bump
+--- a/src/stringcondition.asm
++++ b/src/stringcondition.asm
+@@ -9,6 +9,7 @@
+     tax
+     lda condition_kind
+     sta statement_kind,x
++finish_string_comparison:
+     lda term_count
+     sta statement_mid,x
+     txa
+--- a/src/stringlookahead.asm
++++ b/src/stringlookahead.asm
+@@ -2,6 +2,10 @@
+ ; on the left still selects string semantics beside a whole string.
+ !zone try_string_comparison
+ try_string_comparison:
++    jsr probe_string_expression
++    bcc +
++    jmp parse_string_expression_comparison
+++
+     lda cursor
+     pha
+     lda source_read+2
+--- a/src/typedshapes.asm
++++ b/src/typedshapes.asm
+@@ -21,8 +21,12 @@
+     sta ptr+1
+     ldy #0
+     lda (ptr),y
+-    cmp #2-public_pointer       ; a pointer-only table can have one word
++    cmp #2-public_pointer       ; older shaped objects require a descriptor
++    bcs +
++    ldx magic+2
++    cpx #object_string_expression
+     bcc .shape_invalid
+++
+     cmp #max_shape_words+1
+     bcs .shape_invalid
+     tay

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>3. Learn the Pascal dialect · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 3. Learn the Pascal dialect"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#write-a-routine-with-an-observable-result">Write a routine with an observable result</a></li><li><a href="#use-short-circuit-conditions-as-a-tool">Use short-circuit conditions as a tool</a></li><li><a href="#trace-a-returned-value-and-a-procedure">Trace a returned value and a procedure</a></li><li><a href="#make-loop-endpoints-and-case-values-explicit">Make loop endpoints and Case values explicit</a></li><li><a href="#use-a-private-enum-or-subrange-for-a-checked-invariant">Use a private enum or subrange for a checked invariant</a></li><li><a href="#exercises-and-checks">Exercises and checks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="03-pascal.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="3-learn-the-pascal-dialect">3. Learn the Pascal dialect</h1>
+<p><a href="02-library.html">Previous chapter</a> · <a href="README.html">Workshop map</a> · <a href="04-data.html">Next chapter</a></p>
+<p>A host Pascal programmer brings a useful eye for types and routines. This lab adds the conventions that matter when those routines compile on a C64 and enter a small library. You will walk through arithmetic width, Boolean short-circuiting, procedure calls, forward declarations, loops, and the signed build&#39;s private ordinal types.</p>
+<h2 id="write-a-routine-with-an-observable-result">Write a routine with an observable result</h2>
+<p>Start with a <a href="01-editor.html#start-a-new-source-from-the-shell">new source buffer</a> and save it as <code>WIDTH.PAS</code>. Build it in a fresh session. F3 should return <code>$0101</code>.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> Width;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">type</span> Count = integer;
+<span class="hljs-keyword">const</span> Base: byte = <span class="hljs-number">$FF</span>;
+<span class="hljs-keyword">var</span> total: Count;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  total := Base + <span class="hljs-number">%10</span>;
+  <span class="hljs-keyword">Exit</span>(total)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p><code>word</code> and <code>integer</code> both denote an unsigned 16-bit value here. A <code>byte</code> or <code>char</code> uses one byte. Pascal identifiers are case-insensitive and use up to eight characters, starting with a letter and continuing with letters, digits, and underscores. <code>Width</code>, <code>Count</code>, and <code>total</code> are three different identifiers. A type alias uses its underlying scalar&#39;s public signature. The signed compiler widens a byte to word in this addition, and a word result can represent 257. If you change every declaration driving the expression to byte, the corresponding byte computation wraps at 256 and yields <code>$01</code>.</p>
+<p>This distinction comes up in three places.</p>
+<ul>
+<li>Assignment and value arguments can widen bytes to words in supported scalar expressions.</li>
+<li>Passing a <code>var word</code> argument needs an actual writable word location. A widening conversion creates a value, whereas a reference lets the callee mutate its caller&#39;s original location.</li>
+<li>Arithmetic width belongs to the expression&#39;s operands and context. Use explicit wider variables when later code depends on keeping the high byte. A literal itself must fit the chosen width.</li>
+</ul>
+<p>Try <code>$1234</code>, <code>%10000</code>, and <code>17</code> in place of the constant and result as appropriate. A hex prefix is followed directly by digits. Numeric assignment into a byte declaration is restricted to the byte range before any supported wrap from calculation. Multiplication, <code>div</code>, and <code>mod</code> bind before addition and subtraction. Equal-precedence operators associate left to right. Put parentheses around a computation whose grouping matters. A leading sign applies to the first multiplicative chain. Division is unsigned, and a zero divisor reports <code>$10</code>. Choose positive sample numbers when learning to read results.</p>
+<p>Identifiers, source filenames, numeric values, and character bytes are different sorts of data. A single quoted character such as <code>&#39;!&#39;</code> occupies a byte, and doubling the apostrophe encodes an apostrophe. Whole quoted text appears in string contexts in chapter 4. Both brace comments and parenthesis-star comments count toward source length and diagnostic offsets.</p>
+<h2 id="use-short-circuit-conditions-as-a-tool">Use short-circuit conditions as a tool</h2>
+<p>Build <a href="../examples/logic.pas">LOGIC.PAS</a>. It uses a private <code>Touch()</code> function that increments <code>hits</code> each time it is evaluated. Work through the three conditions before pressing F3.</p>
+<ol>
+<li><code>1 = 1 or Touch() = 1</code> is true after its first operand. <code>Touch()</code> never runs here. The assignment sets <code>n</code> to 7.</li>
+<li><code>n = 0 and Touch() = 1</code> is false after its first operand. The second call is skipped.</li>
+<li><code>not (n = 7 and Touch() = 1)</code> evaluates both operands inside the group. <code>Touch()</code> increments <code>hits</code> to 1 and returns 1. The <code>not</code> makes the whole condition false, leaving <code>n</code> at 7.</li>
+</ol>
+<p>The returned expression <code>n * 10 + hits</code> is 71 decimal, or <code>$0047</code>. This is a practical pattern for testing a side-effecting condition. Store a counter and check how many operands ran. It is also useful for avoiding a dereference when a pointer is nil. Write the condition that makes the access safe first.</p>
+<p>Boolean declarations have a distinct compiler type, with values <code>true</code> and <code>false</code>. Comparison results can be assigned to supported Boolean storage or become routine results. Arithmetic uses numeric expressions. Within conditions, comparisons bind before prefix <code>not</code>, then <code>and</code>, then <code>or</code>. Group a condition if its reading order in source is unclear. Build <a href="../examples/flagdemo.pas">FLAGDEMO.PAS</a> to inspect an owned Boolean, a <code>reu boolean</code>, and updates to both during a Run.</p>
+<h2 id="trace-a-returned-value-and-a-procedure">Trace a returned value and a procedure</h2>
+<p>Build <a href="../examples/exits.pas">EXITS.PAS</a>. F3 selects its first export <code>Value</code> and returns <code>$1234</code>. Use Ctrl-F from the shell to try its other entries.</p>
+<table>
+<thead>
+<tr>
+<th>Export</th>
+<th>Argument entered as hex</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Ready</code></td>
+<td><code>0002</code></td>
+<td>Returns false from the first branch.</td>
+</tr>
+<tr>
+<td><code>Ready</code></td>
+<td><code>0003</code></td>
+<td>Returns true after checking the comparison.</td>
+</tr>
+<tr>
+<td><code>Touch</code></td>
+<td><code>0000</code></td>
+<td>Completes as a procedure without changing the tally.</td>
+</tr>
+<tr>
+<td><code>Touch</code></td>
+<td><code>0100</code></td>
+<td>Adds 256 to the owned REU word.</td>
+</tr>
+<tr>
+<td><code>Count</code></td>
+<td>none</td>
+<td>Returns <code>$0100</code> after the preceding successful Touch.</td>
+</tr>
+</tbody></table>
+<p>A function can return with <code>Exit(expression)</code>, and a procedure can use bare <code>Exit</code> for early termination. Every reachable function path needs a value. A simple assignment to the function name is the other common pattern. In signed builds the retained scalar result feature also lets a function set and update its result before its final statement. Read <a href="../examples/saveres.pas">SAVERES.PAS</a>, build it, and run for <code>$0401</code>. The enclosed statements set <code>Value</code>, call <code>Touch</code>, and update <code>Result</code> while the routine continues. Early return remains easier for a simple guard, and it makes the boundary of the active result clear.</p>
+<p>A public routine signature is already known from the interface. A private routine needs a definition or a matching <code>forward;</code> before a call can use it. Build <a href="../examples/flow.pas">FLOW.PAS</a> for an example of <code>while</code> and persistent state. Its first two runs from a new publication give <code>$000C</code> and <code>$0018</code>. The second result comes from the same owned <code>total</code>, because F3 does not publish a new unit.</p>
+<h2 id="make-loop-endpoints-and-case-values-explicit">Make loop endpoints and Case values explicit</h2>
+<p>Build <a href="../examples/counted.pas">COUNTED.PAS</a>. It sets <code>stopAt</code> to 4, then changes that variable while summing 1 through 4. The final expression was captured before the first iteration, so the body still runs four times. An inclusive descending loop over 2, 1, 0 adds three. Expect <code>$000D</code>. Use supported owned byte or word controls and leave their updates to the loop. A positive constant <code>step</code> works in the signed build, including on a descending loop. The current control reaches only values that fit the remaining interval. An empty interval runs no body. The compiler checks for direct writes or nested reuse of an active control.</p>
+<p>Build <a href="../examples/loopjump.pas">LOOPJUMP.PAS</a> and trace its <code>continue</code> and <code>break</code> statements. The <code>continue</code> in <code>repeat</code> moves to the trailing <code>until</code> check. The inner <code>break</code> leaves just the inner loop, and the outer <code>break</code> runs when <code>n</code> is 3. Expect <code>$0021</code>. A <code>while</code> checks its condition before the body. A <code>repeat</code> executes its body before the first check. These differences matter when a loop starts with an empty input.</p>
+<p>Now build <a href="../examples/caserng.pas">CASERNG.PAS</a>. The selector is evaluated once each time the case statement runs. Arms contain constant labels, groups and inclusive ranges in the signed build. <code>Band(259)</code> falls to the default and gives 4. <code>Band(256)</code> lands in <code>250..257</code> and gives 3. Expect <code>$0403</code> from the packed result. Try introducing a label <code>256</code> in an earlier arm, and the overlapping range should produce a diagnostic. Restore the original source before going on.</p>
+<p>A sequence of statements shares scarce compiler and native-code space. Near or REU state and compiler term paging have separate costs. Split related work into small routines or units when a Build reports <code>$03</code>. Keep in mind that a new unit also consumes a library slot and a live import in its callers. The 176-term and 160-statement tables can be reused routine by routine with compiler backing. The bankless profile shares those tables across the source unit.</p>
+<h2 id="use-a-private-enum-or-subrange-for-a-checked-invariant">Use a private enum or subrange for a checked invariant</h2>
+<p>Load <a href="../examples/ordown.pas">ORDOWN.PAS</a>. It defines a unit-local enumeration <code>Color = (Red, Green, Blue)</code>, a narrower selector range <code>Shade = Green..Blue</code>, and an unsigned subrange <code>Narrow = 256..258</code>. Its exported <code>Put</code> takes and returns a word, and every write to the unit&#39;s <code>cell: Narrow</code> is checked.</p>
+<p>Use Ctrl-F, choose <code>PEEK</code>, and expect <code>$0101</code> from the initializer. Choose <code>PUT</code> with argument <code>0102</code> to store the upper bound and get <code>$0102</code>. Choose <code>PUT</code> with <code>0103</code> and expect range error <code>$1A</code>. <code>PEEK</code> should still return <code>$0102</code> because the guard runs before the assignment. Now build <a href="../examples/ordcall.pas">ORDCALL.PAS</a>. It invokes <code>Put(258)</code> from a different unit and adds <code>$2200</code>; the result is <code>$2302</code>.</p>
+<p>Compare that public interface with <a href="../examples/ordlocal.pas">ORDLOCAL.PAS</a>. Its private functions use <code>Window</code> as a value argument and result, and the exported <code>Value</code> still uses an ordinary word result. The loop uses <code>Ord(Green)</code> to convert a named enumerator to its numeric ordinal. Expect <code>$0101</code> from the whole example. A DLL can enforce nominal constraints inside its own unit while keeping an ordinary public signature. The current implementation accepts private ordinal value parameters and results and checks unit storage. Public ordinal-typed signatures, ordinal <code>var</code> arguments, and ordinal locals have separate support boundaries. Look up the exact allowed forms before designing a new typed interface.</p>
+<h2 id="exercises-and-checks">Exercises and checks</h2>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Expected check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>In <code>Width</code>, declare a word parameter for a private helper, then pass a byte value to it.</td>
+<td>The byte can widen in a word value position. With a value of <code>$FF</code> and addition by 2 the result is still <code>$0101</code>.</td>
+</tr>
+<tr>
+<td>Move <code>Touch()</code> to the first side of the second Boolean condition in <code>Logic</code>.</td>
+<td>The second condition still fails, but now it runs <code>Touch()</code> first. The third condition sees the next call return 2, so the <code>not</code> arm sets <code>n</code> to 99. Expect <code>$03E0</code>.</td>
+</tr>
+<tr>
+<td>Add <code>step 2</code> to <code>Counted</code>&#39;s first loop.</td>
+<td>The ascending sum becomes 1 + 3. The descending loop still contributes 2 + 1 + 0, and the result is <code>$0007</code>.</td>
+</tr>
+<tr>
+<td>In <code>OrdOwn</code>, export the type <code>Narrow</code> directly as the <code>Put</code> parameter and result.</td>
+<td>Rebuild in a fresh source test to isolate the declaration. The compiler rejects an ordinal-typed public routine declaration. Using word again retains the checked assignment in the body.</td>
+</tr>
+</tbody></table>
+<p><a href="04-data.html">Next chapter</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

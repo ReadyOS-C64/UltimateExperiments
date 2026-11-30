@@ -1,0 +1,236 @@
+--- a/src/arraypublish.asm
++++ b/src/arraypublish.asm
+@@ -16,41 +16,9 @@
+     tya
+     rts
+ 
+-; Return the start of the scalar records without disturbing Y.
+-!zone sparse_initial_start
+-sparse_initial_start:
+-    lda initial_count
+-    cmp #max_vars+1
+-    bcs .bad_count
+-    asl
+-    adc initial_count
+-    sta .record_bytes
+-    lda #$ff
+-    ldx magic+2
+-    cpx #object_array_initial
+-    bcc .legacy
+-    lda #$fe
+-    cpx #object_array_slice
+-    bcc .ready
+-    lda #$fc
+-    bne .ready
+-.legacy:
+-    ldx initial_count
+-    beq .bad_count
+-.ready:
+-    sta initial_record_end
+-    sec
+-    sbc .record_bytes
+-    ldx #0
+-    stx initial_slot_floor
+-    clc
+-    rts
+-.bad_count:
+-    sec
+-    rts
+-.record_bytes: !byte 0
+-initial_record_end: !byte 0
++!if intern_typed_imports = 0 { !source "src/sparseinitial.asm" }
+ 
++!zone clear_wide_array
+ clear_wide_array:
+     lda pending_heap_providers
+     bpl .done
+--- /dev/null
++++ b/src/emitcontrolversion.asm
+@@ -0,0 +1,7 @@
++!zone require_control_version
++require_control_version:
++    cmp emit_control_abi
++    bcc .version_done
++    sta emit_control_abi
++.version_done:
++    rts
+--- /dev/null
++++ b/src/emitimportbyte.asm
+@@ -0,0 +1,4 @@
++import_byte:
++import_read:
++    lda $ffff,x
++    rts
+--- /dev/null
++++ b/src/importsignature.asm
+@@ -0,0 +1,31 @@
++; The unit and member names already match. A/Y identify two distinct
++; markers. Compare complete one-word ABI descriptors and leave shape
++; markers on the exact-key path so bounds remain part of their identity.
++!zone equivalent_import_signature
++equivalent_import_signature:
++    pha
++    ora emitter_imports,y
++    and #signature_type_mask
++    bne .legacy
++    lda emitter_imports,y
++    jsr compile_gate_descriptor
++    sta .low+1
++    stx .high+1
++    pla
++    jsr compile_gate_descriptor
++.high:
++    cpx #0
++    bne .different
++    cpx #$50
++    bcc .low
++    cpx #$70
++    bcc .different
++.low:
++    eor #0
++    cmp #1                     ; carry is clear only for equal low bytes
++    rts
++.legacy:
++    pla
++.different:
++    sec
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -5,6 +5,8 @@
+ !ifndef public_pointer { public_pointer = 0 }
+ !ifndef public_pointer_use { public_pointer_use = 0 }
+ !ifndef public_pointer_var_calls { public_pointer_var_calls = 0 }
++!ifndef intern_typed_imports { intern_typed_imports = 0 }
++!if intern_typed_imports & (public_pointer_var_calls = 0) { !error "typed import interning uses the combined compiler overlays" }
+ !if public_pointer_var_calls & (public_pointer_use = 0) { !error "unqualified var calls require borrowed pointer results" }
+ !if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+ !if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+@@ -1257,6 +1259,7 @@
+     !source "src/libraryframe.asm"
+     !source "src/arraypublish.asm"
+     !source "src/storepointer.asm"
++    !if intern_typed_imports { !source "src/sparseinitial.asm" }
+ }
+ end_library_seed:
+ library_seed_size = end_library_seed-seed_library
+@@ -1691,6 +1694,11 @@
+         !if public_pointer {
+             !source "src/publicpointercall.asm"
+             !if public_pointer_use { !source "src/publicpointerargs.asm" }
++            !if intern_typed_imports {
++                !source "src/importsignature.asm"
++                !source "src/emitimportbyte.asm"
++                !source "src/emitcontrolversion.asm"
++            }
+             !source "src/emittrailers.asm"
+         }
+     }
+@@ -1715,7 +1723,11 @@
+ }
+ !if pointer_results {
+     !if pointer_postfix {
+-        !if boolean_tool_ram+boolean_tool_size > array_payload_start { !error "compiler loan overlaps initializer code" }
++        !if intern_typed_imports {
++            !if boolean_tool_ram+boolean_tool_size > sparse_initial_start { !error "compiler loan overlaps live initializers" }
++        } else {
++            !if boolean_tool_ram+boolean_tool_size > array_payload_start { !error "compiler loan overlaps initializer code" }
++        }
+     } else {
+         !if boolean_tool_ram+boolean_tool_size > prepare_typed_run { !error "compiler loan overlaps typed Run" }
+     }
+--- a/src/reachability.asm
++++ b/src/reachability.asm
+@@ -100,12 +100,23 @@
+ .compare:
+     jsr import_byte
+     cmp emitter_imports,y
++!if intern_typed_imports {
++    bne .marker_mismatch
++} else {
+     bne .skip
++}
+     iny
+     inx
+     cpx #17
+     bne .compare
+     beq .found
++!if intern_typed_imports {
++.marker_mismatch:
++    cpx #16
++    bne .skip
++    jsr equivalent_import_signature
++    bcc .found
++}
+ .skip:
+     lda import_record
+     clc
+@@ -140,10 +151,7 @@
+     adc #1
+     rts
+ 
+-import_byte:
+-import_read:
+-    lda $ffff,x
+-    rts
++!if intern_typed_imports = 0 { !source "src/emitimportbyte.asm" }
+ 
+ use_boolean_signature:
+     cmp #signature_boolean_setter
+@@ -155,12 +163,18 @@
+ .setter:
+     lda #object_boolean_state
+ .select:
++!if intern_typed_imports {
++    jmp require_control_version
++.done:
++    rts
++} else {
+ require_control_version:
+     cmp emit_control_abi
+     bcc .done
+     sta emit_control_abi
+ .done:
+     rts
++}
+ 
+ import_saved_x: !byte 0
+ import_saved_y: !byte 0
+--- /dev/null
++++ b/src/sparseinitial.asm
+@@ -0,0 +1,35 @@
++; Return the start of the scalar records without disturbing Y.
++!zone sparse_initial_start
++sparse_initial_start:
++    lda initial_count
++    cmp #max_vars+1
++    bcs .bad_count
++    asl
++    adc initial_count
++    sta .record_bytes
++    lda #$ff
++    ldx magic+2
++    cpx #object_array_initial
++    bcc .legacy
++    lda #$fe
++    cpx #object_array_slice
++    bcc .ready
++    lda #$fc
++    bne .ready
++.legacy:
++    ldx initial_count
++    beq .bad_count
++.ready:
++    sta initial_record_end
++    sec
++    sbc .record_bytes
++    ldx #0
++    stx initial_slot_floor
++    clc
++    rts
++.bad_count:
++    sec
++    rts
++.record_bytes: !byte 0
++initial_record_end: !byte 0
++

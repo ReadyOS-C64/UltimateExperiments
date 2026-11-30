@@ -1,0 +1,59 @@
+--- a/src/operandwidth.asm
++++ b/src/operandwidth.asm
+@@ -4,8 +4,6 @@
+     beq .matched
+     cmp #type_byte
+     bne .bad
+-    ldy subscript_promotion
+-    beq .bad
+     ldy expression_type
+     cpy #type_word
+     bne .bad
+--- a/src/callsignature.asm
++++ b/src/callsignature.asm
+@@ -6,8 +6,6 @@
+     and #signature_type_mask
+     cmp #type_byte
+     bne .bad
+-    lda subscript_promotion
+-    beq .bad
+     tya
+     clc
+     adc #type_word-type_byte
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -67,7 +67,7 @@
+ +   rts
+ 
+ ; A qualified call can still name an unavailable DLL in dead code.
+-; Resolve a published byte signature when a subscript can promote it.
++; Resolve a published byte signature before promoting the result.
+ !zone qualified_subscript_call
+ qualified_subscript_call:
+     jsr qualified_signature
+@@ -78,8 +78,6 @@
+     tya
+     and #(signature_array|signature_pointer|boolean_type_flag)
+     bne .typed
+-    lda subscript_promotion
+-    beq .default
+     tya
+     and #signature_type_mask
+     cmp #type_byte
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -43,5 +43,13 @@
+     bcs .call_width
+ +
+-    bpl .unknown
++    bmi .boolean
++    txa
++    asl
++    tax
++    lda constant_values+1,x
++    bne .word
++    sec
++    rts
++.boolean:
+     lda #type_boolean
+     bne .known

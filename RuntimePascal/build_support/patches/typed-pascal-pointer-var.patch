@@ -1,0 +1,614 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -328,6 +328,7 @@
+     sta expression_type
+     +punctuation ':'
+     +punctuation '='
++typed_scalar_argument:
+     jsr argument_expression
+     jmp mark_array_argument_type
+ finish_array_argument:
+--- a/src/asmencode.asm
++++ b/src/asmencode.asm
+@@ -251,12 +251,17 @@
+     bne .advance
+     dey
+     bne .compare
+-    stx asm_mode_count
++    ldy #0
++    sty asm_opcode_bias+1
+     ldy #4
+     jsr .row
++    cpx #$80
++    bcc +
++    jsr asm_select_mode_family
+++   stx asm_mode_count
+     sta asm_first_mode
+     jsr asm_operand
+-    jsr .find_mode
++    jsr asm_find_mode
+     bcc .opcode
+     lda asm_mode
+     sec
+@@ -265,7 +270,7 @@
+     bcs .bad
+     adc #6
+     sta asm_mode
+-    jsr .find_mode
++    jsr asm_find_mode
+     bcs .bad
+ .opcode:
+     jsr asm_track_opcode
+@@ -295,9 +300,15 @@
+     rts
+ .advance:
+     txa
++    bmi .family
+     asl
+     clc
+     adc #4
++    bcc .next_row
++.family:
++    lda #5
++    clc
++.next_row:
+     adc .row+1
+     sta .row+1
+     bcc +
+@@ -305,24 +316,8 @@
+ +   jmp .loop
+ .bad:
+     jmp asm_syntax
+-.find_mode:
+-    ldx asm_mode_count
+-    ldy #4
+-.mode:
+-    jsr .row
+-    iny
+-    cmp asm_mode
+-    beq .found
+-    iny
+-    dex
+-    bne .mode
+-    sec
+-    rts
+-.found:
+-    jsr .row
+-    clc
+-    rts
+ .row:
++asm_mode_row = *
+     lda asm_modes,y
+     rts
+ 
+--- a/src/asmopcodes.asm
++++ b/src/asmopcodes.asm
+@@ -1,10 +1,12 @@
+ ; Documented NMOS opcodes, indexed by mnemonic and addressing mode.
+ ; Modes are implied, A, #, zp, zp,X, zp,Y, abs, abs,X, abs,Y,
+ ; (abs), (zp,X), (zp),Y, relative.
++; Regular instruction families store one shared table of opcode low bits.
++; Their mnemonic row holds a family selector and the high opcode bits.
+ asm_modes:
+-    !byte 8 : !text "adc" : !byte 2,$69,3,$65,4,$75,6,$6d,7,$7d,8,$79,10,$61,11,$71
+-    !byte 8 : !text "and" : !byte 2,$29,3,$25,4,$35,6,$2d,7,$3d,8,$39,10,$21,11,$31
+-    !byte 5 : !text "asl" : !byte 1,$0a,3,$06,4,$16,6,$0e,7,$1e
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "adc" : !byte $60
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "and" : !byte $20
++    !byte $80|(asm_family_shift-asm_family_modes) : !text "asl" : !byte $00
+     !byte 1 : !text "bcc" : !byte 12,$90
+     !byte 1 : !text "bcs" : !byte 12,$b0
+     !byte 1 : !text "beq" : !byte 12,$f0
+@@ -19,37 +21,37 @@
+     !byte 1 : !text "cld" : !byte 0,$d8
+     !byte 1 : !text "cli" : !byte 0,$58
+     !byte 1 : !text "clv" : !byte 0,$b8
+-    !byte 8 : !text "cmp" : !byte 2,$c9,3,$c5,4,$d5,6,$cd,7,$dd,8,$d9,10,$c1,11,$d1
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "cmp" : !byte $c0
+     !byte 3 : !text "cpx" : !byte 2,$e0,3,$e4,6,$ec
+     !byte 3 : !text "cpy" : !byte 2,$c0,3,$c4,6,$cc
+-    !byte 4 : !text "dec" : !byte 3,$c6,4,$d6,6,$ce,7,$de
++    !byte $80|(asm_family_bump-asm_family_modes) : !text "dec" : !byte $c0
+     !byte 1 : !text "dex" : !byte 0,$ca
+     !byte 1 : !text "dey" : !byte 0,$88
+-    !byte 8 : !text "eor" : !byte 2,$49,3,$45,4,$55,6,$4d,7,$5d,8,$59,10,$41,11,$51
+-    !byte 4 : !text "inc" : !byte 3,$e6,4,$f6,6,$ee,7,$fe
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "eor" : !byte $40
++    !byte $80|(asm_family_bump-asm_family_modes) : !text "inc" : !byte $e0
+     !byte 1 : !text "inx" : !byte 0,$e8
+     !byte 1 : !text "iny" : !byte 0,$c8
+     !byte 2 : !text "jmp" : !byte 6,$4c,9,$6c
+     !byte 1 : !text "jsr" : !byte 6,$20
+-    !byte 8 : !text "lda" : !byte 2,$a9,3,$a5,4,$b5,6,$ad,7,$bd,8,$b9,10,$a1,11,$b1
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "lda" : !byte $a0
+     !byte 5 : !text "ldx" : !byte 2,$a2,3,$a6,5,$b6,6,$ae,8,$be
+     !byte 5 : !text "ldy" : !byte 2,$a0,3,$a4,4,$b4,6,$ac,7,$bc
+-    !byte 5 : !text "lsr" : !byte 1,$4a,3,$46,4,$56,6,$4e,7,$5e
++    !byte $80|(asm_family_shift-asm_family_modes) : !text "lsr" : !byte $40
+     !byte 1 : !text "nop" : !byte 0,$ea
+-    !byte 8 : !text "ora" : !byte 2,$09,3,$05,4,$15,6,$0d,7,$1d,8,$19,10,$01,11,$11
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "ora" : !byte $00
+     !byte 1 : !text "pha" : !byte 0,$48
+     !byte 1 : !text "php" : !byte 0,$08
+     !byte 1 : !text "pla" : !byte 0,$68
+     !byte 1 : !text "plp" : !byte 0,$28
+-    !byte 5 : !text "rol" : !byte 1,$2a,3,$26,4,$36,6,$2e,7,$3e
+-    !byte 5 : !text "ror" : !byte 1,$6a,3,$66,4,$76,6,$6e,7,$7e
++    !byte $80|(asm_family_shift-asm_family_modes) : !text "rol" : !byte $20
++    !byte $80|(asm_family_shift-asm_family_modes) : !text "ror" : !byte $60
+     !byte 1 : !text "rti" : !byte 0,$40
+     !byte 1 : !text "rts" : !byte 0,$60
+-    !byte 8 : !text "sbc" : !byte 2,$e9,3,$e5,4,$f5,6,$ed,7,$fd,8,$f9,10,$e1,11,$f1
++    !byte $80|(asm_family_alu-asm_family_modes) : !text "sbc" : !byte $e0
+     !byte 1 : !text "sec" : !byte 0,$38
+     !byte 1 : !text "sed" : !byte 0,$f8
+     !byte 1 : !text "sei" : !byte 0,$78
+-    !byte 7 : !text "sta" : !byte 3,$85,4,$95,6,$8d,7,$9d,8,$99,10,$81,11,$91
++    !byte $80|(asm_family_store-asm_family_modes) : !text "sta" : !byte $80
+     !byte 3 : !text "stx" : !byte 3,$86,5,$96,6,$8e
+     !byte 3 : !text "sty" : !byte 3,$84,4,$94,6,$8c
+     !byte 1 : !text "tax" : !byte 0,$aa
+@@ -59,3 +61,55 @@
+     !byte 1 : !text "txs" : !byte 0,$9a
+     !byte 1 : !text "tya" : !byte 0,$98
+     !byte 0
++
++; The family selector is an offset from asm_family_modes. Bias the row
++; pointer so mode/opcode pairs still start at index four. The family
++; count immediately precedes the pairs, with no repeated mnemonic.
++!zone asm_select_mode_family
++asm_select_mode_family:
++    sta asm_opcode_bias+1
++    txa
++    and #$7f
++    clc
++    adc #<(asm_family_modes-3)
++    sta asm_mode_row+1
++    lda #>(asm_family_modes-3)
++    adc #0
++    sta asm_mode_row+2
++    ldy #3
++    jsr asm_mode_row
++    tax
++    ldy #4
++    jmp asm_mode_row
++
++asm_family_modes:
++asm_family_alu:
++    !byte 8, 2,$09,3,$05,4,$15,6,$0d,7,$1d,8,$19,10,$01,11,$11
++asm_family_shift:
++    !byte 5, 1,$0a,3,$06,4,$16,6,$0e,7,$1e
++asm_family_bump:
++    !byte 4, 3,$06,4,$16,6,$0e,7,$1e
++asm_family_store:
++    !byte 7, 3,$05,4,$15,6,$0d,7,$1d,8,$19,10,$01,11,$11
++!if *-asm_family_modes > $80 { !error "assembly addressing families exceed one byte" }
++
++!zone asm_find_mode
++asm_find_mode:
++    ldx asm_mode_count
++    ldy #4
++.mode:
++    jsr asm_mode_row
++    iny
++    cmp asm_mode
++    beq .found
++    iny
++    dex
++    bne .mode
++    sec
++    rts
++.found:
++    jsr asm_mode_row
++asm_opcode_bias = *
++    ora #0
++    clc
++    rts
+--- a/src/heap.asm
++++ b/src/heap.asm
+@@ -8,13 +8,13 @@
+     jsr read_word_arg
+     sta heap_len
+     stx heap_len+1
+-    cmp #0
++    tay
+     beq +
+     inx
+     beq .range                   ; rounding $ffxx overflowed
+ +   cpx #heap_pages+1
+     bcs .range
+-    cpx #0
++    txa
+     beq .range
+     stx heap_need
+     ldx #0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -86,7 +86,7 @@
+ overflow_call_names = module_ram+<compiler_key_ram
+ overflow_call_end = overflow_call_names+(max_call_keys-primary_call_keys)*call_key_size
+ externs = $5300                ; alias names, adjacent to the constant table
+-branch_mode = $4f80            ; shared between Parse return flow and Emit branches
++branch_mode = $4fe0            ; locals are dead before Parse checks the return flow
+ cache_move_stage = $5200       ; temporary CPU page for a compact extension move
+ max_named_declarations = 16
+ declaration_names = cache_move_stage ; parser-only, before cache placement uses it
+@@ -192,6 +192,9 @@
+ array_pointer_read = $12     ; bit 0 selects a word pointee
+ array_pointer_borrowed = $40 ; pointer access takes the owner from the handle
+ array_pointer_capture = $16
++array_pointer_check_flag = $08 ; validate a dereference and return its invocation handle
++pointer_address_signature = array_pointer_check_flag
++!if ((array_pointer_read|array_pointer_check_flag)&(array_capture|array_reference)) <> array_capture { !error "pointer checks overlap aggregate modes" }
+ frame_reference_tag = $80    ; invocation-only reference to a word on the stack
+ array_element_address = $04
+ array_strided_index = $08
+@@ -273,9 +276,9 @@
+ array_arena_bytes = 2*max_modules*$100
+ cache_extension_page = cache_first_page + max_modules*2
+ heap_code_pages = 2
+-heap_token_bytes = $15b
++heap_token_bytes = $15a
+ buffer_token_bytes = $b0
+-run_support_token_bytes = $c4
++run_support_token_bytes = $c3
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -304,7 +307,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $2c8+hosted
++asm_opcode_token_bytes = $28a+hosted
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1b3
+@@ -326,7 +329,7 @@
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+ scanner_token_bytes = $34c
+-phase_token_budget = $21b6-scanner_token_bytes-asm_opcode_token_bytes
++phase_token_budget = $21b8-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+ asm_owned_token_bytes = $1b1
+@@ -338,7 +341,7 @@
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $90f
++asm_abi_token_bytes = $914
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -491,7 +494,8 @@
+ body_return_page = body_return+max_bodies
+ body_entries = body_return_page+max_bodies
+ body_entry_pages = body_entries+max_bodies
+-routine_local_names = branch_mode+max_statements
++; Parse checks return flow after finishing local name lookup in the body.
++routine_local_names = branch_mode
+ routine_local_types = routine_local_names+max_routine_locals*8
+ branch_end = declaration_names
+ branch_return_tag = $f0
+@@ -753,6 +757,7 @@
+     !source "src/stringcharacter.asm"
+     !source "src/constantoperand.asm"
+     !source "src/scanexpect.asm"
++    !source "src/parsecalltypes.asm"
+ }
+ end_parser:
+ seed_emitter:
+@@ -963,7 +968,7 @@
+ !if <meta <> 0 { !error "metadata must be page aligned" }
+ !if relocs+max_relocs*2 <> meta+$100 { !error "object metadata size mismatch" }
+ !if cursor < reloc_work { !error "parser locals overlap live metadata" }
+-!if parser_scratch_end > resolved_lo { !error "parser locals exceed the idle relocation records" }
++!if parser_scratch_end+1 > resolved_lo { !error "parser locals exceed the idle relocation records" }
+ !if extern_keys+max_imports*17 > array_initial_upper { !error "typed aliases exceed their borrowed page" }
+ !if max_imports*17 > $100 { !error "import emitter index overflow" }
+ !if imports+inline_imports*19 > meta+$100 { !error "every import needs room for a relocation" }
+@@ -1341,7 +1346,7 @@
+ !if app_high_ram+app_high_size > app_high_end { !error "app high helpers overlap I/O" }
+ !if host_high_stage+app_high_pages*$100 > compiler_key_ram { !error "staged high helpers overlap the compiler key codec" }
+ !if window+parser_size > branch_mode { !error "Parse overlaps return-flow links" }
+-!if routine_local_types+max_routine_locals > argument_end { !error "routine locals overlap argument endpoints" }
++!if (routine_local_types+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
+ !if array_origin_hi+max_vars > body_local_initials { !error "arrays overlap local frame initializers" }
+ !if body_local_initials+max_bodies*2*max_routine_locals > parse_metadata_ram { !error "routine initializers overlap body metadata" }
+ !if body_local_counts+max_bodies > extended_ram { !error "frame sizes overlap first extended DLL pair" }
+--- /dev/null
++++ b/src/parsecalltypes.asm
+@@ -0,0 +1,26 @@
++!zone compare_routine_signature
++compare_routine_signature:
++    ldx header_descriptor+1
++    bne .typed
++    cmp declared_type
++    rts
++.typed:
++    cmp #typed_body_marker
++    bcc .different
++    tay
++    and #signature_type_mask
++    bne .different
++    tya
++    jsr compile_header_descriptor
++    cpx header_descriptor+1
++    bne +
++    cmp header_descriptor
+++   rts
++.different:
++    lda #1
++    rts
++
++pointer_parameter_operand:
++    jsr require_operand_type
++    jsr mark_pointer_parameter
++    jmp pointer_operand
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -1,5 +1,11 @@
+ !zone pointer_operand
+ pointer_store_term:
++    lda #$80
++    bmi .indirect
++pointer_reference_term:
++    lda #pointer_address_signature
++.indirect:
++    sta .operation
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -28,12 +34,18 @@
+     lda var_kinds,x
+     and #signature_type_mask
+ .store:
+-    ora #$80
++    bit .operation
++    bmi .mode
++    jsr match_pointer_type
++.mode:
++    ora .operation
+     jsr pointer_operand
+ .save:
+     ldx #0
+     jmp save_term
+ .scalar_reference:
++    bit .operation
++    bpl .invalid
+     jsr scalar_parameter_type
+     bpl +
+     lda #$40|type_byte
+@@ -43,6 +55,7 @@
+     jmp .save
+ .invalid:
+     jmp pointer_syntax
++.operation: !byte 0
+ 
+ pointer_read_operand:
+     lda var_kinds,x
+@@ -69,14 +82,13 @@
+ .arguments:
+     ora #4*4
+     sta actual_signature
+-    bmi .write_gate
++    cmp #$80
+     ldy #16*8                    ; Array.ReadXB
+-    bne .gate_width
+-.write_gate:
++    bcc +
+     ldy #18*8                    ; Array.WriteXB
+-.gate_width:
+-    and #1
+-    bne +
+++   and #pointer_address_signature|1
++    cmp #type_byte
++    beq +
+     tya
+     clc
+     adc #8                       ; the word gate follows the byte gate
+@@ -88,7 +100,7 @@
+     txa
+     pha
+     lda actual_signature
+-    and #$81                    ; keep the write bit, invert the width bit
++    and #$81|pointer_address_signature
+     eor #array_pointer_read|1
+     bit array_reference_id
+     bpl +
+@@ -130,8 +142,13 @@
+ .finish:
+     pla
+     and #$3f
+-    sta actual_signature
++    cmp #4*4|pointer_address_signature
++    bcc +
++    lda #4*4|type_word
+++   sta actual_signature
+     ldx current_term
++    lda term_count
++    sta argument_end,x
+     jmp finish_pointer_gate
+ 
+ !zone encode_frame_pointer
+--- a/src/pointers.asm
++++ b/src/pointers.asm
+@@ -4,6 +4,7 @@
+     bne .invalid
+     ldy #10
+     jsr read_word_arg
++dereference_pointer:
+     bit wide_array_mode
+     bvc pointer_in_owner
+     cpx #frame_reference_tag
+@@ -50,7 +51,27 @@
+     lda #err_pointer_range
+     jmp runtime_value_error
+ 
++; Read via the ordinary checked accessor before passing a pointer as var.
++; The raw argument word is still on the stack after the checked read.
++!zone check_pointer_reference
++check_pointer_reference:
++    lda wide_array_mode
++    bmi invalid_pointer
++    ldy #10
++    jsr read_word_arg
++    cpx #frame_reference_tag
++    beq invalid_pointer
++    jsr dereference_pointer
++    ldy last_error
++    bne invalid_pointer
++    ldy #10
++    jsr read_word_arg
++    cpx #3
++    bcc capture_resolved_pointer
++    rts
++
+ ; Convert the caller's private handle to the invocation-only encoding.
++!zone capture_pointer_owner
+ capture_pointer_owner:
+     ldy #10
+     jsr read_word_arg
+--- a/src/providercopy.asm
++++ b/src/providercopy.asm
+@@ -21,7 +21,7 @@
+     lda $ffff,y
+ .destination:
+     sta $ffff,y
+-    cpy #0
++    tya
+     bne .copy
+ .skip:
+     inx
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -10,6 +10,9 @@
+     cmp #array_pointer_read
+     bne +
+     jmp access_near_pointer
+++   cmp #array_pointer_read|array_pointer_check_flag
++    bne +
++    jmp check_pointer_reference
+ + 
+     txa
+     and #array_string_reference_copy
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -94,26 +94,3 @@
+ .legacy:
+     lda declared_type
+     rts
+-
+-!zone compare_routine_signature
+-compare_routine_signature:
+-    ldx header_descriptor+1
+-    bne .typed
+-    cmp declared_type
+-    rts
+-.typed:
+-    cmp #typed_body_marker
+-    bcc .different
+-    tay
+-    and #signature_type_mask
+-    bne .different
+-    tya
+-    jsr compile_header_descriptor
+-    cpx header_descriptor+1
+-    bne +
+-    cmp header_descriptor
+-+   rts
+-.different:
+-    lda #1
+-    rts
+-
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -48,8 +48,9 @@
+ .following:
+     jsr .kind
+     beq .close
++    pha
+     +punctuation ','
+-    jsr .kind
++    pla
+     bne .next
+ .close:
+     +punctuation ')'
+@@ -101,8 +102,7 @@
+     eor #3
+     beq .boolean
+     sta expression_type
+-    jsr argument_expression
+-    jmp mark_array_argument_type
++    jmp typed_scalar_argument
+ .boolean:
+     jmp reference_boolean_argument
+ 
+@@ -110,7 +110,13 @@
+ !zone compile_reference_argument
+ compile_reference_argument:
+     sta .kind
++    tay
++    lda .local_kinds-typed_argument_var_word,y
++    sta expression_type
+     jsr name
++    jsr peek
++    cmp #'^'
++    beq .pointer
+     jsr lookup_parameter
+     bcs .owned
+     lda parameter_kinds,x
+@@ -122,6 +128,8 @@
+     jmp borrowed_element_argument
+ .forward:
+     jmp reference_parameter_argument
++.pointer:
++    jmp pointer_reference_term
+ .owned:
+     jsr lookup_routine_local
+     bcc .local
+@@ -130,9 +138,6 @@
+     lda for_controls
+     and slot_bits,x
+     bne .bad
+-    ldy .kind
+-    lda .local_kinds-typed_argument_var_word,y
+-    sta expression_type
+     jsr rewind_name
+     lda #<.address
+     ldy #>.address
+@@ -150,8 +155,7 @@
+     jsr name
+     jmp parse_unit_pointer_value
+ .local:
+-    ldy .kind
+-    cmp .local_kinds-typed_argument_var_word,y
++    cmp expression_type
+     bne .bad
+     lda local_for_controls
+     and slot_bits,x
+@@ -166,7 +170,7 @@
+     jmp syntax_at_name
+ .local_kinds:
+     !byte type_word,type_byte,type_boolean
+-.kind: !byte 0
++.kind = parser_scratch_end
+ 
+ !zone declare_reference_type
+ parse_reference_declaration:
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -214,11 +214,6 @@
+     rts
+ .left: !byte 0
+ 
+-pointer_parameter_operand:
+-    jsr require_operand_type
+-    jsr mark_pointer_parameter
+-    jmp pointer_operand
+-
+ ; A frame handle is the address of the low byte in stack page one.
+ emit_frame_reference:
+     jsr parameter_stack_offset

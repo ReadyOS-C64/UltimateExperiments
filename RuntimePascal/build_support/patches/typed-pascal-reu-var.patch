@@ -1,0 +1,660 @@
+--- a/src/asmopcodes.asm
++++ b/src/asmopcodes.asm
+@@ -74,12 +74,11 @@
+     adc #<(asm_family_modes-3)
+     sta asm_mode_row+1
+     lda #>(asm_family_modes-3)
+-    adc #0
+     sta asm_mode_row+2
+     ldy #3
+     jsr asm_mode_row
+     tax
+-    ldy #4
++    iny
+     jmp asm_mode_row
+ 
+ asm_family_modes:
+@@ -91,6 +90,7 @@
+     !byte 4, 3,$06,4,$16,6,$0e,7,$1e
+ asm_family_store:
+     !byte 7, 3,$05,4,$15,6,$0d,7,$1d,8,$19,10,$01,11,$11
++!if >(asm_family_modes-3) <> >(asm_family_store-3) { !error "opcode family row pointers cross a page" }
+ !if *-asm_family_modes > $80 { !error "assembly addressing families exceed one byte" }
+ 
+ !zone asm_find_mode
+--- a/src/borrowpointer.asm
++++ b/src/borrowpointer.asm
+@@ -18,6 +18,6 @@
+     sbc #$3e
+ +   tax
+     tya
+-    jmp pointer_in_owner
++    jmp borrowed_owner_space
+ .invalid:
+     jmp invalid_pointer
+--- a/src/emitpointer.asm
++++ b/src/emitpointer.asm
+@@ -9,7 +9,10 @@
+     jsr put
+     lda #$a2
+     jsr put
+-    lda #0
++    lda term_high,x
++    and #reu_address_marker
++    lsr
++    lsr
+     jmp put
+ 
+ !zone use_special_access
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -115,6 +115,12 @@
+     lda term_kind,x
+     bne .load
+     jsr fold_literals
++    jmp .emit_sum
++.leading_minus:
++    lda #0
++    sta folded_sum
++    sta folded_sum+1
++.emit_sum:
+     lda #$a9
+     jsr put
+     lda folded_sum
+@@ -127,19 +133,6 @@
+     lda folded_sum+1
+     jsr put
+     jmp .more
+-.leading_minus:
+-    lda #$a9                     ; LDA #0 / optional LDX #0
+-    jsr put
+-    lda #0
+-    jsr put
+-    lda emit_type
+-    cmp #type_word
+-    bne .operand
+-    lda #$a2
+-    jsr put
+-    lda #0
+-    jsr put
+-    jmp .operand
+ .load:
+     jsr load_operand
+ .more:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -44,7 +44,8 @@
+ parse_helpers_end = $9300
+ parse_metadata_ram = $6500
+ library_disk_ram = $c000      ; visible RAM inside the ReadyOS app snapshot
+-run_support_tail_bytes = 35
++; ReadyOS shares this suffix with the packed library snapshot.
++run_support_tail_bytes = 40-3*hosted
+ library_disk_limit = $c600    ; start of the ReadyOS shim
+ !if hosted {
+     host_library_token_bytes = $500-run_support_tail_bytes
+@@ -192,6 +193,11 @@
+ array_pointer_read = $12     ; bit 0 selects a word pointee
+ array_pointer_borrowed = $40 ; pointer access takes the owner from the handle
+ array_pointer_capture = $16
++array_var_capture = $1e
++array_scalar_reference = $04  ; only scalar var operations can access far handles
++reu_reference_page = 3
++var_address_marker = $80     ; allow a far cell only in a synthetic var address
++reu_address_marker = reu_reference_page*4 ; high bits of a symbolic state term
+ array_pointer_check_flag = $08 ; validate a dereference and return its invocation handle
+ pointer_address_signature = array_pointer_check_flag
+ !if ((array_pointer_read|array_pointer_check_flag)&(array_capture|array_reference)) <> array_capture { !error "pointer checks overlap aggregate modes" }
+@@ -276,7 +282,7 @@
+ array_arena_bytes = 2*max_modules*$100
+ cache_extension_page = cache_first_page + max_modules*2
+ heap_code_pages = 2
+-heap_token_bytes = $15a
++heap_token_bytes = $159
+ buffer_token_bytes = $b0
+ run_support_token_bytes = $c3
+ heap_data_page = cache_extension_page + cache_extension_pages
+@@ -305,9 +311,9 @@
+ source_stage_end = load_stage+source_cpu_pages*$100
+ ; Emit initializes its branch modes after unpacking. The packed image can
+ ; stage over the stale Parse links and routine names above the code window.
+-emit_packed_end = load_stage
++emit_packed_end = load_stage+$10
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $28a+hosted
++asm_opcode_token_bytes = $288+hosted
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1b3
+@@ -328,8 +334,8 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34c
+-phase_token_budget = $21b8-scanner_token_bytes-asm_opcode_token_bytes
++scanner_token_bytes = $34a-2*hosted
++phase_token_budget = $21be-3*hosted-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+ asm_owned_token_bytes = $1b1
+@@ -341,7 +347,7 @@
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $914
++asm_abi_token_bytes = $911+3*hosted
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -783,6 +789,7 @@
+ extra_parser_cache_descriptor = high_parser_cache_descriptor+1
+ flow_parser_cache_descriptor = extra_parser_cache_descriptor+1
+ end_parser_cache_descriptors = flow_parser_cache_descriptor+1
++!if emit_packed_end > argument_end { !error "Emit input overlaps live argument endpoints" }
+ !if window+parser_size >= parse_packed_end { !error "parser code leaves no room for the final packed token" }
+ !if (parse_packed_end < run_dll_end) | (emit_packed_end < run_dll_end) { !error "compiler staging must cover the Run window" }
+ !if edit_packed_end > emit_packed_end { !error "packed editor exceeds the phase window" }
+@@ -1271,6 +1278,8 @@
+ !pseudopc compiler_key_ram {
+     !source "src/parsecallkey.asm"
+     !source "src/stringoperands.asm"
++    !source "src/pointerchecks.asm"
++header_descriptor: !word 0
+ }
+ end_compiler_keys:
+ seed_record_init_helpers:
+--- a/src/parsecallkey.asm
++++ b/src/parsecallkey.asm
+@@ -1,46 +1,32 @@
+-; Pack four six-bit characters into three bytes. The parser can keep
+-; all call occurrences without retaining sixteen name bytes
+-; per occurrence. Signatures and emitted DLL keys keep their ABI.
++; Pack four six-bit characters into three bytes. The first three keep
++; their six low bits. Each high pair carries two bits of the fourth.
++; The parser keeps all call occurrences without storing sixteen name
++; bytes per occurrence. The emitted DLL keys still use full names.
+ !zone reserve_call_key
+ reserve_call_key:
+     jsr prepare_call_key_space
+     ldx #0
+     ldy #0
+ .group:
+-    jsr .character
++    lda import_name+3,x
++    jsr .encode
++    sta call_key_bits
++.part:
++    lda import_name,x
++    jsr .encode
+     asl
+     asl
+-    sta call_key_bits
+-    jsr .character
+-    pha
+-    lsr
+-    lsr
+-    lsr
+-    lsr
+-    ora call_key_bits
++    lsr call_key_bits
++    ror
++    lsr call_key_bits
++    ror
+     jsr .put
+-    pla
+-    asl
+-    asl
+-    asl
+-    asl
+-    sta call_key_bits
+-    jsr .character
+-    pha
+-    lsr
+-    lsr
+-    ora call_key_bits
+-    jsr .put
+-    pla
+-    clc
+-    ror
+-    ror
+-    ror
+-    and #$c0
+-    sta call_key_bits
+-    jsr .character
+-    ora call_key_bits
+-    jsr .put
++    inx
++    txa
++    and #3
++    cmp #3
++    bne .part
++    inx
+     cpx #16
+     bne .group
+     ldy call_write+2
+@@ -53,9 +39,7 @@
+     inc call_write+2
+ +   pla
+     rts
+-.character:
+-    lda import_name,x
+-    inx
++.encode:
+     cmp #'a'
+     bcc +
+     and #$1f
+@@ -78,41 +62,22 @@
+     ldy #0
+ .group:
+     jsr .get
+-    pha
++    asl
++    php
++    asl
++    ror call_key_bits
++    plp
++    ror call_key_bits
+     lsr
+     lsr
+     jsr .character
+-    pla
++    txa
+     and #3
+-    asl
+-    asl
+-    asl
+-    asl
+-    sta call_key_bits
+-    jsr .get
+-    pha
++    cmp #3
++    bne .group
++    lda call_key_bits
+     lsr
+     lsr
+-    lsr
+-    lsr
+-    ora call_key_bits
+-    jsr .character
+-    pla
+-    and #$0f
+-    asl
+-    asl
+-    sta call_key_bits
+-    jsr .get
+-    pha
+-    clc
+-    rol
+-    rol
+-    rol
+-    and #3
+-    ora call_key_bits
+-    jsr .character
+-    pla
+-    and #$3f
+     jsr .character
+     cpx #16
+     bne .group
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -49,7 +49,7 @@
+     jsr scalar_parameter_type
+     bpl +
+     lda #$40|type_byte
+-+   ora #$80
+++   ora #$80|array_scalar_reference
+     jsr mark_pointer_parameter
+     jsr implicit_pointer_operand
+     jmp .save
+@@ -100,7 +100,7 @@
+     txa
+     pha
+     lda actual_signature
+-    and #$81|pointer_address_signature
++    and #$81|pointer_address_signature|array_scalar_reference
+     eor #array_pointer_read|1
+     bit array_reference_id
+     bpl +
+@@ -141,7 +141,7 @@
+     jsr record_zero_argument
+ .finish:
+     pla
+-    and #$3f
++    and #$3f-array_scalar_reference
+     cmp #4*4|pointer_address_signature
+     bcc +
+     lda #4*4|type_word
+@@ -243,7 +243,9 @@
+ .capture:
+     lda #<parse_pointer_term
+     ldy #>parse_pointer_term
++    ldx #array_pointer_capture
+ capture_pointer_argument:
++    stx .mode+1
+     sta .capture_term+1
+     sty .capture_term+2
+     lda current_term
+@@ -261,6 +263,7 @@
+     pha
+     txa
+     pha
++.mode:
+     lda #array_pointer_capture
+     sta value+1
+     lda #0
+@@ -282,6 +285,14 @@
+     lda term_count
+     sta argument_end,x
+     jmp finish_pointer_gate
++
++parse_pointer_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr parse_pointer_value
++    ldx #0
++    jmp save_term
+ 
+ !zone is_pointer_comparison
+ is_pointer_comparison:
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -158,14 +158,6 @@
+ name_source: !word 0
+ 
+ !zone parse_pointer_term
+-parse_pointer_term:
+-    lda current_term
+-    pha
+-    jsr reserve_term
+-    jsr parse_pointer_value
+-    ldx #0
+-    jmp save_term
+-
+ parse_pointer_value:
+     +try_kw key_nil
+     bcs .other
+@@ -198,7 +190,7 @@
+     bcs pointer_syntax
+     tay
+     pla
+-    sta value+1                 ; one tags a symbolic address, zero a variable load
++    sta value+1                 ; nonzero tags a symbolic address
+     beq .copy
+     lda var_kinds,x
+     and #$ff-signature_type_mask
+@@ -220,7 +212,15 @@
+     ora #var_pointer
+ .type:
+     cmp var_kinds,x
++    beq .save
++    bit value+1
++    bpl pointer_syntax
++    ora #var_reu
++    cmp var_kinds,x
+     bne pointer_syntax
++    lda #reu_address_marker
++    sta value+1
++.save:
+     stx value
+     lda #term_variable
+     rts
+@@ -248,18 +248,17 @@
+ .indexed_field:
+     jmp record_array_pointer_operand
+ 
++pointer_syntax:
++    jmp syntax_at_name
++
+ match_pointer_type:
+     ldy expression_type
+     beq .infer
+     cmp expression_type
+     bne pointer_syntax
+-    rts
+ .infer:
+     sta expression_type
+     rts
+-
+-pointer_syntax:
+-    jmp syntax_at_name
+ 
+ !zone prepare_wide_array_mode
+ prepare_wide_array_mode:
+--- /dev/null
++++ b/src/pointerchecks.asm
+@@ -0,0 +1,34 @@
++!zone access_far_reference
++access_far_reference:
++    bit wide_array_mode
++    bmi .write
++    jmp far_var_read
++.write:
++    sty wide_array_base
++    ldy #8
++    jsr read_word_arg
++    ldy wide_array_base
++    jmp far_var_write
++
++; Read via the ordinary checked accessor before passing a pointer as var.
++; The raw argument word is still on the stack after the checked read.
++!zone check_pointer_reference
++check_pointer_reference:
++    lda wide_array_mode
++    bmi .invalid
++    ldy #10
++    jsr read_word_arg
++    cpx #frame_reference_tag
++    beq .invalid
++    jsr dereference_pointer
++    ldy last_error
++    bne .invalid
++    ldy #10
++    jsr read_word_arg
++    cpx #3
++    bcs .borrowed
++    jmp capture_resolved_pointer
++.borrowed:
++    rts
++.invalid:
++    jmp invalid_pointer
+--- a/src/pointers.asm
++++ b/src/pointers.asm
+@@ -12,9 +12,19 @@
+     jmp access_frame_reference
+ .borrowed:
+     jmp access_borrowed_pointer
++borrowed_owner_space:
++    cpx #reu_reference_page
++    bne pointer_in_owner
++    tay
++    lda wide_array_mode
++    and #array_scalar_reference
++    beq invalid_pointer
++    tya
++    bne scalar_pointer_offset
+ pointer_in_owner:
+     cpx #0
+     bne .element
++scalar_pointer_offset:
+     lsr                          ; reject nil and require an odd scalar handle
+     bcc .invalid
+     cmp #state_width/2
+@@ -23,7 +33,10 @@
+     ldy wide_array_slot
+     ora variable_offsets,y
+     tay
+-    lda wide_array_mode
++    txa
++    beq +
++    jmp access_far_reference
+++   lda wide_array_mode
+     bmi .write
+     lsr
+     bcc .byte
+@@ -51,43 +64,34 @@
+     lda #err_pointer_range
+     jmp runtime_value_error
+ 
+-; Read via the ordinary checked accessor before passing a pointer as var.
+-; The raw argument word is still on the stack after the checked read.
+-!zone check_pointer_reference
+-check_pointer_reference:
+-    lda wide_array_mode
+-    bmi invalid_pointer
+-    ldy #10
+-    jsr read_word_arg
+-    cpx #frame_reference_tag
+-    beq invalid_pointer
+-    jsr dereference_pointer
+-    ldy last_error
+-    bne invalid_pointer
+-    ldy #10
+-    jsr read_word_arg
+-    cpx #3
+-    bcc capture_resolved_pointer
+-    rts
+-
+ ; Convert the caller's private handle to the invocation-only encoding.
+ !zone capture_pointer_owner
+ capture_pointer_owner:
+     ldy #10
+     jsr read_word_arg
++    cpx #reu_reference_page
++    bcc capture_resolved_pointer
++    bne invalid_pointer
++    ldy wide_array_mode
++    cpy #array_var_capture
++    bne invalid_pointer
++    tay
++    lda #$41
++    bne .capture
++; Runtime element and checked pointer callers already bounded X.
+ capture_resolved_pointer:
+-    cpx #3
+-    bcs invalid_pointer
+     cpx #0
+     bne +
+-    cmp #0
++    tay
+     beq .nil
+-+   sta wide_array_base
+++   tay
+     txa
+     cpx #2
+-    bne +
++    bne .capture
+     lda #$40
+-+   sta wide_array_mode
++.capture:
++    sty wide_array_base
++    sta wide_array_mode
+     lda #array_capture
+     jmp array_reference_mode
+ .nil:
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -315,6 +315,7 @@
+     jsr scalar_parameter_type
+     jsr require_operand_type
+     and #signature_type_mask
++    ora #array_scalar_reference
+     jsr mark_pointer_parameter
+     jmp implicit_pointer_operand
+ 
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -1,12 +1,14 @@
+ ; The ordinary index modes bypass this dispatch in the wide gate.
+ !zone dispatch_wide_operation
+ dispatch_wide_operation:
+-    cpx #array_pointer_capture
++    txa
++    and #$ff-array_pointer_check_flag
++    cmp #array_pointer_capture
+     bne +
+     jmp capture_pointer_owner
+ +
+     txa
+-    and #$7e-array_pointer_borrowed
++    and #$7e-array_pointer_borrowed-array_scalar_reference
+     cmp #array_pointer_read
+     bne +
+     jmp access_near_pointer
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -45,7 +45,6 @@
+     !byte $ff,$ff,$ff
+ header_typed: !byte 0
+ header_by_value: !byte 0
+-header_descriptor: !word 0
+ 
+ scalar_parameter_type:
+     lda parameter_kinds,x
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -141,6 +141,7 @@
+     jsr rewind_name
+     lda #<.address
+     ldy #>.address
++    ldx #array_var_capture
+     jmp capture_pointer_argument
+ .address:
+     lda current_term
+@@ -150,7 +151,7 @@
+     ldx #0
+     jmp save_term
+ .unit_address:
+-    lda #1
++    lda #var_address_marker
+     pha
+     jsr name
+     jmp parse_unit_pointer_value
+@@ -188,10 +189,8 @@
+     rts
+ .scalar:
+     jsr scalar_kind
+-    bmi .boolean
++    cmp #type_boolean            ; carry adds one for the Boolean kind
+     eor #3
+-    ora #8
++    and #3
++    adc #8
+     rts
+-.boolean:
+-    lda #typed_argument_var_boolean
+-    rts
+--- a/src/variables.asm
++++ b/src/variables.asm
+@@ -1,4 +1,5 @@
+-; Initialize only the storage classes used by the published code.
++; Initialize the new generation's directly accessible state and the
++; state a checked wide gate can expose through a borrowed handle.
+ !zone reset_unit_variables
+ reset_unit_variables:
+     ; A pointer capture exposes this slot's near image to the callee,
+@@ -9,12 +10,6 @@
+     bit pending_heap_providers
+     bpl +
+     inc pending_near
+-+
+-    lda pending_providers
+-    and #provider_vars
+-    ora pending_near
+-    bne +
+-    rts
+ +
+     lda magic+2
+     cmp #object_initial_values
+@@ -67,7 +62,10 @@
+     ldx pending_slot
+     lda pending_providers
+     and #provider_vars
+-    beq .done
++    bne .far_image
++    bit pending_heap_providers
++    bpl .done
++.far_image:
+     lda variable_offsets,x
+     sta dma_reu
+     lda host_reu_page

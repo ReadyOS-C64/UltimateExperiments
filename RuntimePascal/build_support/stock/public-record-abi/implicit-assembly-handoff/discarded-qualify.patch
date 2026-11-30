@@ -1,0 +1,72 @@
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -50,27 +50,15 @@
+ 
+ ; The nominal rows are copied out of the Pascal source aperture before
+ ; Assembly Emit. The roots follow nominal arguments in declaration order.
+-; Only local or explicitly declared call targets have those rows here.
++; The checked graph worker supplies the roots for all three call paths.
+ !if max_args <> 3 { !error "the nominal root queue packs three argument positions" }
+ !zone abi_argument_kinds
+ abi_stage_argument_kinds:
+     pha
+-    jsr compile_gate_descriptor
++    jsr asm_signed_argument_descriptor
+     sta .kinds
+     pla
+     sta .marker+1
+-    cmp #typed_body_marker
+-    bcc .kinds_high
+-    lda asm_record_rows,y
+-    sta .roots
+-    lda asm_record_rows+max_bodies+max_imports,y
+-    and #15
+-    asl
+-    asl
+-    asl
+-    asl
+-    sta .last_root
+-.kinds_high:
+     txa
+     asl
+     asl
+@@ -118,6 +106,8 @@
+     jmp abi_call_error
+ .roots: !byte 0
+ .last_root: !byte 0
++abi_record_roots = .roots
++abi_third_root = .last_root
+ .kinds: !byte 0
+ .third: !byte 0
+ 
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -120,9 +120,7 @@
+     jsr abi_read_name
+     jsr asm_space
+     cmp #'.'
+-    bne +
+-    jmp .qualified
+-+
++    beq .qualified
+     jsr abi_find_routine
+     bcs .alias
+ .local:
+@@ -246,6 +244,8 @@
+     +search_used_routines 1
+ 
+ asm_ambiguous_call:
++    ldy #err_ambiguous_use
++asm_abi_error_at_import:
+     lda pending_import_source
+     sta error_at
+     sta source_error_offset
+@@ -254,7 +254,7 @@
+     sta source_error_offset+1
+     lda #1
+     sta source_diagnostic
+-    lda #err_ambiguous_use
++    tya
+     jmp abort_emit
+ 
+ !zone abi_find_routine

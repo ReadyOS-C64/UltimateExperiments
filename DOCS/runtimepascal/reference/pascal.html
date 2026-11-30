@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Pascal language · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Pascal language"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#a-complete-unit">A complete unit</a></li><li><a href="#lexical-rules">Lexical rules</a></li><li><a href="#scalars-constants-and-arithmetic">Scalars, constants, and arithmetic</a></li><li><a href="#state-and-scope">State and scope</a></li><li><a href="#statements-and-flow">Statements and flow</a></li><li><a href="#routines-and-calls">Routines and calls</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="pascal.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="pascal-language">Pascal language</h1>
+<p><a href="README.html">Reference home</a> · <a href="data.html">Arrays, strings, Records, and pointers</a></p>
+<p>The signed C64 distribution compiles Pascal units in the running environment. A source file declares one unit. Its interface states what other units may import, while its implementation supplies the bodies, private declarations, and imports. Build one dependency at a time and keep it registered while building its clients.</p>
+<h2 id="a-complete-unit">A complete unit</h2>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> Counter;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">var</span> total: reu word = <span class="hljs-number">$0100</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  total := total + <span class="hljs-number">1</span>;
+  <span class="hljs-keyword">Exit</span>(total)
+<span class="hljs-keyword">end</span>;
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>The outer <code>end.</code> terminates the unit. A routine heading and its closing <code>end;</code> delimit its definition. Public function and procedure headings are declared again in the implementation. Their parameter names can change as long as their types, modes and order match. The interface orders exports and therefore determines which routine F3 calls first. An interface variable can publish a unit with no routine bodies by supplying state accessors.</p>
+<p>The common declaration order is:</p>
+<ol>
+<li><code>unit Name;</code>, then <code>interface</code>.</li>
+<li>Public type aliases, owned public state, and exported routine headings.</li>
+<li><code>implementation</code>, then an optional <code>uses</code> list.</li>
+<li>Private type, constant, variable, and external declarations, then routine definitions.</li>
+</ol>
+<p>A routine may declare private local variables between its heading and its body. Routine-local declarations have their own scope. Public type names in an interface describe that unit&#39;s calls. Use a qualified exported Record name where the signed nominal schema reader supports it.</p>
+<h2 id="lexical-rules">Lexical rules</h2>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Hello_2</code></td>
+<td>Identifier of 1–8 letters, digits, or underscores, beginning with a letter. Case is ignored.</td>
+</tr>
+<tr>
+<td><code>42</code>, <code>$2A</code>, <code>%101010</code></td>
+<td>Decimal, hexadecimal, or binary integer literal. A digit must immediately follow a radix prefix.</td>
+</tr>
+<tr>
+<td><code>&#39;A&#39;</code></td>
+<td>A character literal carrying the source byte for A.</td>
+</tr>
+<tr>
+<td><code>&#39;&#39;&#39;&#39;</code></td>
+<td>An apostrophe character. A doubled apostrophe inside a quoted string likewise contributes one apostrophe.</td>
+</tr>
+<tr>
+<td><code>(* comment *)</code> or <code>{ comment }</code></td>
+<td>Comment acting as white space. The first matching closer ends it.</td>
+</tr>
+<tr>
+<td><code>:=</code>, <code>=</code>, <code>..</code></td>
+<td>Assignment, equality or definition, and range delimiter respectively.</td>
+</tr>
+</tbody></table>
+<p>Keep string literals on one source line. Context determines whether an empty or quoted multi-character literal is valid as a string. In a character context, decoded length must be exactly one. The editor counts original source bytes, including comments, when it displays the location of a parser error.</p>
+<h2 id="scalars-constants-and-arithmetic">Scalars, constants, and arithmetic</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Value and ABI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>byte</code></td>
+<td>Unsigned 0–255. Ordinary byte expressions wrap at eight bits.</td>
+</tr>
+<tr>
+<td><code>char</code></td>
+<td>Byte storage and byte ABI. Use character literals for source text values.</td>
+</tr>
+<tr>
+<td><code>word</code>, <code>integer</code></td>
+<td>Unsigned 0–65,535 with the same 16-bit ABI.</td>
+</tr>
+<tr>
+<td><code>boolean</code></td>
+<td><code>false</code> and <code>true</code>, stored as 0 and 1. Logical and comparison expressions produce Boolean values.</td>
+</tr>
+<tr>
+<td>Named enumeration and subrange in the signed build</td>
+<td>Checked ordinal types for private storage and private value parameters or results. <a href="#ordinals">Ordinal limits</a></td>
+</tr>
+</tbody></table>
+<p>A named scalar alias resolves to its underlying type for storage and linking. Named types and constants are limited by a shared 16-entry table.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">type</span> CellVal = word;
+<span class="hljs-keyword">const</span> Width: byte = <span class="hljs-number">10</span>;
+      Count = Width * <span class="hljs-number">2</span>;
+      Enabled = true;
+      Caption = <span class="hljs-string">&#x27;READY&#x27;</span>;</code></pre>
+<p>A numeric constant or initializer can use earlier constants, numeric or character literals, parentheses and arithmetic. An unannotated numeric constant uses the word range. An annotated byte value uses the byte-width arithmetic rules. One-character quoted constants keep their byte interpretation. Empty and longer quoted values can be named immutable strings in the signed distribution.</p>
+<table>
+<thead>
+<tr>
+<th>Precedence, high to low</th>
+<th>Forms</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Grouping</td>
+<td><code>(expression)</code></td>
+</tr>
+<tr>
+<td>Multiplicative</td>
+<td><code>*</code>, <code>div</code>, <code>mod</code></td>
+</tr>
+<tr>
+<td>Additive</td>
+<td><code>+</code>, <code>-</code></td>
+</tr>
+<tr>
+<td>Comparison</td>
+<td><code>=</code>, <code>&lt;&gt;</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> in applicable type contexts</td>
+</tr>
+<tr>
+<td>Logical</td>
+<td><code>not</code>, followed by <code>and</code>, then <code>or</code></td>
+</tr>
+</tbody></table>
+<p>Operators at the same arithmetic level associate left to right. A leading arithmetic sign applies to the first multiplicative chain. Division and remainder are unsigned. A zero divisor in a constant expression rejects the Build. A zero divisor at runtime records <code>$10</code>. Calls and other operands evaluate left to right. Logical terms short-circuit. A false left operand of <code>and</code> and a true left operand of <code>or</code> skip the right operand, including any calls there.</p>
+<p>The signed compiler zero-extends a byte when the context accepts a word, including a word value parameter. It retains each call&#39;s declared signature. A comparison with a word term or a literal magnitude above 255 can select word width. A wholly byte-width expression retains byte wrapping. Reference parameters require the actual storage width declared by the formal.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">if</span> (p &lt;&gt; <span class="hljs-keyword">nil</span>) <span class="hljs-keyword">and</span> (p^ = <span class="hljs-number">0</span>) <span class="hljs-keyword">then</span>
+  <span class="hljs-keyword">Exit</span>(<span class="hljs-number">1</span>)
+<span class="hljs-keyword">else</span>
+  <span class="hljs-keyword">Exit</span>(<span class="hljs-number">0</span>)</code></pre>
+<p>Here the first comparison protects the dereference. <a href="data.html#checked-pointers">Pointer rules</a> · <a href="../examples/logic.pas">Logic example</a></p>
+<h3 id="ordinals">Ordinals</h3>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">type</span> Color = (Red, Green, Blue);
+     Shade = Green..Blue;
+     Window = <span class="hljs-number">256</span>..<span class="hljs-number">258</span>;
+<span class="hljs-keyword">var</span> paint: Shade = Green;
+    sample: Window = <span class="hljs-number">257</span>;</code></pre>
+<p>Use a named enum for a closed set of member names. Members follow declaration order. Assignment and comparison preserve the relevant enum identity. An enum subrange restricts the allowed members. A numeric subrange accepts an expression that can be checked against its inclusive bounds. The signed build checks initializers and runtime assignments against the declared bounds. A runtime range failure produces <code>$1A</code>. A rejected checked store keeps the previous value. <code>Ord</code> yields the ordinal value of a supported enum operand as a number.</p>
+<p>Private routines can take and return supported ordinal values. A public DLL entry can expose an ordinary scalar signature and assign its input to a checked private ordinal variable. Ordinal-typed public parameters and results, ordinal <code>var</code> formals, routine-local ordinal variables, ordinal loop controls, arrays indexed by an ordinal type declaration, and <code>Succ</code> and <code>Pred</code> are deferred. Use <a href="../examples/ordown.pas">OrdOwn</a> for private checked storage and <a href="../examples/ordlocal.pas">OrdLocal</a> for signed private routine arguments and results.</p>
+<h2 id="state-and-scope">State and scope</h2>
+<table>
+<thead>
+<tr>
+<th>Declaration</th>
+<th>Lifetime and ownership</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Implementation <code>var near: word;</code></td>
+<td>Unit-owned CPU RAM scalar.</td>
+</tr>
+<tr>
+<td>Implementation <code>var farval: reu word;</code></td>
+<td>Unit-owned REU scalar. The compiler emits checked runtime access.</td>
+</tr>
+<tr>
+<td>Interface <code>var Count: reu word;</code></td>
+<td>Owned exported scalar with two typed gates, a getter and a setter.</td>
+</tr>
+<tr>
+<td>Routine <code>var saved: word = 12;</code></td>
+<td>Invocation-local frame value initialized when the routine is called.</td>
+</tr>
+<tr>
+<td><code>var count: word; external Shared.Count;</code></td>
+<td>Typed alias for another unit&#39;s public state. The provider owns its mapping and initial value.</td>
+</tr>
+</tbody></table>
+<p>Owned near and REU scalars accept byte, word, Boolean and matching aliases. Scalar initializers use constant expressions where applicable. Default numeric state starts at zero and default Boolean state starts false. Comma-separated names consume separate slots with independent copies of the initializer. A declaration section can contain multiple groups, each with its own type and initializer.</p>
+<p>An imported scalar can also be named directly as <code>Shared.Count</code> after registering <code>Shared</code>. Reachable reads and writes create separate typed imports. Each public scalar takes two adjacent export entries, so an interface with a public scalar has two entries left for other exports. A compatible provider can change its own CPU or REU placement while clients retain the same getter and setter identities. <a href="../examples/shared.pas">Shared state</a> · <a href="../examples/shareuse.pas">State client</a></p>
+<p>Routine-local scalars, pointers, and supported aggregates use invocation storage. A simple local slot defaults to zero, false, or nil. Packed local aggregates can occupy several physical slots. Parameters and locals can shadow an otherwise visible unit variable or constant. Keep an invocation borrow inside that invocation and any nested calls that use it.</p>
+<h2 id="statements-and-flow">Statements and flow</h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>begin ... end</code></td>
+<td>Compound statement. Separate statements with semicolons.</td>
+</tr>
+<tr>
+<td><code>if condition then a else b</code></td>
+<td>Select a statement. <code>else</code> belongs to the closest unmatched <code>if</code>.</td>
+</tr>
+<tr>
+<td><code>while condition do statement</code></td>
+<td>Test before running a body.</td>
+</tr>
+<tr>
+<td><code>repeat ... until condition</code></td>
+<td>Execute a sequence at least once.</td>
+</tr>
+<tr>
+<td><code>for i := first to last do statement</code></td>
+<td>Assign start and evaluate the final value once. Visit unsigned ascending values inclusively.</td>
+</tr>
+<tr>
+<td><code>for i := first downto last do statement</code></td>
+<td>Inclusive descending form.</td>
+</tr>
+<tr>
+<td><code>for i := 2 to 8 step 2 do statement</code></td>
+<td>Positive constant step in the signed build. <code>downto</code> subtracts the magnitude.</td>
+</tr>
+<tr>
+<td><code>break</code></td>
+<td>Exit the nearest loop.</td>
+</tr>
+<tr>
+<td><code>continue</code></td>
+<td>Jump to the nearest loop&#39;s next condition or step check.</td>
+</tr>
+<tr>
+<td><code>case selector of ... end</code></td>
+<td>Evaluate the ordinal selector once and run the matching arm.</td>
+</tr>
+<tr>
+<td><code>Exit(value)</code></td>
+<td>Return a function result immediately.</td>
+</tr>
+<tr>
+<td><code>Exit</code> or <code>Exit()</code></td>
+<td>Return immediately from a procedure.</td>
+</tr>
+</tbody></table>
+<p>An owned byte or word can serve as a <code>for</code> control, including supported local scalars and owned REU state. Keep it unchanged in the body and called routines. The parser rejects direct mutation or nested reuse of an active control. An empty range leaves the initial value assigned. A normal run leaves the last visited value, and the bound check stops before wraparound. A constant step must fit the control width. Zero fails Build. A hidden final-value slot uses part of the unit&#39;s bounded work table. <a href="../examples/counted.pas">Counted loops</a> · <a href="../examples/loopjump.pas">Nested loop controls</a></p>
+<p>A <code>case</code> arm can contain several comma-separated constants and, in the signed build, inclusive ranges, such as <code>10..99, 500:</code>. Arms are separated with semicolons and an optional <code>else</code> can contain a sequence. Duplicate values or overlapping intervals fail at the later label. If nothing matches and there is no <code>else</code>, execution continues after the case. Checked nominal enum cases require labels from the selector&#39;s enum. <a href="../examples/caserng.pas">Case ranges</a></p>
+<p>A function must return a value on every reachable path. A final <code>Value := expression</code> where <code>Value</code> is the function name is also valid. The signed retained-result support permits a supported assignment to the function name or <code>Result</code> before its return, with later code still running. An explicit <code>Exit(expression)</code> pairs well with early branch exits. A procedure may complete at its closing <code>end</code>. <a href="../examples/exits.pas">Early exits</a> · <a href="../examples/saveres.pas">Retained results</a></p>
+<h2 id="routines-and-calls">Routines and calls</h2>
+<p>A parameter group such as <code>function Add(a, b: word): word;</code> declares two arguments. Semicolons separate differently typed groups, and each name counts toward the up-to-three logical argument limit. Signed typed signatures support scalar value parameters, checked scalar <code>var</code> parameters, and the documented aggregate and pointer forms. Copy initializers apply independently to each invoked local. Argument expressions evaluate left to right.</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Resolution</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Helper(4)</code></td>
+<td>Same-unit routine, explicit alias, or matching routine from <code>uses</code>.</td>
+</tr>
+<tr>
+<td><code>Read</code> or <code>Read()</code></td>
+<td>Parameterless function. A bare in-scope variable or parameter can shadow a routine name.</td>
+</tr>
+<tr>
+<td><code>Math.Add(4, 5)</code></td>
+<td>Qualified DLL or provider call. The registered interface supplies its type.</td>
+</tr>
+<tr>
+<td><code>function Sum(a, b: word): word; external Math.Add;</code></td>
+<td>Private alias for a typed external entry. The declared signature must match the provider.</td>
+</tr>
+<tr>
+<td><code>function Next(n: word): word; forward;</code></td>
+<td>Private forward declaration with a later matching definition.</td>
+</tr>
+<tr>
+<td><code>uses Math, State;</code></td>
+<td>Immediately after <code>implementation</code>, permits unqualified calls to these registered units or providers.</td>
+</tr>
+</tbody></table>
+<p>Local routines and explicit aliases take precedence over the <code>uses</code> list. Qualify an ambiguous name. A missing listed unit gives <code>$15</code> and an ambiguous call gives <code>$14</code>. Zero-argument procedures accept a bare name or <code>()</code>. Procedures are statements and produce no expression result.</p>
+<p>A later private routine needs a forward declaration before an earlier routine calls it. A forward or public declaration still needs a matching body when it is unused. Source is parsed and checked before reachability prunes unreachable private routines and unused imports. Direct local recursion and linkable dependency cycles are rejected.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> Actions;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Add</span><span class="hljs-params">(n: word)</span>;</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Read</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">var</span> total: reu word;
+
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Add</span><span class="hljs-params">(amount: word)</span>;</span>
+<span class="hljs-keyword">begin</span>
+  total := total + amount
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Read</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(total)
+<span class="hljs-keyword">end</span>;
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>From the shell, build <a href="../examples/actions.pas">Actions</a> and use Ctrl-F to run <code>ADD</code> with <code>0100</code>, then <code>READ</code> for <code>$0100</code>. F3 expects a parameterless first export. A source client can call both exports using their typed signatures. <a href="../examples/actionrun.pas">Action client</a></p>
+<h3 id="publication-and-lifetimes">Publication and lifetimes</h3>
+<p>Keep public export order and signatures stable during a replacement. A candidate may add exports after the existing list. Moving routine bodies and changing the implementation is fine. Signature checking includes reference or value mode and public aggregate shape where applicable.</p>
+<p>A successful replacement reinitializes the replaced unit&#39;s owned state. An older caller follows the existing stable gate. Releasing code and restoring it from REU preserves session state. A failed Build leaves the prior version runnable, including its state. Saving an <code>.RPD</code> saves a canonical compiled object and its initializers. Loading it into a new session starts a new owned state instance. <a href="editor.html">Editor and DLL keys</a> · <a href="providers.html">Session-owned Heap and counters</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

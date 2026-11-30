@@ -1,0 +1,356 @@
+diff --git a/src/arrayreference.asm b/src/arrayreference.asm
+index 5ca8236..fe3f289 100644
+--- a/src/arrayreference.asm
++++ b/src/arrayreference.asm
+@@ -87,15 +87,13 @@ emit_reference_parameter:
+ .advance:
+     jmp advance_term
+ .frame:
+-    jmp emit_frame_reference
++    jsr emit_frame_handle
++    jmp advance_term
+ 
+ ; Add a mode to X while preserving the base in A.
+ emit_reference_mask:
+     pha
+-    lda #$48                     ; PHA / TXA / ORA #mask / TAX / PLA
+-    jsr put
+-    lda #$8a
+-    jsr put
++    jsr save_low                  ; PHA / TXA / ORA #mask / TAX / PLA
+     lda #$09
+     jsr put
+     pla
+diff --git a/src/asmabi.asm b/src/asmabi.asm
+index 8e96354..1af0f3d 100644
+--- a/src/asmabi.asm
++++ b/src/asmabi.asm
+@@ -357,16 +357,20 @@ abi_load_local:
+     jsr abi_scalar_local_id
+ abi_load_word:
+     pha
++    jsr abi_setup_frame
++    ldy scratch_offset
++    pla
++    jsr load_parameter
++    sty scratch_offset
++    rts
++
++abi_setup_frame:
+     jsr abi_known_depth
+     sta argument_stack
+     lda abi_arg_count
+     clc
+     adc emit_local_count
+     sta emit_arity
+-    ldy scratch_offset
+-    pla
+-    jsr load_parameter
+-    sty scratch_offset
+     rts
+ 
+ abi_store_local:
+diff --git a/src/asmowned.asm b/src/asmowned.asm
+index 85233f1..1ea9c6f 100644
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -35,8 +35,7 @@ abi_named_owned:
+     cmp #signature_array|signature_array_word
+     beq .aggregate
+     cmp #signature_array|signature_string
+-    beq .aggregate
+-    jmp abi_classify_scalar_var
++    bne abi_bad_owned
+ .aggregate:
+     ldy #2
+     jmp abi_record_owned
+diff --git a/src/asmreference.asm b/src/asmreference.asm
+index d00a327..2264216 100644
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -43,15 +43,18 @@ abi_read_reference:
+     jsr abi_first_reference_slot
+     sty abi_source_reference_words
+     cmp abi_reference_slot
+-    bne .bad
++    bcc .bad
++    bne .frame
+     lda abi_source_reference
+-    beq .bad
+     rts
++.frame:
++    ldx abi_reference_slot
++    lda #typed_argument_word
++    jmp abi_record_frame_parameter
+ .bad:
+     jmp abi_call_error
+ .owned:
+-    jsr load_asm_owned
+-    jmp abi_named_owned
++    jmp abi_read_owned_reference
+ .address:
+     jsr asm_step
+     jsr abi_read_name
+diff --git a/src/asmtypedcall.asm b/src/asmtypedcall.asm
+index ec248ec..68f512d 100644
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -31,14 +31,7 @@ abi_call_typed_direct:
+ .reference:
+     jsr abi_reference_wire_kind
+     sta abi_call_reference
+-    lda abi_expected_scalar
+-    cmp #typed_argument_var_word
+-    bcc .shape
+-    jsr abi_read_scalar_var
+-    jmp .match
+-.shape:
+     jsr abi_read_reference
+-.match:
+     jsr abi_match_reference
+     bne .bad
+     jsr abi_push_reference
+@@ -124,11 +117,7 @@ abi_read_expected_operand:
+     jsr abi_read_name
+     jsr abi_find_local
+     bcs .parameter
+-    lda abi_local_types,x
+-    cmp #type_boolean
+-    bne +
+-    lda #0
+-+   eor #3
++    jsr abi_local_scalar_kind
+     jsr abi_check_scalar_kind
+     jsr abi_scalar_local_id
+     bne .load
+@@ -156,22 +145,15 @@ abi_check_scalar_kind:
+     jmp abi_call_error
+ 
+ 
+-; A named scalar var actual is either a typed incoming reference or
+-; a scalar cell owned by this DLL. Its value is never copied into a frame.
+-!zone abi_read_scalar_var
+-abi_read_scalar_var:
+-    jsr abi_read_name
+-    jsr abi_find_arg
+-    bcs .owner
+-    bit abi_typed_frame
+-    bpl .bad
+-    jmp abi_typed_reference_slot
+-.owner:
++; Scalar references can be classified without loading the aggregate tool.
++!zone abi_read_owned_reference
++abi_read_owned_reference:
++    jsr abi_match_nil
++    beq .load
+     jsr abi_find_local
+-    bcc .bad
++    bcc .local
+     jsr abi_find_variable
+-    bcs .bad
+-abi_classify_scalar_var:
++    bcs .load
+     lda var_kinds,x
+     and #$ff-var_reu
+     ldy #typed_argument_var_word
+@@ -182,13 +164,27 @@ abi_classify_scalar_var:
+     beq .save
+     iny
+     cmp #var_boolean|type_byte
+-    bne .bad
++    bne .load
+ .save:
+     tya
+     ldy #1
+     jmp abi_record_owned
+-.bad:
+-    jmp abi_call_error
++.local:
++    lda abi_local_types,x
++    and #signature_pointer
++    bne .load
++    jsr abi_local_scalar_kind
++    jmp abi_record_frame_local
++.load:
++    jsr load_asm_owned
++    jmp abi_named_owned
++
++abi_local_scalar_kind:
++    lda abi_local_types,x
++    bpl +
++    lda #0
+++   eor #3
++    rts
+ 
+ abi_load_reference_word:
+     lda abi_reference_slot
+@@ -203,7 +199,11 @@ abi_load_reference_word:
+ .other:
+     jmp abi_capture_owned
+ .scalar:
+-    ldy #array_var_capture
++    lda abi_reference_slot
++    and #abi_frame_capture
++    beq +
++    jmp abi_emit_frame_capture
+++   ldy #array_var_capture
+     lda #0
+     jsr abi_push_literal_word
+     jsr abi_push_literal_zero
+diff --git a/src/asmtypedframe.asm b/src/asmtypedframe.asm
+index 79003f9..88075b9 100644
+--- a/src/asmtypedframe.asm
++++ b/src/asmtypedframe.asm
+@@ -77,7 +77,8 @@ abi_typed_reference_slot:
+     lda abi_typed_kinds,x
+     cmp #typed_argument_byte_pointer
+     bcs +
+-    jmp abi_call_error
++    ldx abi_reference_slot
++    jmp abi_record_frame_parameter
+ +   tay
+     lda legacy_parameter_flag,y
+     cpy #typed_argument_var_word
+@@ -94,6 +95,39 @@ abi_typed_reference_slot:
+     sty abi_source_reference_words
+     rts
+ 
++; The lower bits of an owned scalar reference identify its physical
++; word. Bit four distinguishes a local from a by-value argument.
++abi_frame_capture = $20
++abi_frame_capture_local = $10
++abi_record_frame_local:
++    pha
++    txa
++    ora #abi_frame_capture_local
++    tax
++    pla
++abi_record_frame_parameter:
++    pha
++    txa
++    ora #abi_frame_capture
++    tax
++    pla
++    ora #typed_argument_var_word-typed_argument_word
++    ldy #1
++    jmp abi_record_owned
++
++abi_emit_frame_capture:
++    jsr abi_setup_frame
++    ldy scratch_offset
++    lda abi_reference_slot
++    and #abi_frame_capture_local|max_routine_locals-1
++    cmp #abi_frame_capture_local
++    bcc +
++    eor #abi_frame_capture_local|local_stack_tag
+++   tax                         ; set N from the operand, as load_parameter expects
++    jsr emit_frame_handle
++    sty scratch_offset
++    rts
++
+ !zone abi_require_scalar_slot
+ abi_require_scalar_slot:
+     bit abi_typed_frame
+diff --git a/src/emitter.asm b/src/emitter.asm
+index 2ba0ea7..21d3046 100644
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -350,12 +350,6 @@ advance_term:
+     tax
+     rts
+ 
+-save_low:
+-    lda #$48                     ; PHA
+-    jsr put
+-    lda #$8a                     ; TXA, preserving carry from low addition
+-    jmp put
+-
+ load_widened_operand:
+     dec emit_type
+     jsr load_natural_term
+@@ -376,6 +370,12 @@ finish_high:
+     lda #$68                     ; PLA
+     jmp put
+ 
++save_low:
++    lda #$48                     ; PHA
++    jsr put
++    lda #$8a                     ; TXA, preserving carry from low addition
++    jmp put
++
+ emit_group_operand:
+     lda expr_end
+     pha
+diff --git a/src/main.asm b/src/main.asm
+index 195c342..1ed864e 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -35,7 +35,7 @@ array_upper_ram = $a800       ; second page of each private array arena
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $258
++asm_typed_token_bytes = $284
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -73,15 +73,15 @@ high_run_end = $ce00          ; Parse reloads the part of high RAM borrowed by R
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $5724
++    host_high_stage = $5730
+     host_high_token_bytes = $4b0
+-    link_high_fragment = $12c
++    link_high_fragment = $120
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $6b0
+     host_mid_reu = for_parser_ram-$1000
+-    host_banked_bytes = $300
+-    host_banked_token_bytes = $27c
++    host_banked_bytes = $400
++    host_banked_token_bytes = $350
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+     asm_typed_banked_bytes = host_banked_bytes-host_banked_token_bytes
+@@ -371,7 +371,7 @@ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $933+3*hosted
++asm_abi_token_bytes = $933+$f*hosted
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -1529,7 +1529,7 @@ asm_typed_packed_ram = asm_typed_loan_end-asm_typed_token_bytes
+     !source "src/asmtypedprepared.asm"
+ }
+ end_asm_typed:
+-!if (asm_typed_loan_end > use_procedures) | (asm_typed_loan_end > finish_high) { !error "typed assembly overlaps common Emit hooks" }
++!if (asm_typed_loan_end > use_procedures) | (asm_typed_loan_end > finish_high) | (asm_typed_loan_end > save_low) { !error "typed assembly overlaps common Emit hooks" }
+ !if asm_typed_ram+end_asm_typed-seed_asm_typed > asm_typed_loan_end { !error "typed assembly tool exceeds its loan" }
+ !if link_validator_ram+end_link_validator-seed_link_validator > link_validator_end { !error "link validation exceeds its execution loan" }
+ !if >validate_object_overlay <> >validate_code_end_overlay { !error "link validation entries cross a page" }
+diff --git a/src/typedsource.asm b/src/typedsource.asm
+index 9d2c126..a28c22e 100644
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -226,12 +226,11 @@ append_candidate_trailers:
+ .left: !byte 0
+ 
+ ; A frame handle is the address of the low byte in stack page one.
+-emit_frame_reference:
++emit_frame_handle:
+     jsr parameter_stack_offset
+     inc parameter_offset
+     jsr emit_stack_address
+     lda #$a2                     ; LDX #frame_reference_tag
+     jsr put
+     lda #frame_reference_tag
+-    jsr put
+-    jmp advance_term
++    jmp put
+diff --git a/tests/native_asm_frame_package.py b/tests/native_asm_frame_package.py
+new file mode 100644
+index 0000000..7edcd31

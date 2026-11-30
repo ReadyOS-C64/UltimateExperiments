@@ -1,0 +1,103 @@
+--- /dev/null
++++ b/src/rowrecordcopy.asm
+@@ -0,0 +1,100 @@
++; A normal dotted store keeps the existing field route.
++!zone select_record_array_store
++select_record_array_store:
++    txa
++    pha
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    jsr scan_record_subscript
++    jsr peek
++    tay
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    pla
++    tax
++    cpy #'.'
++    bne .whole
++    lda #$80
++    jmp record_array_access
++.whole:
++    jsr .arguments
++    lda #term_record_copy
++    rts
++.arguments:
++    stx .destination
++    jsr record_array_layout_index
++    lda declaration_shapes+2,y
++    sta .last
++    lda declaration_shapes,y
++    jsr set_record_type_id
++    ldy #18*8                    ; Array.WriteXB
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++
++    ldx .destination
++    lda #array_record_copy-1
++    jsr .shape
++    jsr .length
++    jsr expect_assignment
++    jsr name
++    jsr lookup_routine_local
++    bcc .bad
++    jsr lookup_parameter
++    bcc .bad
++    jsr lookup_variable
++    bcs .bad
++    lda var_kinds,x
++    cmp #var_record_array|type_byte
++    bne .bad
++    lda #$ff                    ; remove the handle's one-based page
++    jsr .shape
++    jsr .length
++    jmp finish_string_arguments
++.bad:
++    jmp syntax_at_name
++.length:
++    lda .last
++    sta value
++    lda #0
++    sta value+1
++    jmp array_literal_argument
++
++; The second checked address returns zero after either index fails.
++; Its adjusted page $ff then fails the copy before destination lookup.
++.shape:
++    pha
++    lda term_count
++    pha
++    jsr .address
++    pla
++    tax
++    pla
++    sta value+1
++    lda #0
++    sta value
++    txa
++    pha
++    jsr array_literal
++    pla
++    tax
++    jmp end_argument_at_x
++.address:
++    stx array_reference_id
++    lda current_term
++    pha
++    jsr reserve_term
++    ldx array_reference_id
++    jsr record_array_pointer_operand
++    ldx #0
++    jmp save_term
++
++.destination: !byte 0
++.last: !byte 0

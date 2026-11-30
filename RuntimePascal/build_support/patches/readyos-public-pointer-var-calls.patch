@@ -1,0 +1,250 @@
+--- a/src/loadpublicpointer.asm
++++ b/src/loadpublicpointer.asm
+@@ -9,7 +9,12 @@
+     ldx #>meta
+     jsr checksum_through_page
+     bne .damaged
++!if public_pointer_var_calls {
++    lda #3
++    jmp unpack_staged
++} else {
+     jmp unpack_two_staged_blocks
++}
+ .damaged:
+     lda #err_reu
+     jmp abort
+--- /dev/null
++++ b/src/lookupimported.asm
+@@ -0,0 +1,19 @@
++; Explicit aliases take priority over units made visible by uses.
++!zone lookup_imported_routine
++lookup_imported_routine:
++    jsr lookup_external
++    bcs .used
++    lda lookup_index
++    jsr external_key_offset
++    ldx #0
++-   lda extern_keys,y
++    sta import_name,x
++    iny
++    inx
++    cpx #16
++    bne -
++    lda extern_keys,y
++    clc
++    rts
++.used:
++    jmp lookup_used_routine
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -11,6 +11,8 @@
+ !ifndef pointer_postfix { pointer_postfix = 0 }
+ !ifndef public_pointer { public_pointer = 0 }
+ !ifndef public_pointer_use { public_pointer_use = 0 }
++!ifndef public_pointer_var_calls { public_pointer_var_calls = 0 }
++!if public_pointer_var_calls & (public_pointer_use = 0) { !error "unqualified var calls require borrowed pointer results" }
+ !if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+ !if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+ !if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+@@ -432,7 +434,7 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34f
++scanner_token_bytes = $34f-7*public_pointer_var_calls
+ phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted
+@@ -1763,6 +1765,15 @@
+     }
+ end_public_pointer_tool:
+     !if emitter_imports+end_public_pointer_tool-seed_public_pointer_tool > parse_lookup_ram { !error "pointer tool overlaps Parse lookup code" }
++    !if public_pointer_var_calls {
++        imported_routine_tool_ram = library_disk_ram+library_seed_size
++seed_imported_routine_tool:
++        !pseudopc imported_routine_tool_ram {
++            !source "src/lookupimported.asm"
++        }
++end_imported_routine_tool:
++        !if imported_routine_tool_ram+end_imported_routine_tool-seed_imported_routine_tool > library_disk_limit { !error "import lookup exceeds the DLL reader tail" }
++    }
+ }
+ !if pointer_postfix & (public_pointer = 0) {
+     compare_tool_tail_reu = public_array_compiler_reu+public_array_compiler_bytes
+@@ -1839,6 +1850,9 @@
+ !word public_array_compiler_ram, seed_public_array_compiler, public_array_compiler_bytes
+ !if public_pointer {
+ !word emitter_imports, seed_public_pointer_tool, end_public_pointer_tool-seed_public_pointer_tool
++!if public_pointer_var_calls {
++!word imported_routine_tool_ram, seed_imported_routine_tool, end_imported_routine_tool-seed_imported_routine_tool
++}
+ }
+ }
+ end_boot_manifest:
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -10,6 +10,11 @@
+     pha
+     jsr reserve_term
+     jsr record_term_source
++!if public_pointer_var_calls {
++    jsr peek
++    cmp #'('
++    beq .call_target
++}
+     jsr lookup_parameter
+     bcs .variable
+     lda parameter_kinds,x
+@@ -59,7 +64,19 @@
+     jmp .save
+ !if pointer_postfix {
+ .call_target:
++!if public_pointer_var_calls {
++    jsr lookup_routine
++    bcc .declared
++    jsr lookup_imported_routine
++    bcs .invalid
++    ldy .operation
++    jsr parse_public_call_mode
++    jmp .save
++.declared:
++    jsr pointer_result_type
++} else {
+     jsr lookup_private_pointer_result
++}
+     bcs .invalid
+     +pointer_result_width
+     bit .operation
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -897,6 +897,10 @@
+     lda #term_local
+     rts
+ .external:
++!if public_pointer_var_calls {
++    jsr lookup_imported_routine
++    bcs .used
++} else {
+     jsr lookup_external
+     bcs .used
+     lda lookup_index
+@@ -909,6 +913,7 @@
+     cpx #16
+     bne -
+     lda extern_keys,y
++}
+ typed_call_operand:
+ !if public_pointer {
+     jmp parse_public_call_operand
+@@ -935,8 +940,10 @@
+     !source "src/qualifiedoperand.asm"
+ }
+ .used:
++!if public_pointer_var_calls = 0 {
+     jsr lookup_used_routine
+     bcc typed_call_operand
++}
+     jsr is_length_name
+     bne +
+     jmp parse_string_length
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -25,6 +25,7 @@
+ lookup_private_pointer_result:
+     jsr lookup_routine
+     bcs .miss
++pointer_result_type:
+     jsr compile_return_type
+ check_private_pointer_result:
+     cmp #pointer_result_byte
+--- a/src/publicpointercall.asm
++++ b/src/publicpointercall.asm
+@@ -34,14 +34,21 @@
+ !if public_pointer_use {
+ .mode:
+     ldy #0
++    !if public_pointer_var_calls { bmi + }
+     bne .reference
+++
+ }
+     lda expression_type
+     cmp #type_procedure
+     beq .write
+     txa
+     jsr require_operand_type
+-    jmp .prepare
++    !if public_pointer_var_calls {
++        ; The checked width is positive, including after byte promotion.
++        bpl .prepare
++    } else {
++        jmp .prepare
++    }
+ .write:
+     txa
+     ora #$80
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -18,6 +18,9 @@
+     jsr compile_return_type
+     jmp check_private_pointer_result
+ .alias:
++!if public_pointer_var_calls {
++    jsr lookup_imported_routine
++} else {
+     jsr lookup_external
+     bcs .used
+     lda lookup_index
+@@ -26,6 +29,7 @@
+     bne .result
+ .used:
+     jsr lookup_used_routine
++}
+     bcc .result
+     bcs .missing
+ .qualified:
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -9,7 +9,7 @@
+                     host_resident_tail_bytes = $d30
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+                     host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2
+-                    host_shell_token_bytes = $298
++                    host_shell_token_bytes = $298-2*public_pointer_var_calls
+                 } else {
+                     host_resident_token_bytes = $18d0-$60*public_pointer
+                 }
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -117,6 +117,10 @@
+     jsr peek
+     cmp #'^'
+     beq .pointer
++!if public_pointer_var_calls {
++    cmp #'('
++    beq .pointer
++}
+     cmp #'.'
+     beq .qualified
+     jsr lookup_parameter
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -394,6 +394,10 @@
+                             pointer_end = symbols["end_public_pointer_tool"] - origin
+                             blocks = ((symbols["public_array_compiler_ram"], compiler),
+                                       (symbols["emitter_imports"], raw[pointer_begin:pointer_end]))
++                            if "seed_imported_routine_tool" in symbols:
++                                first = symbols["seed_imported_routine_tool"] - origin
++                                last = symbols["end_imported_routine_tool"] - origin
++                                blocks += ((symbols["imported_routine_tool_ram"], raw[first:last]),)
+                             wire = bytearray()
+                             for destination, code in blocks:
+                                 tokens = struct.pack("<H", destination) + pack_block(code)
+@@ -499,7 +503,7 @@
+             continue
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
+-                     symbols.get("seed_public_pointer_tool"),
++                     symbols.get("seed_public_pointer_tool"), symbols.get("seed_imported_routine_tool"),
+                      symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
+                      symbols.get("seed_parse_state_ref"), symbols.get("seed_asm_typed"),
+                      symbols.get("seed_boolean_tool"), symbols.get("seed_compare_tool")):

@@ -1,0 +1,233 @@
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -680,15 +680,11 @@
+     +sum_byte 0, ~.b0, 0
+     +sum_byte 1, ~.b1, 0
+     +sum_byte 2, ~.b2, 0
+-    +sum_byte 3, ~.b3, 0
+-    +sum_byte 4, ~.b4, 0
+-    +sum_byte 5, ~.b5, 0
+-    +sum_byte 6, ~.b6, 0
+-    +sum_byte 7, ~.b7, 1
++    +sum_byte 3, ~.b3, 1
+ .advance:
+-    ; X is eight-byte aligned. Round to the end of this group and step.
++    ; X is four-byte aligned. Round to the end of this group and step.
+     txa
+-    ora #7
++    ora #3
+     tax
+     inx
+ .again:
+@@ -708,7 +704,7 @@
+     clc
+     adc #1
+ .patch_page:
+-    ldx #7
++    ldx #3
+ .patch:
+     ldy operand_offsets,x
+     sta .next,y
+@@ -725,21 +721,16 @@
+     lda checksum
+     rts
+ 
+-; Probe every byte. Eight zeros leave the first sum alone and add
+-; eight copies of it to the rolling sum. Code pages use the plain loop.
++; Probe every byte. Four zeros leave the first sum alone and add
++; four copies of it to the rolling sum. Code pages use the plain loop.
+ .check_zero:
+     lda meta,x
+     bne .nonzero
+     ora meta+1,x
+     ora meta+2,x
+     ora meta+3,x
+-    ora meta+4,x
+-    ora meta+5,x
+-    ora meta+6,x
+-    ora meta+7,x
+     bne .nonzero
+     tya
+-    asl
+     asl
+     asl
+     clc
+@@ -754,7 +745,6 @@
+ .factor: !byte 0
+ operand_offsets:
+     !byte .b0+3-.next,.b1+3-.next,.b2+3-.next,.b3+3-.next
+-    !byte .b4+3-.next,.b5+3-.next,.b6+3-.next,.b7+3-.next
+ 
+ 
+ image_page = validation_work
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -30,7 +30,7 @@
+     lda magic+2
+     sec
+     sbc #object_typed_signature
+-    cmp #4
++    cmp #object_string_mixed_compare+2-object_typed_signature
+     bcc validate_typed_at
+     ldy #<validate_code_at_overlay
+     bne .start
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -199,6 +199,7 @@
+ term_strided_record = 9
+ term_strided_pointer = 10
+ term_string_character = 11
++term_string_mixed_compare = 18
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+ max_expression_depth = 8
+@@ -218,6 +219,7 @@
+ array_string_mode = array_capture|array_reference
+ array_string_copy_mode = array_string_mode|4
+ array_string_compare_mode = array_string_mode|8
++array_string_compare_char = array_string_compare_mode|2
+ array_string_copy = $80|array_string_copy_mode
+ array_string_concat_first = $80|array_string_compare_mode|2
+ array_string_concat_next = array_string_concat_first+2
+@@ -287,6 +289,7 @@
+ object_latest = 78
+ object_typed_signature = 79
+ object_state_reference = 81
++object_string_mixed_compare = 83
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+     lda magic+2
+@@ -371,7 +374,7 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34d-hosted
++scanner_token_bytes = $34f-3*hosted
+ phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted
+@@ -791,6 +794,7 @@
+ }
+ 
+ !source "src/linkstate.asm"
++!source "src/scannerload.asm"
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+ !source "src/bootstrap_unpack.asm"
+@@ -1288,7 +1292,6 @@
+ !pseudopc provider_ram {
+     !source "src/counters.asm"
+     !source "src/stringcopy.asm"
+-    !source "src/scannerload.asm"
+ compiler_window_limit:
+     inc term_paging
+     jmp limit
+@@ -1427,6 +1430,7 @@
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
++!if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
+ parse_helpers_size = end_parse_helpers-seed_parse_helpers
+ !if parse_helpers_ram+parse_helpers_size > parse_helpers_end { !error "extra parser code overlaps compiler scratch" }
+ !if (<boot_stage)|(<boot_upper_stage) { !error "cold staging must be page aligned" }
+--- a/src/stringcopy.asm
++++ b/src/stringcopy.asm
+@@ -16,6 +16,14 @@
+     sta .source_page+1
+     ldy #12
+     jsr read_word_arg
++    ldy wide_array_mode
++    cpy #array_string_compare_char
++    bne .string_left
++    jsr resolve_character_string
++    bcs .range
++    sty .destination_capacity
++    bcc .left_ready
++.string_left:
+     jsr prepare_string_destination
+     bcs .range
+     ldy string_character_operation
+@@ -33,6 +41,7 @@
+     lda wide_array_base
+     jsr resolve_string_address
+     bcs .range
++.left_ready:
+     sta .write+1
+     stx .write+2
+     txa
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -30,6 +30,8 @@
+     bcc .reference
+     cmp #array_string_compare_mode
+     beq .comparison
++    cpx #array_string_compare_char
++    beq .operate
+     bit wide_array_mode
+     bmi .operate
+     bpl .range
+@@ -207,9 +209,7 @@
+     jmp resolve_string_address
+ .character:
+     bit wide_array_mode
+-    bpl .invalid
+-    ldy last_error
+-    bne .invalid
++    bpl .compare_char
+     cmp #array_string_copy
+     beq .mode
+     cmp #array_string_concat_first
+@@ -219,25 +219,44 @@
+     lsr
+     bcs .invalid
+     asl
++    bne .mode
++.compare_char:
++    cmp #0
++    bne .invalid
++    ldy wide_array_mode
++    cpy #array_string_compare_char
++    beq .invalid              ; the other operand already uses the temporary
+ .mode:
+     sta string_character_operation
+     ldy #12
+     jsr read_word_arg
++    jsr resolve_character_string
++    sty string_right_capacity
++.done:
++    rts
++.invalid:
++    sec
++    rts
++string_character_operation: !byte 0
++
++; The compiler passes a byte in the low half of a word. Only one
++; operand of a string comparison borrows this temporary.
++!zone resolve_character_string
++resolve_character_string:
+     cpx #0
+     bne .invalid
++    ldy last_error
++    bne .invalid
+     sta string_character_buffer+1
+-    lda #1
+-    sta string_character_buffer
+-    sta string_right_capacity
++    ldy #1
++    sty string_character_buffer
+     lda #<string_character_buffer
+     ldx #>string_character_buffer
+     clc
+-.done:
+-    rts
+-.invalid:
+-    sec
+-    rts
+-string_character_operation: !byte 0
++    rts
++.invalid:
++    sec
++    rts
+ 
+ use_call_signature:
+     pha

@@ -1,0 +1,187 @@
+# Pascal language
+
+[Reference home](README.md) · [Arrays, strings, Records, and pointers](data.md)
+
+The signed C64 distribution compiles Pascal units in the running environment. A source file declares one unit. Its interface states what other units may import, while its implementation supplies the bodies, private declarations, and imports. Build one dependency at a time and keep it registered while building its clients.
+
+## A complete unit
+
+```pascal
+unit Counter;
+interface
+function Value: word;
+implementation
+var total: reu word = $0100;
+
+function Value: word;
+begin
+  total := total + 1;
+  Exit(total)
+end;
+end.
+```
+
+The outer `end.` terminates the unit. A routine heading and its closing `end;` delimit its definition. Public function and procedure headings are declared again in the implementation. Their parameter names can change as long as their types, modes and order match. The interface orders exports and therefore determines which routine F3 calls first. An interface variable can publish a unit with no routine bodies by supplying state accessors.
+
+The common declaration order is:
+
+1. `unit Name;`, then `interface`.
+2. Public type aliases, owned public state, and exported routine headings.
+3. `implementation`, then an optional `uses` list.
+4. Private type, constant, variable, and external declarations, then routine definitions.
+
+A routine may declare private local variables between its heading and its body. Routine-local declarations have their own scope. Public type names in an interface describe that unit's calls. Use a qualified exported Record name where the signed nominal schema reader supports it.
+
+## Lexical rules
+
+| Form | Meaning |
+| --- | --- |
+| `Hello_2` | Identifier of 1–8 letters, digits, or underscores, beginning with a letter. Case is ignored. |
+| `42`, `$2A`, `%101010` | Decimal, hexadecimal, or binary integer literal. A digit must immediately follow a radix prefix. |
+| `'A'` | A character literal carrying the source byte for A. |
+| `''''` | An apostrophe character. A doubled apostrophe inside a quoted string likewise contributes one apostrophe. |
+| `(* comment *)` or `{ comment }` | Comment acting as white space. The first matching closer ends it. |
+| `:=`, `=`, `..` | Assignment, equality or definition, and range delimiter respectively. |
+
+Keep string literals on one source line. Context determines whether an empty or quoted multi-character literal is valid as a string. In a character context, decoded length must be exactly one. The editor counts original source bytes, including comments, when it displays the location of a parser error.
+
+## Scalars, constants, and arithmetic
+
+| Type | Value and ABI |
+| --- | --- |
+| `byte` | Unsigned 0–255. Ordinary byte expressions wrap at eight bits. |
+| `char` | Byte storage and byte ABI. Use character literals for source text values. |
+| `word`, `integer` | Unsigned 0–65,535 with the same 16-bit ABI. |
+| `boolean` | `false` and `true`, stored as 0 and 1. Logical and comparison expressions produce Boolean values. |
+| Named enumeration and subrange in the signed build | Checked ordinal types for private storage and private value parameters or results. [Ordinal limits](#ordinals) |
+
+A named scalar alias resolves to its underlying type for storage and linking. Named types and constants are limited by a shared 16-entry table.
+
+```pascal
+type CellVal = word;
+const Width: byte = 10;
+      Count = Width * 2;
+      Enabled = true;
+      Caption = 'READY';
+```
+
+A numeric constant or initializer can use earlier constants, numeric or character literals, parentheses and arithmetic. An unannotated numeric constant uses the word range. An annotated byte value uses the byte-width arithmetic rules. One-character quoted constants keep their byte interpretation. Empty and longer quoted values can be named immutable strings in the signed distribution.
+
+| Precedence, high to low | Forms |
+| --- | --- |
+| Grouping | `(expression)` |
+| Multiplicative | `*`, `div`, `mod` |
+| Additive | `+`, `-` |
+| Comparison | `=`, `<>`, `<`, `<=`, `>`, `>=` in applicable type contexts |
+| Logical | `not`, followed by `and`, then `or` |
+
+Operators at the same arithmetic level associate left to right. A leading arithmetic sign applies to the first multiplicative chain. Division and remainder are unsigned. A zero divisor in a constant expression rejects the Build. A zero divisor at runtime records `$10`. Calls and other operands evaluate left to right. Logical terms short-circuit. A false left operand of `and` and a true left operand of `or` skip the right operand, including any calls there.
+
+The signed compiler zero-extends a byte when the context accepts a word, including a word value parameter. It retains each call's declared signature. A comparison with a word term or a literal magnitude above 255 can select word width. A wholly byte-width expression retains byte wrapping. Reference parameters require the actual storage width declared by the formal.
+
+```pascal
+if (p <> nil) and (p^ = 0) then
+  Exit(1)
+else
+  Exit(0)
+```
+
+Here the first comparison protects the dereference. [Pointer rules](data.md#checked-pointers) · [Logic example](../../examples/logic.pas)
+
+### Ordinals
+
+```pascal
+type Color = (Red, Green, Blue);
+     Shade = Green..Blue;
+     Window = 256..258;
+var paint: Shade = Green;
+    sample: Window = 257;
+```
+
+Use a named enum for a closed set of member names. Members follow declaration order. Assignment and comparison preserve the relevant enum identity. An enum subrange restricts the allowed members. A numeric subrange accepts an expression that can be checked against its inclusive bounds. The signed build checks initializers and runtime assignments against the declared bounds. A runtime range failure produces `$1A`. A rejected checked store keeps the previous value. `Ord` yields the ordinal value of a supported enum operand as a number.
+
+Private routines can take and return supported ordinal values. A public DLL entry can expose an ordinary scalar signature and assign its input to a checked private ordinal variable. Ordinal-typed public parameters and results, ordinal `var` formals, routine-local ordinal variables, ordinal loop controls, arrays indexed by an ordinal type declaration, and `Succ` and `Pred` are deferred. Use [OrdOwn](../../examples/ordown.pas) for private checked storage and [OrdLocal](../../examples/ordlocal.pas) for signed private routine arguments and results.
+
+## State and scope
+
+| Declaration | Lifetime and ownership |
+| --- | --- |
+| Implementation `var near: word;` | Unit-owned CPU RAM scalar. |
+| Implementation `var farval: reu word;` | Unit-owned REU scalar. The compiler emits checked runtime access. |
+| Interface `var Count: reu word;` | Owned exported scalar with two typed gates, a getter and a setter. |
+| Routine `var saved: word = 12;` | Invocation-local frame value initialized when the routine is called. |
+| `var count: word; external Shared.Count;` | Typed alias for another unit's public state. The provider owns its mapping and initial value. |
+
+Owned near and REU scalars accept byte, word, Boolean and matching aliases. Scalar initializers use constant expressions where applicable. Default numeric state starts at zero and default Boolean state starts false. Comma-separated names consume separate slots with independent copies of the initializer. A declaration section can contain multiple groups, each with its own type and initializer.
+
+An imported scalar can also be named directly as `Shared.Count` after registering `Shared`. Reachable reads and writes create separate typed imports. Each public scalar takes two adjacent export entries, so an interface with a public scalar has two entries left for other exports. A compatible provider can change its own CPU or REU placement while clients retain the same getter and setter identities. [Shared state](../../examples/shared.pas) · [State client](../../examples/shareuse.pas)
+
+Routine-local scalars, pointers, and supported aggregates use invocation storage. A simple local slot defaults to zero, false, or nil. Packed local aggregates can occupy several physical slots. Parameters and locals can shadow an otherwise visible unit variable or constant. Keep an invocation borrow inside that invocation and any nested calls that use it.
+
+## Statements and flow
+
+| Source | Behavior |
+| --- | --- |
+| `begin ... end` | Compound statement. Separate statements with semicolons. |
+| `if condition then a else b` | Select a statement. `else` belongs to the closest unmatched `if`. |
+| `while condition do statement` | Test before running a body. |
+| `repeat ... until condition` | Execute a sequence at least once. |
+| `for i := first to last do statement` | Assign start and evaluate the final value once. Visit unsigned ascending values inclusively. |
+| `for i := first downto last do statement` | Inclusive descending form. |
+| `for i := 2 to 8 step 2 do statement` | Positive constant step in the signed build. `downto` subtracts the magnitude. |
+| `break` | Exit the nearest loop. |
+| `continue` | Jump to the nearest loop's next condition or step check. |
+| `case selector of ... end` | Evaluate the ordinal selector once and run the matching arm. |
+| `Exit(value)` | Return a function result immediately. |
+| `Exit` or `Exit()` | Return immediately from a procedure. |
+
+An owned byte or word can serve as a `for` control, including supported local scalars and owned REU state. Keep it unchanged in the body and called routines. The parser rejects direct mutation or nested reuse of an active control. An empty range leaves the initial value assigned. A normal run leaves the last visited value, and the bound check stops before wraparound. A constant step must fit the control width. Zero fails Build. A hidden final-value slot uses part of the unit's bounded work table. [Counted loops](../../examples/counted.pas) · [Nested loop controls](../../examples/loopjump.pas)
+
+A `case` arm can contain several comma-separated constants and, in the signed build, inclusive ranges, such as `10..99, 500:`. Arms are separated with semicolons and an optional `else` can contain a sequence. Duplicate values or overlapping intervals fail at the later label. If nothing matches and there is no `else`, execution continues after the case. Checked nominal enum cases require labels from the selector's enum. [Case ranges](../../examples/caserng.pas)
+
+A function must return a value on every reachable path. A final `Value := expression` where `Value` is the function name is also valid. The signed retained-result support permits a supported assignment to the function name or `Result` before its return, with later code still running. An explicit `Exit(expression)` pairs well with early branch exits. A procedure may complete at its closing `end`. [Early exits](../../examples/exits.pas) · [Retained results](../../examples/saveres.pas)
+
+## Routines and calls
+
+A parameter group such as `function Add(a, b: word): word;` declares two arguments. Semicolons separate differently typed groups, and each name counts toward the up-to-three logical argument limit. Signed typed signatures support scalar value parameters, checked scalar `var` parameters, and the documented aggregate and pointer forms. Copy initializers apply independently to each invoked local. Argument expressions evaluate left to right.
+
+| Form | Resolution |
+| --- | --- |
+| `Helper(4)` | Same-unit routine, explicit alias, or matching routine from `uses`. |
+| `Read` or `Read()` | Parameterless function. A bare in-scope variable or parameter can shadow a routine name. |
+| `Math.Add(4, 5)` | Qualified DLL or provider call. The registered interface supplies its type. |
+| `function Sum(a, b: word): word; external Math.Add;` | Private alias for a typed external entry. The declared signature must match the provider. |
+| `function Next(n: word): word; forward;` | Private forward declaration with a later matching definition. |
+| `uses Math, State;` | Immediately after `implementation`, permits unqualified calls to these registered units or providers. |
+
+Local routines and explicit aliases take precedence over the `uses` list. Qualify an ambiguous name. A missing listed unit gives `$15` and an ambiguous call gives `$14`. Zero-argument procedures accept a bare name or `()`. Procedures are statements and produce no expression result.
+
+A later private routine needs a forward declaration before an earlier routine calls it. A forward or public declaration still needs a matching body when it is unused. Source is parsed and checked before reachability prunes unreachable private routines and unused imports. Direct local recursion and linkable dependency cycles are rejected.
+
+```pascal
+unit Actions;
+interface
+procedure Add(n: word);
+function Read: word;
+implementation
+var total: reu word;
+
+procedure Add(amount: word);
+begin
+  total := total + amount
+end;
+
+function Read: word;
+begin
+  Exit(total)
+end;
+end.
+```
+
+From the shell, build [Actions](../../examples/actions.pas) and use Ctrl-F to run `ADD` with `0100`, then `READ` for `$0100`. F3 expects a parameterless first export. A source client can call both exports using their typed signatures. [Action client](../../examples/actionrun.pas)
+
+### Publication and lifetimes
+
+Keep public export order and signatures stable during a replacement. A candidate may add exports after the existing list. Moving routine bodies and changing the implementation is fine. Signature checking includes reference or value mode and public aggregate shape where applicable.
+
+A successful replacement reinitializes the replaced unit's owned state. An older caller follows the existing stable gate. Releasing code and restoring it from REU preserves session state. A failed Build leaves the prior version runnable, including its state. Saving an `.RPD` saves a canonical compiled object and its initializers. Loading it into a new session starts a new owned state instance. [Editor and DLL keys](editor.md) · [Session-owned Heap and counters](providers.md)

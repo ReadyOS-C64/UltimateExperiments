@@ -1,0 +1,350 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -31,22 +31,17 @@
+ .last:
+     cmp #$40
+     bne .close
+-    lda #>comparison_parse_reu
+-    ldy #>comparison_stock_bytes
+-    jsr prepare_snapshot_pages
++    lda #0
++    sta dma_c64
+     lda #>comparison_disk_stage
+     sta dma_c64+1
+     ldx #>comparison_disk_end
+     jsr checksum_through_page
+     bne .close
+-    ldx comparison_bank
+-    beq +
+-    stx dma_reu+2
+-+   lda #$90
+     jsr install_comparison_stock
+ .close:
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMP4,S"
++.name: !text "RPCMP5,S"
+ .end_name:
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -3,10 +3,7 @@
+ condition_scalar_type:
+     jsr folded
+     jsr is_letter
+-    bcs +
+-    sec
+-    rts
+-+
++    bcc .unknown
+     jsr name
+     jsr peek
+     cmp #'.'
+--- a/src/installcomparison.asm
++++ b/src/installcomparison.asm
+@@ -1,11 +1,19 @@
+ ; This entry is used only after the entire companion passes its check.
+-; The raw slices in the disk staging area mirror their loan addresses.
++; The stock slices in the disk staging area mirror their loan addresses.
+ !zone install_comparison_stock
+ install_comparison_stock:
++    lda #>comparison_parse_reu
++    ldy #>comparison_stock_bytes
++    jsr prepare_snapshot_pages
++    lda #>comparison_disk_stage
++    sta dma_c64+1
++    ldx comparison_bank
++    beq +
++    stx dma_reu+2
+++   lda #$90
+     jsr dma
+-    ldx dma_reu+2
+-    stx comparison_bank
+     lda dma_reu+2
++    sta comparison_bank
+     sta record_tool_bank
+     ldx #0
+     cmp host_reu_bank
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -101,8 +101,8 @@
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+     host_high_stage = $573c
+-    host_high_token_bytes = $4c8
+-    link_high_fragment = $fc
++    host_high_token_bytes = $4cb
++    link_high_fragment = $f9
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $69f
+@@ -243,6 +243,7 @@
+ term_string_character = 11
+ term_string_mixed_compare = 18
+ term_string_expression = 21
++term_record_copy = 22
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+@@ -269,6 +270,7 @@
+ array_expression_next = array_expression_first+1
+ array_expression_compare = array_expression_first+2
+ array_string_copy = $80|array_string_copy_mode
++array_record_copy = $80|array_string_copy_mode|2
+ array_string_concat_first = $80|array_string_compare_mode|2
+ array_string_concat_next = array_string_concat_first+2
+ array_string_concat_last = array_string_concat_next+2
+@@ -341,7 +343,8 @@
+ object_public_array = 85
+ object_pointer_result = 87
+ object_string_expression = 89
+-object_typed_end = object_string_expression+2
++object_record_copy = 91
++object_typed_end = object_record_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -571,8 +574,13 @@
+ record_pointer_tool_ram = buffer_ram
+ record_pointer_tool_pages = 3
+ local_record_kind = var_array
+-local_record_tool_ram = record_pointer_tool_ram+record_pointer_disk_bytes
+-local_record_tool_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
++; Exchange a raw entry followed by a packed extension. The decoder
++; writes above the exchanged range, so the return DMA preserves stock.
++local_record_stock_ram = record_pointer_tool_ram+record_pointer_disk_bytes
++local_record_packed_ram = record_pointer_tool_ram+record_pointer_tool_size
++local_record_tool_ram = $7600
++record_workspace_reu = $7000  ; idle native expansion backing
++local_record_stock_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
+ local_record_head_reu = $8e00
+ local_record_middle_reu = $6410
+ local_record_tail_reu = $6f4d
+@@ -583,9 +591,9 @@
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_record_stock_reu+record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_stock_disk_delta = >(record_pointer_tool_ram-record_pointer_disk_stage)
+-record_stock_install_ram = local_record_tool_disk_stage+local_record_stock_bytes
++record_stock_install_ram = local_record_stock_disk_stage+local_record_stock_bytes
+ comparison_keys_reu = $d400
+-host_provider_token_bytes = $292
++host_provider_token_bytes = $29b
+ comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
+ comparison_file_ram = load_stage+host_provider_token_bytes
+ comparison_tool_ram = compiler_key_ram & $ff00
+@@ -1503,9 +1511,6 @@
+ !pseudopc provider_ram {
+     !source "src/counters.asm"
+     !source "src/stringcopy.asm"
+-compiler_window_limit:
+-    inc term_paging
+-    jmp limit
+ }
+ end_counter_helpers:
+ !if provider_ram+end_counter_helpers-seed_counter_helpers > aggregate_declarations_ram { !error "counter helpers overlap aggregate declarations" }
+@@ -1655,6 +1660,7 @@
+ 
+ !if end_placement-seed_placement > $100 { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
++!if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+ !if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
+@@ -1961,14 +1967,6 @@
+ seed_record_pointer_tool:
+ !pseudopc record_pointer_tool_ram {
+     !source "src/recordcompilation.asm"
+-    !source "src/recordpointerparse.asm"
+-    !source "src/recordpointeremit.asm"
+-    !source "src/conditionrecordwidth.asm"
+-    !source "src/localrecordwidth.asm"
+-    !source "src/recordpointerhooks.asm"
+-    !source "src/recordpointerrow.asm"
+-    !source "src/localrecordpointer.asm"
+-    !source "src/localrecordroutes.asm"
+ }
+ end_record_pointer_tool:
+ record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+@@ -1980,10 +1978,19 @@
+     !source "src/recordhooks.asm"
+     !source "src/localrecordvalue.asm"
+     !source "src/framerecordcopy.asm"
++    !source "src/unitrecordcopy.asm"
++    !source "src/recordpointeremit.asm"
++    !source "src/conditionrecordwidth.asm"
++    !source "src/localrecordwidth.asm"
++    !source "src/recordpointerparse.asm"
++    !source "src/recordpointerhooks.asm"
++    !source "src/recordpointerrow.asm"
++    !source "src/localrecordpointer.asm"
++    !source "src/localrecordroutes.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > local_record_stock_bytes { !error "local records exceed split compiler stock" }
++!if record_pointer_tool_ram+record_stock_bytes > local_record_tool_ram { !error "packed input overlaps decoded record workspace" }
+ !if local_record_head_reu <> record_init_helpers_ram-$1000 { !error "record head must occupy the idle declaration shadow" }
+ !if local_record_head_reu+local_record_head_bytes > compare_tool_head_reu { !error "record head overlaps the Array gate snapshot" }
+ !if asm_macro_backup_reu+asm_macro_control_loan > local_record_middle_reu { !error "record middle overlaps macro backup" }
+@@ -1993,7 +2000,9 @@
+ !if asm_abi_backup_tail_reu+asm_abi_end-asm_abi_ram-asm_abi_backup_head_bytes > comparison_parse_reu { !error "ABI backup tail overlaps comparison stock" }
+ !if comparison_tool_reu+comparison_tool_bytes > local_record_tail_reu { !error "record tail overlaps comparison Run stock" }
+ !if local_record_tail_reu+local_record_tail_bytes > comparison_parse_reu+comparison_stock_bytes { !error "record tail overlaps native macro text" }
+-!if local_record_tool_ram+local_record_stock_bytes > buffer_ram+max_modules*buffer_bytes { !error "record loan exceeds private buffers" }
++!if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "decoded record tool overlaps routine archives" }
++!if record_workspace_reu <> asm_macro_text_reu { !error "record backup must use the idle native expansion extent" }
++!if record_workspace_reu+local_record_tool_bytes > host_parse_reu { !error "record backup overlaps the ReadyOS Parse snapshot" }
+ 
+ seed_install_record_stock:
+ !pseudopc record_stock_install_ram {
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -163,6 +163,7 @@
+     and #var_array|var_pointer
+     cmp #var_pointer
+     beq .pointer
++record_unit_assign_hook:
+     jmp syntax
+ .borrowed_string:
+     stx destination
+@@ -488,7 +489,9 @@
+     ldx statement_count
+     cpx #max_statements
+     bcc +
+-    jmp compiler_window_limit
++compiler_window_limit:
++    inc term_paging
++    jmp limit
+ +   sta statement_kind,x
+     lda term_count
+     sta statement_first,x
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -2,6 +2,13 @@
+ ; complete instructions again before changing phase or returning an error.
+ !zone record_compilation
+ compile_with_record_tool:
++    lda #$90
++    jsr transfer_record_workspace
++    lda #<local_record_packed_ram
++    sta dma_c64
++    lda #>local_record_packed_ram
++    sta dma_c64+1
++    jsr unpack_staged_block
+     ldx #0
+     jsr swap_record_hooks
+     jsr parse_loaded
+@@ -14,6 +21,7 @@
+     bcs .release
+     lda assembly_source
+     beq .pascal
++    jsr return_record_workspace
+     jmp emit_after_record_loan
+ .pascal:
+     lda #phase_emit
+@@ -28,6 +36,7 @@
+     pla
+     plp
+ .release:
++    jsr return_record_workspace
+     jmp swap_record_pointer_tool
+ 
+ swap_record_hooks:
+@@ -63,3 +72,28 @@
+     sta ptr
+     rts
+ 
++
++; The native expanded source starts after this workspace is returned.
++return_record_workspace:
++    php
++    pha
++    lda #$91
++    jsr transfer_record_workspace
++    pla
++    plp
++    rts
++
++transfer_record_workspace:
++    pha
++    lda #>record_workspace_reu
++    jsr source_reu_setup
++    lda host_reu_bank
++    sta dma_reu+2
++    lda #>local_record_tool_ram
++    sta dma_c64+1
++    lda #<local_record_tool_bytes
++    sta dma_len
++    lda #>local_record_tool_bytes
++    sta dma_len+1
++    pla
++    jmp dma
+--- a/src/recorddispatch.asm
++++ b/src/recorddispatch.asm
+@@ -20,8 +20,8 @@
+ ; to the ReadyOS app bank in both memory configurations.
+ record_stock_descriptors:
+     !word record_pointer_tool_ram,record_pointer_tool_reu,record_pointer_disk_bytes
+-    !word local_record_tool_ram,local_record_head_reu,local_record_head_bytes
+-    !word local_record_tool_ram+local_record_head_bytes,local_record_middle_reu,local_record_middle_bytes
+-    !word local_record_tool_ram+local_record_head_bytes+local_record_middle_bytes,local_record_tail_reu,local_record_tail_bytes
++    !word local_record_stock_ram,local_record_head_reu,local_record_head_bytes
++    !word local_record_stock_ram+local_record_head_bytes,local_record_middle_reu,local_record_middle_bytes
++    !word local_record_stock_ram+local_record_head_bytes+local_record_middle_bytes,local_record_tail_reu,local_record_tail_bytes
+ record_app_stock_end = *-record_stock_descriptors
+     !word record_pointer_tool_ram,owned_record_stock_reu,record_stock_bytes
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -24,6 +24,7 @@
+     +record_patch record_local_decl_type_hook,$20,local_declared_kind
+     +record_patch record_local_group_hook,$4c,local_aggregate_group
+     +record_patch frame_assignment_hook,$4c,select_frame_record_assignment
++    +record_patch record_unit_assign_hook,$4c,select_unit_record_assignment
+     +record_patch record_local_select_hook,$20,select_stack_or_unit_record
+     +record_patch record_local_read_field_hook,$4c,read_stack_or_unit_record
+     +record_patch record_local_width_select_hook,$20,select_stack_or_unit_record
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -105,8 +105,9 @@
+ .done:
+     rts
+ 
+-; Append a private string's base with the mode in A, then its capacity.
++; Append a private aggregate's base with the mode in A, then its last byte.
+ append_string_shape:
++append_owned_aggregate_shape:
+     stx array_reference_id
+     sta value+1
+     lda array_base_hi,x
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -315,18 +315,21 @@
+         size = symbols["comparison_disk_bytes"]
+         record_tool = code_image("record_pointer_tool")
+         record_boundary = symbols["comparison_stock_bytes"]
+-        record_capacity = symbols["record_pointer_disk_bytes"]
++        record_capacity = symbols["record_stock_bytes"]
+         local_records = code_image("local_record_tool")
+-        local_capacity = symbols["local_record_stock_bytes"]
+         installer = code_image("install_record_stock")
++        packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
++        if unpack_stream_block(packed_records, 2) != (local_records, len(packed_records)):
++            raise ValueError("Packed record compiler changes decoded bytes")
++        record_image = record_tool + packed_records
+         if (len(parse) > boundary or boundary + len(run) > record_boundary
+-                or len(record_tool) > record_capacity or len(local_records) > local_capacity
+-                or record_boundary + record_capacity + local_capacity + len(installer) > size-2):
+-            raise ValueError("Compiler tools leave their combined packet")
++                or len(record_image) > record_capacity
++                or record_boundary + record_capacity + len(installer) > size-2):
++            raise ValueError("Compiler tools leave their combined packet "
++                             f"(record stock {len(record_image)}/{record_capacity})")
+         stock = (parse.ljust(boundary, b"\0") + run).ljust(record_boundary, b"\0")
+-        record_stock = record_tool.ljust(record_capacity, b"\0")
+-        local_stock = local_records.ljust(local_capacity, b"\0")
+-        comparison_file.extend(checked_header(stock + record_stock + local_stock + installer, size, 0))
++        record_stock = record_image.ljust(record_capacity, b"\0")
++        comparison_file.extend(checked_header(stock + record_stock + installer, size, 0))
+     snapshot_seeds = set()
+ 
+     def combined_snapshot(target, size, capacity, images):

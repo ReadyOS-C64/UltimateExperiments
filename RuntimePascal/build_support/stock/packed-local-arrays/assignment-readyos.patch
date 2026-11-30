@@ -1,0 +1,270 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPI,S"
++.name: !text "RPCMPJ,S"
+ .end_name:
+--- a/src/framerecordcopy.asm
++++ b/src/framerecordcopy.asm
+@@ -70,11 +70,14 @@
+ .scalar:
+     tay
+     and #var_array
+-    bne .bad
++    bne .array
+     tya
+     jsr select_found_local_assignment
+ .missing:
+     jmp frame_assignment_ready
++.array:
++    tya
++    jmp parse_local_array_assignment
+ .bad:
+     jmp syntax_at_name
+ .target: !byte 0
+--- /dev/null
++++ b/src/localarraycopy.asm
+@@ -0,0 +1,61 @@
++; Compile the source shape of the checked copy.
++!zone append_packed_array_copy_source
++append_packed_array_copy_source:
++    bit string_operand_shape+1
++    bmi .source_frame
++    lda #0
++    jsr append_string_operand_base
++    ldy #0
++    beq .source_bound
++.source_frame:
++    ldx string_operand_shape
++    lda #array_reference|1
++    jsr reference_parameter_argument
++    ldy #frame_string_bound
++.source_bound:
++    jsr append_packed_array_copy_bound
++    jmp finish_string_arguments
++; Only arrays with the same element type and index range share a layout.
++!zone parse_local_array_assignment
++parse_local_array_assignment:
++    cmp #var_array|type_byte
++    beq .packed
++    cmp #var_array|type_word
++    bne .bad
++.packed:
++    sta local_group_type
++    stx destination
++    jsr expect_assignment
++    jsr name
++    jsr lookup_routine_local
++    bcs .bad
++    cmp local_group_type
++    bne .bad
++    ldy destination
++    lda routine_local_record_first,x
++    cmp routine_local_record_first,y
++    bne .bad
++    lda routine_local_record_end,x
++    cmp routine_local_record_end,y
++    bne .bad
++    lda routine_local_packed_count,x
++    cmp routine_local_packed_count,y
++    bne .bad
++    ldy routine_local_packed_base,x
++    pha
++    lda local_group_type
++    lsr
++    pla
++    bcs .size
++    asl
++    dey                     ; words begin one byte below the frame base
++.size:
++    tax
++    dex
++    stx string_operand_shape+2
++    lda #$80
++    sta string_operand_shape+1
++    sty string_operand_shape
++    jmp finish_local_array_copy_statement
++.bad:
++    jmp syntax_at_name
+--- a/src/localarrayinitializer.asm
++++ b/src/localarrayinitializer.asm
+@@ -90,13 +90,9 @@
+ +   lda #array_record_copy|1
+     jsr reference_parameter_argument
+     ldy #frame_string_bound
+-    jsr .bound
+-    lda #0
+-    jsr append_string_operand_base
+-    ldy #0
+-    jsr .bound
+-    jmp finish_string_arguments
+-.bound:
++    jsr append_packed_array_copy_bound
++    jmp append_packed_array_copy_source
++append_packed_array_copy_bound:
+     sty value+1
+     lda string_operand_shape+2
+     sta value
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -577,12 +577,12 @@
+ comparison_app_parse_capacity = $273
+ comparison_stock_bytes = $500
+ comparison_disk_stage = window
+-comparison_disk_bytes = $1000
++comparison_disk_bytes = $1100
+ record_pointer_tool_reu = $a500
+ owned_record_stock_reu = $9c00 ; relocated archives vacated this owned-bank extent
+-record_pointer_disk_stage = comparison_disk_stage+$480
++record_pointer_disk_stage = comparison_disk_stage+$440
+ record_pointer_disk_bytes = $100
+-record_pointer_stock_bytes = $e0
++record_pointer_stock_bytes = record_pointer_disk_bytes
+ owned_local_record_reu = owned_record_stock_reu+record_pointer_stock_bytes
+ record_pointer_tool_ram = buffer_ram
+ local_record_kind = var_array
+@@ -608,15 +608,22 @@
+ local_record_middle_bytes = asm_macro_library_reu-local_record_middle_reu
+ local_record_tail_bytes = $140
+ local_record_extra_reu = $a100
+-local_record_extra_bytes = $3e8
++local_record_extra_bytes = $400
+ ; The Run comparison stock is now in the warm app-bank packet.
+ local_record_spare_reu = comparison_parse_reu
+ local_record_spare_bytes = $14c
+-local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes
++; Near state is idle during Parse and Emit and restored before publication.
++local_record_array_ram = $6e00
++local_record_array_backup_reu = $6300
++local_record_array_bytes = $80
++; The optional stock is reinstalled after each launcher resume.
++local_record_app_tail_reu = $0cb1
++local_record_app_tail_bytes = $60
++local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes+local_record_app_tail_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_local_record_reu+local_record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_packed_disk_delta = local_record_stock_ram-local_record_stock_disk_stage
+-record_stock_install_ram = comparison_disk_stage+$400
++record_stock_install_ram = comparison_disk_stage+$3c0
+ comparison_keys_reu = $d400
+ host_provider_token_bytes = $29e
+ comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
+@@ -1646,7 +1653,7 @@
+ !if record_pointer_tool_reu+record_pointer_disk_bytes > host_banked_reu { !error "record pointer stock overlaps banked snapshot" }
+ !if asm_initializer_reu+$100 > host_provider_reu { !error "initializer overlaps provider stock" }
+ !if host_provider_limit_reu > asm_macro_backup_reu { !error "provider packet overlaps macro backup" }
+-!if comparison_disk_end > load_stage { !error "comparison file overlaps its reader" }
++!if comparison_disk_end > comparison_file_ram { !error "comparison file overlaps its reader" }
+ !if edit_arena_reu+array_arena_bytes > comparison_keys_reu { !error "Edit arena overlaps the owned key stock" }
+ !if owned_record_stock_reu < body_archive_reu+(record_pointer_archive_slot-1)*body_archive_stride { !error "owned record stock overlaps the last unmoved archive" }
+ !if owned_local_record_reu+local_record_stock_bytes > body_archive_reu+(record_pointer_archive_slot+1)*body_archive_stride { !error "owned record stock overlaps the next unmoved archive" }
+@@ -1990,9 +1997,12 @@
+ install_comparison_stock = record_stock_install_ram
+ 
+ !if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$400 { !error "record staging exceeds the temporary Array helper loan" }
+-!if comparison_disk_end > load_stage { !error "record installer exceeds the inactive overlay window" }
++!if comparison_disk_end > comparison_file_ram { !error "record installer exceeds the inactive overlay window" }
+ !if frame_packed_reu+frame_run_span > local_record_extra_reu { !error "record stock overlaps the Run transfer seed" }
+ !if record_pointer_tool_ram+record_pointer_disk_bytes > local_record_tool_ram { !error "record entry overlaps decoded workspace" }
++!if local_record_array_ram <> near_vars | local_record_array_ram+local_record_array_bytes > module_names { !error "record array loan overlaps the DLL directory" }
++!if local_record_app_tail_reu < gates-$1000+array_gate_packet_bytes | local_record_app_tail_reu+local_record_app_tail_bytes > host_resident_begin-$1000 { !error "record stock exceeds the idle gate shadow" }
++!if local_record_array_backup_reu < record_workspace_tail_reu+record_workspace_tail_capacity | local_record_array_backup_reu+local_record_array_bytes > local_record_middle_reu { !error "record array backup overlaps record tool stock or workspace" }
+ !if local_record_head_reu <> record_init_helpers_ram-$1000 { !error "record head must occupy the idle declaration shadow" }
+ !if local_record_head_reu+local_record_head_bytes > compare_tool_head_reu { !error "record head overlaps the Array gate snapshot" }
+ !if asm_macro_backup_reu+asm_macro_control_loan > local_record_middle_reu { !error "record middle overlaps macro backup" }
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -9,7 +9,7 @@
+     sta dma_c64
+     lda #>local_record_stock_ram
+     sta dma_c64+1
+-    jsr unpack_staged_block
++    jsr unpack_two_staged_blocks
+     jsr swap_record_packed_tool
+     jmp compile_record_phases
+ 
+@@ -49,6 +49,16 @@
+     lda #<(local_record_tool_bytes-record_workspace_head)
+     sta dma_len
+     pla
++    pha
++    jsr dma
++    lda #>local_record_array_backup_reu
++    ldy #0
++    jsr prepare_snapshot_pages
++    lda #>local_record_array_ram
++    sta dma_c64+1
++    lda #local_record_array_bytes
++    sta dma_len
++    pla
+     jmp dma
+ 
+ ; Both transfers finish before the banked compiler or Run gates can
+@@ -85,6 +95,19 @@
+     +record_chunk local_record_tail_reu,local_record_tail_bytes
+     +record_chunk local_record_extra_reu,local_record_extra_bytes
+     +record_chunk local_record_spare_reu,local_record_spare_bytes
++    +record_chunk local_record_app_tail_reu,local_record_app_tail_bytes
+ record_packed_app_end = *-record_packed_descriptors
+     !word local_record_stock_ram,owned_local_record_reu,local_record_stock_bytes
+ record_staged_descriptors = record_pointer_disk_stage+record_packed_descriptors-record_pointer_tool_ram
++
++finish_local_array_copy_statement:
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr parse_local_array_initializer_term
++    pla
++    tax
++    jsr finish_statement_terms
++    lda #stmt_call
++    rts
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -37,6 +37,13 @@
+ !if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "decoded record tool overlaps routine archives" }
+ !if local_record_tool_bytes-record_workspace_head > record_workspace_tail_capacity { !error "record workspace tail exceeds its app-bank loan" }
+ 
++seed_local_record_arrays:
++!pseudopc local_record_array_ram {
++    !source "src/localarraycopy.asm"
++}
++end_local_record_arrays:
++!if end_local_record_arrays-seed_local_record_arrays > local_record_array_bytes { !error "record array helpers exceed their near state loan" }
++
+ seed_install_record_stock:
+ !pseudopc record_stock_install_ram {
+     !source "src/installcomparison.asm"
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -322,12 +322,16 @@
+                 or unpack_stream_block(packed_parse, 2) != (parse, len(packed_parse))):
+             raise ValueError("Packed bankless comparison parser exceeds its extent or changes decoded bytes")
+         size = symbols["comparison_disk_bytes"]
+-        record_tool, local_records, installer = record_stock
++        record_tool, local_records, local_arrays, installer = record_stock
+         record_boundary = symbols["record_pointer_disk_stage"] - symbols["comparison_disk_stage"]
+         record_capacity = symbols["record_stock_bytes"]
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+         if unpack_stream_block(packed_records, 2) != (local_records, len(packed_records)):
+             raise ValueError("Packed record compiler changes decoded bytes")
++        packed_arrays = struct.pack("<H", symbols["local_record_array_ram"]) + pack_block(local_arrays)
++        if unpack_stream_block(packed_arrays, 2) != (local_arrays, len(packed_arrays)):
++            raise ValueError("Packed record array compiler changes decoded bytes")
++        packed_records += packed_arrays
+         record_entry_capacity = symbols["record_pointer_disk_bytes"]
+         if len(record_tool) > record_entry_capacity:
+             raise ValueError("Raw record entry exceeds its packet slice")
+@@ -703,7 +707,7 @@
+     symbols = read_symbols(layout)
+     sections = []
+     offset = 0
+-    for name in ("record_pointer_tool", "local_record_tool", "install_record_stock"):
++    for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays", "install_record_stock"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):

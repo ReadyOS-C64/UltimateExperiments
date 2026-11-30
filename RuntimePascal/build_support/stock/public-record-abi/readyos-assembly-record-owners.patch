@@ -1,0 +1,440 @@
+--- a/src/asmencode.asm
++++ b/src/asmencode.asm
+@@ -4,10 +4,10 @@
+     beq +
+     jsr abi_initialize_state
+ +   lda #0
+-    ldx #<imports
+--   sta meta,x
+-    inx
+-    bne -
++    ldx #asm_saved_schema_owners-imports-1
++-   sta imports,x
++    dex
++    bpl -
+     sta asm_pass
+     sta asm_needs_symbols
+     sta emit_control_abi
+@@ -165,7 +165,7 @@
+     cmp #9
+     bne ++
+ +   jsr asm_step
+-    jmp -
++    bne -
+ ++  cmp #0
+     rts
+ 
+@@ -197,7 +197,7 @@
+     bne .comment
+ .newline:
+     jsr asm_step
+-    jmp asm_body
++    bne asm_body
+ .done:
+     rts
+ 
+@@ -228,9 +228,8 @@
+     ldx asm_name_length
+     beq .syntax
+     cmp #':'
+-    bne +
+-    jmp .label
+-+   cpx #3
++    beq .label
++    cpx #3
+     bne .syntax
+     cmp #33
+     bcc .lookup
+@@ -509,7 +508,6 @@
+     lda asm_number_high
+     ora asm_fixup
+     beq .done
+-    jmp asm_syntax
+ .bad:
+     jmp asm_syntax
+ .indirect:
+@@ -639,7 +637,7 @@
+     inc asm_number_high
+     beq .bad
+ +   jsr asm_step
+-    jmp .digit
++    bne .digit
+ .finish:
+     lda .seen
+     beq .bad
+--- a/src/asmfixups.asm
++++ b/src/asmfixups.asm
+@@ -32,6 +32,12 @@
+ 
+ !zone asm_finish_relocations
+ asm_finish_relocations:
++    ; Import packing owns the candidate metadata again after staging.
++    lda #0
++    ldx #<imports
++-   sta meta,x
++    inx
++    bne -
+     lda m_relocs
+     beq .done
+     asl
+--- a/src/asmvalidate.asm
++++ b/src/asmvalidate.asm
+@@ -8,7 +8,11 @@
+ +   lda var_count
+     beq +
+     jsr abi_initialize_state
+-+   jsr asm_clear_metadata
+++   lda #0
++    ldx #asm_saved_schema_owners-imports-1
++-   sta imports,x
++    dex
++    bpl -
+     ldx m_exports
+     cpx body_count
+     bne .begin
+@@ -97,13 +101,6 @@
+     inc code_page
+ +   rts
+ 
+-asm_clear_metadata:
+-    lda #0
+-    ldx #<imports
+--   sta meta,x
+-    inx
+-    bne -
+-    rts
+ asm_macro_attach:
+     lda #$4c
+     sta asm_read_page_route
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -66,8 +66,6 @@
+     jmp dma
+ 
+ restore_nested_record_tool:
+-    php
+-    pha
+     jsr swap_parameter_stock
+     lda #>record_implicit_cache_reu
+     jsr select_implicit_record_tool
+@@ -78,10 +76,7 @@
+     jsr dma
+     ; Comparison can replace the selector cache during Parse.
+     ldx #parse_selector_close-parse_record_dma
+-    jsr transfer_parse_record_pages
+-    pla
+-    plp
+-    rts
++    jmp transfer_parse_record_pages
+ 
+ select_implicit_record_backup:
+     lda #>record_implicit_backup_reu
+@@ -126,12 +121,9 @@
+     ldx #>(record_parse_packet_ram+nested_record_pages*$100)
+     jsr read_record_pages_at
+     bcs .finish
+-    cpy #$40
+-    bne .bad
+-    clc
+-    bcc .finish
+-.bad:
+-    sec
++    tya
++    eor #$40
++    cmp #1
+ .finish:
+     jmp close_record_stock
+ .name: !text "RPNEST2,S"
+@@ -165,12 +157,10 @@
+ transfer_parse_record_pages:
+     lda parse_record_dma,x
+     beq .done
+-    pha
++    sta dma_c64+1
+     lda parse_record_dma+1,x
+     ldy parse_record_dma+2,x
+     jsr prepare_snapshot_pages
+-    pla
+-    sta dma_c64+1
+     lda parse_record_dma+3,x
+     jsr dma
+     inx
+@@ -218,7 +208,7 @@
+     lda .warm
+     beq .disk
+     jsr dma
+-    jmp .check
++    bne .check
+ .disk:
+     tya
+     clc
+@@ -293,10 +283,11 @@
+     sta dma_reu+2
+ +   rts
+ 
+-.warm: !byte 0
+-.row: !byte 0
+-.left: !byte 0
+-.check_index: !byte 0
++; The Array tool leaves these bytes free throughout the Record loan.
++.warm = nested_page_work
++.row = nested_page_work+1
++.left = nested_page_work+2
++.check_index = nested_page_work+3
+ .pages:
+     !byte record_copy_packet_pages
+     !byte record_parameter_head_pages,record_parameter_main_pages-record_parameter_head_pages
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -510,7 +510,7 @@
+ scanner_token_bytes = $362-7*public_pointer_var_calls
+ emit_tail_bytes = 55
+ phase_token_budget = $21f3+2*bare_pointer_calls+13-scanner_token_bytes-asm_opcode_token_bytes
+-asm_encoder_token_bytes = $56d
++asm_encoder_token_bytes = $575
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-12*hosted
+ asm_macro_token_bytes = $508-8*hosted
+@@ -690,6 +690,7 @@
+ local_record_array_ram = $6e00
+ local_record_array_backup_reu = $a000 ; native map page eight is idle during this loan
+ local_record_array_bytes = $80
++nested_page_work = local_record_array_ram+local_record_array_bytes-4
+ local_record_frame_backup_reu = local_record_array_backup_reu+local_record_array_bytes
+ ; The Far runtime entry points are idle until Run. Keep the scanner
+ ; and compiler helpers after this prefix untouched.
+@@ -860,6 +861,7 @@
+ asm_record_rows = asm_parameters+max_bodies*max_args*8
+ asm_record_row_bytes = 2*(max_bodies+max_imports)
+ asm_saved_schema_bound = asm_record_rows+asm_record_row_bytes
++asm_saved_schema_floor = asm_saved_schema_bound+1
+ ; The emitter reuses parser-only alias and constant storage.
+ body_return = externs
+ body_return_page = body_return+max_bodies
+@@ -914,6 +916,7 @@
+ far_var_bytes = state_width*max_modules
+ tail_seed_reu = far_var_data_page*$100+far_var_bytes
+ initial_near = meta+$100-2*state_width
++asm_saved_schema_owners = initial_near-max_named_declarations*8
+ initial_far = initial_near+state_width
+ initial_count = meta+$ff
+ array_init_length = meta+$fe  ; payload image length low byte; v31/32 use zero for 256
+@@ -1030,7 +1033,7 @@
+ asm_macro_map_ram = $5c40
+ asm_macro_map_packed_ram = emitter_imports
+ asm_source_page = $5500
+-!if asm_saved_schema_bound >= asm_source_page { !error "native record state crosses the Assembly source cache" }
++!if asm_saved_schema_floor >= asm_source_page { !error "native record state crosses the Assembly source cache" }
+ asm_opcode_packed_ram = compiler_key_ram-asm_opcode_token_bytes
+ asm_layout_ram = module_ram
+ asm_layout_workspace = asm_layout_ram+$300
+@@ -1154,6 +1157,9 @@
+ qualified_stock_stage = qualified_tool_end-qualified_stock_pages*$100
+ qualified_candidate_reu = asm_initializer_reu
+ schema_owners_reu = record_workspace_tail_reu+$254
++; Native Emit has consumed its initializer shadow before schema finalization.
++asm_publish_owners_reu = asm_initializer_reu+<schema_owners_reu
++!if <asm_publish_owners_reu+max_named_declarations*8 > $100 { !error "native owner table exceeds the initializer shadow" }
+ qualified_schema_zp = $02
+ qualified_record_owners = $7b54
+ qualified_root_count = qualified_record_owners+max_named_declarations*8
+@@ -1316,6 +1322,7 @@
+ }
+ end_asm_abi:
+ asm_abi_size = end_asm_abi-seed_asm_abi
++!if abi_prepared_kinds+max_args > asm_saved_schema_owners { !error "native owner snapshot overlaps ABI scratch" }
+ !if asm_abi_ram+asm_abi_size > asm_abi_end { !error "assembly ABI overlaps compiler archive helpers" }
+ seed_asm_owned:
+ !pseudopc asm_owned_ram {
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -46,7 +46,7 @@
+     !source "src/localarraycopy.asm"
+ }
+ end_local_record_arrays:
+-!if end_local_record_arrays-seed_local_record_arrays > local_record_array_bytes { !error "record array helpers exceed their near state loan" }
++!if end_local_record_arrays-seed_local_record_arrays > nested_page_work-local_record_array_ram { !error "record array helpers exceed their near state loan" }
+ 
+ seed_local_frame_arguments:
+ !pseudopc local_record_frame_ram {
+--- a/src/schemaowner.asm
++++ b/src/schemaowner.asm
+@@ -23,6 +23,7 @@
+     asl
+     adc #<schema_owners_reu
+     tay
++schema_owner_base_hi = *+1
+     lda #>schema_owners_reu
+     adc #0
+     jsr source_reu_setup
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -327,6 +327,13 @@
+     sta record_schema_parse_count
+     lda record_field_count
+     sta record_schema_parse_field_extent
++    bit asm_record_defer
++    bpl .floor
++    jsr stash_asm_publish_owners
++    lda asm_saved_schema_floor
++    sta record_encode_declaration_floor
++    jmp snapshot_schema_rows
++.floor:
+     jsr read_parked_declaration_floor
+     jmp snapshot_schema_rows
+ 
+@@ -348,6 +355,20 @@
+     jmp dma
+ !if record_import_declaration_floor < schema_publisher_ram+$700 | record_import_declaration_floor >= schema_publisher_ram+schema_publisher_pages*$100 { !error "declaration floor is outside the publisher's banked backup" }
+ 
++; The parked Record workspace still holds the bytes it must return to Emit.
++; Borrow the spent initializer shadow for owner lookups in the publisher.
++!zone stash_asm_publish_owners
++stash_asm_publish_owners:
++    lda #>asm_publish_owners_reu
++    sta schema_owner_base_hi
++    lda #$90
++    pha
++    lda #<.owners
++    ldy #>.owners
++    ldx #0
++    jmp transfer_selected_descriptor
++.owners: !word asm_saved_schema_owners,asm_publish_owners_reu,max_named_declarations*8
++
+ ; The snapshot can overwrite the staging code after it tail-calls the copier.
+ 
+ borrowed_projection_seed:
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -129,6 +129,20 @@
+     bpl -
+     lda schema_public_bound
+     sta asm_saved_schema_bound
++    lda record_import_declaration_floor
++    sta asm_saved_schema_floor
++    lda #$91
++    jsr transfer_asm_schema_owners
+ .emit:
+     jmp finish_record_asm_parse
+ 
++; The macro and ABI loans reuse the parked qualifier window.
++!zone transfer_asm_schema_owners
++transfer_asm_schema_owners:
++    pha
++    lda #<.owners
++    ldy #>.owners
++    inx                          ; the signature-row copy finishes with X at $ff
++    jmp transfer_selected_descriptor
++.owners: !word asm_saved_schema_owners,schema_owners_reu,max_named_declarations*8
++
+--- a/src/sourceio.asm
++++ b/src/sourceio.asm
+@@ -52,10 +52,7 @@
+     jsr confirm_reload
+     bcc .open
+     lda last_error
+-    beq +
+-    sec
+-    rts
+-+   clc
++    cmp #1
+     rts
+ .check_text:
+     cmp #$8a
+@@ -68,26 +65,7 @@
+ .open:
+     jsr open_source
+     bcs .cleanup
+-    lda source_action
+-    cmp #$89
+-    beq .read_text
+-    cmp #key_reload_source
+-    bne .binary
+-.read_text:
+-    jsr load_text
+-    jmp .cleanup
+-.binary:
+-    cmp #key_load_dll
+-    bne .write
+-    jsr read_object
+-    jmp .cleanup
+-.write:
+-    cmp #key_save_dll
+-    bne .save
+-    jsr write_object
+-    jmp .cleanup
+-.save:
+-    jsr save_text
++    jsr .transfer
+ .cleanup:
+     jsr close_source
+     lda last_error
+@@ -132,6 +110,25 @@
+ .fail:
+     sec
+     rts
++
++.transfer:
++    lda source_action
++    cmp #$89
++    beq .read_text
++    cmp #key_reload_source
++    bne .binary
++.read_text:
++    jmp load_text
++.binary:
++    cmp #key_load_dll
++    bne .write
++    jmp read_object
++.write:
++    cmp #key_save_dll
++    bne .save
++    jmp write_object
++.save:
++    jmp save_text
+ 
+ ; Called after successful CLOSE, with DOS status checked.
+ remember_source_filename:
+@@ -525,10 +522,7 @@
+     beq .tail
+     ldx #0
+ .copy:
+-.read:
+-    lda load_stage,x
+-.write:
+-    sta source,x
++    jsr .copy_byte
+     inx
+     bne .copy
+     inc .read+2
+@@ -539,16 +533,9 @@
+     cmp #source_cpu_pages
+     bcs .committed
+ .tail:
+-    lda .read+2
+-    sta .tail_read+2
+-    lda .write+2
+-    sta .tail_write+2
+     ldx source_io_length
+ .tail_copy:
+-.tail_read:
+-    lda load_stage,x
+-.tail_write:
+-    sta source,x
++    jsr .copy_byte
+     dex
+     cpx #$ff
+     bne .tail_copy
+@@ -580,6 +567,12 @@
+     inc display_read+2
+     jmp .display
+ .done:
++    rts
++.copy_byte:
++.read:
++    lda load_stage,x
++.write:
++    sta source,x
+     rts
+ 
+ name_length = phase_scratch

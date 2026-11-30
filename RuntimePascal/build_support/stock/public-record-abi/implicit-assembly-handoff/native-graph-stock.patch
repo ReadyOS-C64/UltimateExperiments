@@ -1,0 +1,243 @@
+--- a/src/asmreach.asm
++++ b/src/asmreach.asm
+@@ -8,6 +8,8 @@
+ 
+ !zone asm_build_body_graph
+ asm_build_body_graph:
++    jsr asm_graph_checkout
++    jsr asm_graph_reset_external
+     lda #0
+     sta macro_body
+     sta macro_graph_roots
+@@ -71,7 +73,7 @@
+     ldx #3
+ .call:
+     lda macro_name,x
+-    cmp .call_name,x
++    cmp macro_graph_call_name,x
+     bne .skip
+     dex
+     bpl .call
+@@ -80,17 +82,14 @@
+     ldx #3
+ .prepared:
+     lda macro_name+4,x
+-    cmp .prepared_name,x
++    cmp macro_graph_prepared_name,x
+     bne .skip
+     dex
+     bpl .prepared
+ .target:
+     jsr macro_space
+     jsr macro_token
+-    jsr macro_space
+-    cmp #'.'
+-    beq .skip
+-    jsr asm_graph_find_routine
++    jsr asm_graph_call_target
+     bcs .skip
+     lda slot_bits,x
+     ldx macro_body
+@@ -112,187 +111,20 @@
+     cmp body_count
+     bcs +
+     jmp .body
+-+   jmp macro_graph_close
+-.call_name: !text "call"
+-.prepared_name: !text "prep"
+-
+-!zone macro_graph_close
+-macro_graph_close:
+-    ldx m_exports
+-    lda slot_bits,x
+-    sec
+-    sbc #1
+-    ora macro_graph_roots
+-    sta macro_graph_roots
+-.repeat:
+-    sta macro_graph_stride
+-    ldx #0
+-.next:
+-    lda slot_bits,x
+-    and macro_graph_roots
+-    beq .skip
+-    lda macro_graph_addresses,x
+-    ora body_calls,x
+-    ora macro_graph_roots
+-    sta macro_graph_roots
+-.skip:
+-    inx
+-    cpx body_count
+-    bcc .next
+-    lda macro_graph_roots
+-    cmp macro_graph_stride
+-    bne .repeat
+-    rts
+-
+-!zone macro_graph_word_directive
+-macro_graph_word_directive:
+-    ldx #0
+-    lda macro_name
+-    cmp #'b'
+-    beq .match
+-    ldx #8
+-.match:
+-    ldy #0
+--   lda macro_name,y
+-    cmp .names,x
+-    bne .check
+-    inx
+-    iny
+-    cpy #8
+-    bne -
+-    cpx #8
+-    beq .skip
+-    jmp macro_graph_scan_addresses
+-.check:
+-    ldx macro_body
+-    lda body_types,x
+-    bne .skip
+-    jmp macro_syntax
+-.skip:
+-    jmp macro_skip_line
+-.names: !text "byte",0,0,0,0,"word",0,0,0,0
+-
+-!zone macro_graph_scan_addresses
+-macro_graph_scan_addresses:
+-    jsr macro_read
+-.scan:
+-    cmp #0
+-    beq .line_end
+-    cmp #13
+-    beq .line_end
+-    cmp #10
+-    beq .line_end
+-    cmp #';'
+-    beq .line_end
+-    cmp #39
+-    beq .character
+-    cmp #'&'
+-    bne .step
+-    jsr macro_step
+-    jsr macro_read_name
+-    jsr asm_graph_find_routine
+-    bcs .bad
+-    lda slot_bits,x
+-    ldx macro_body
+-    ora macro_graph_addresses,x
+-    sta macro_graph_addresses,x
+-    jmp macro_graph_scan_addresses
+-.character:
+-    jsr macro_step
+-    cmp #0
+-    beq .line_end
+-    cmp #13
+-    beq .line_end
+-    cmp #10
+-    beq .line_end
+-    jsr macro_step
+-    cmp #39
+-    bne .scan
+-.step:
+-    jsr macro_step
+-    jmp .scan
+-.line_end:
+-    jmp macro_skip_line
+-.bad:
+-    jmp macro_syntax
+-
+-!zone macro_graph_keep
+-macro_graph_keep:
+-    ldx #7
+--   lda macro_name,x
+-    cmp .name,x
+-    bne .done
+-    dex
+-    bpl -
+-    jsr macro_read_name
+-    jsr asm_graph_find_routine
+-    bcc +
+-    jmp macro_syntax
+-+   lda slot_bits,x
+-    ora macro_graph_roots
+-    sta macro_graph_roots
+-    jmp macro_finish_line
+-.done:
+-    jmp macro_skip_line
+-.name: !text "keep",0,0,0,0
+-
+-!zone asm_graph_find_routine
+-asm_graph_find_routine:
+-    lda #<exports
+-    sta ptr
+-    lda #>exports
+-    sta ptr+1
+-    lda #10
+-    sta macro_graph_stride
+-    ldx #0
+-.next:
+-    cpx body_count
+-    beq .missing
+-    cpx m_exports
+-    bne .compare_name
+-    txa
+-    asl
+-    asl
+-    asl
+-    clc
+-    adc #<private_names
+-    sta ptr
+-    lda #>private_names
+-    adc #0
+-    sta ptr+1
+-    lda #8
+-    sta macro_graph_stride
+-.compare_name:
+-    stx macro_graph_id
+-    ldy #0
+--   lda (ptr),y
+-    cmp macro_name,y
+-    bne .advance
+-    iny
+-    cpy #8
+-    bne -
+-    ldx macro_graph_id
+-    clc
+-    rts
+-.advance:
+-    lda ptr
+-    clc
+-    adc macro_graph_stride
+-    sta ptr
+-    bcc +
+-    inc ptr+1
+-+   ldx macro_graph_id
+-    inx
+-    bne .next
+-.missing:
+-    sec
+-    rts
+-
+++   jsr macro_graph_close
++!ifdef asm_graph_qualify {
++    jsr asm_graph_qualify_gates
++}
++!ifdef asm_graph_qualify_readyos {
++    jsr asm_graph_stage_qualifier
++}
++    jmp asm_graph_release
+ 
+ ; Expanded sources use the same definition and invocation map as Layout.
+ ; Leave the borrowed tool through resident Emit code before unwinding.
+ !zone macro_route_graph_error
+ macro_route_graph_error:
++    jsr asm_graph_release
+     lda macro_line_start+1
+     cmp #>asm_macro_text
+     bcc .original
+@@ -304,3 +136,5 @@
+     jmp macro_graph_remap
+ .original:
+     rts
++
++!source "src/asmgraphstock.asm"

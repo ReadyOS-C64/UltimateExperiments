@@ -1,0 +1,221 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1211,7 +1211,6 @@
+ schema_publisher_stock_pages = 8
+ schema_publisher_input_ram = schema_publisher_ram+(schema_publisher_pages-schema_publisher_stock_pages)*$100
+ schema_publisher_emit = schema_publisher_ram+3
+-schema_publisher_recover = schema_publisher_ram+$900
+ !if schema_publisher_ram < record_pointer_tool_ram+record_pointer_stock_bytes { !error "publisher overlaps the record entry" }
+ !if schema_publisher_ram+schema_publisher_pages*$100 > array_code_ram { !error "publisher overlaps live Array helpers" }
+ schema_stage_ram = schema_tool_ram+(schema_loan_pages-schema_seed_pages)*$100
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -52,10 +52,16 @@
+ 
+ schema_public_bound: !byte 0
+ 
+-; Check and decode the publisher, leaving the channel at the recovery
+-; suffix. The caller closes the channel and owns the workspace on error.
++; Both files start with the same checked one-page reader. The caller
++; closes the channel and owns the publisher workspace on every exit.
+ !zone open_schema_overlay
+ open_schema_overlay:
++    lda #'P'
++    bne .open
++open_schema_recovery:
++    lda #'N'
++.open:
++    sta schema_stock_kind
+     lda #$90
+     jsr transfer_schema_publisher
+     lda #.name_end-.name
+@@ -63,35 +69,34 @@
+     ldy #>.name
+     jsr open_record_stock
+     bcs .done
+-    lda #>schema_publisher_input_ram
+-    ldx #>(schema_publisher_input_ram+schema_publisher_stock_pages*$100)
++    lda #>schema_publisher_ram
++    sta dma_c64+1
++    ldx #>(schema_publisher_ram+$100)
+     jsr read_record_pages_at
+     bcs .done
+     cpy #1
+     bcs .done
+     ; The pinned header and footer cover this version of the publisher.
+ 
+-    lda schema_publisher_input_ram+schema_publisher_stock_pages*$100-2
++    lda schema_publisher_ram+$fe
+ schema_file_sum = *+1
+     cmp #0
+     bne .bad
+-    lda schema_publisher_input_ram+schema_publisher_stock_pages*$100-1
++    lda schema_publisher_ram+$ff
+ schema_file_rolling = *+1
+     cmp #0
+     bne .bad
+-    ldx #>(schema_publisher_input_ram+schema_publisher_stock_pages*$100)
+-    lda #0
+-    sta dma_c64
+-    lda #>schema_publisher_input_ram
+-    sta dma_c64+1
++    ldx #>(schema_publisher_ram+$100)
++    sty dma_c64
+     jsr check_record_packet
+     bcs .done
+-    jmp unpack_staged_block
++    jmp schema_publisher_ram
+ .bad:
+     sec
+ .done:
+     rts
+-.name: !text "RPSCOMP,S"
++.name: !text "RPSCOM"
++schema_stock_kind: !text "P,S"
+ .name_end:
+ 
+ ; The nested record loader and comparison helper have returned these pages.
+@@ -134,10 +139,7 @@
+     ; Recovery reads the bankless owner rows before replacing that loan.
+     lda qualifier_native_dirty
+     beq .ready
+-    jsr open_schema_overlay
+-    bcs .close
+-    jsr schema_publisher_recover
+-.close:
++    jsr open_schema_recovery
+     jsr close_record_stock
+     php
+     jsr return_schema_publisher
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -372,56 +372,6 @@
+ !if borrowed_projection_entry+borrowed_projection_size > body_record_low | borrowed_projection_size > $80 { !error "borrowed projection exceeds the Pascal term tail" }
+ !if * > schema_snapshot_ram+$100 { !error "publisher staging exceeds its temporary page" }
+ 
+-; Read the stock suffix after the checked publisher has been expanded.
+-; The Parse phase has returned and its window is disposable.
+-!fill schema_publisher_recover-*,0
+-!zone recover_qualified_native_stock
+-recover_qualified_native_stock:
+-    jsr .read_owners
+-    lda #$ff
+-    sta active_overlay
+-    lda #>qualified_native_stage
+-    ldx #>qualified_native_end
+-    jsr read_record_pages_at
+-    bcs .done
+-    cpy #$40
+-    bne .bad
+-    lda qualified_native_end-2
+-    cmp native_checksums
+-    bne .bad
+-    lda qualified_native_end-1
+-    cmp native_checksums+1
+-    bne .bad
+-    lda #0
+-    sta dma_c64
+-    lda #>qualified_native_stage
+-    sta dma_c64+1
+-    ldx #>qualified_native_end
+-    jsr checksum_through_page
+-    bne .bad
+-    lda #>qualified_native_reu
+-    ldy #>qualified_native_bytes
+-    jsr prepare_snapshot_pages
+-    lda #>qualified_native_stage
+-    sta dma_c64+1
+-    lda #$90
+-    jsr dma
+-    lda #0
+-    sta qualifier_native_dirty
+-    clc
+-.done:
+-    rts
+-.bad:
+-    sec
+-    rts
+-.read_owners:
+-    lda #$91
+-    pha
+-    lda #<.owners
+-    ldy #>.owners
+-    ldx #0
+-    jmp transfer_selected_descriptor
+-.owners: !word asm_saved_schema_owners,qualified_native_owner_reu,max_named_declarations*8
+ ; The parked Record workspace still holds the bytes it must return to Emit.
+ ; Borrow the spent initializer shadow for owner lookups in the publisher.
+ !zone stash_asm_publish_owners
+@@ -436,5 +386,4 @@
+     jmp transfer_selected_descriptor
+ .owners: !word asm_saved_schema_owners,asm_publish_owners_reu,max_named_declarations*8
+ 
+-native_checksums: !word 0
+-!if * > schema_publisher_ram+schema_publisher_pages*$100 { !error "native recovery crosses publisher workspace" }
++!if * > schema_publisher_ram+schema_publisher_pages*$100 { !error "owner staging crosses publisher workspace" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -1,9 +1,11 @@
+ """Pack the ACME bootstrap images into the launch PRG."""
+ 
+ import argparse
++import os
+ from pathlib import Path
+ import re
+ import struct
++import subprocess
+ 
+ from bootstrap_codec import LITERAL_LIMIT, pack_boot_block
+ from phase_codec import pack_block, unpack_stream_block
+@@ -904,17 +906,26 @@
+         code = args.schema_publisher.read_bytes()
+         if "qualified_native_reu" in symbols:
+             recovery = qualifier_native_packet(raw, symbols)
+-            publisher_symbols = read_symbols(args.schema_publisher.with_suffix(".sym"))
+-            seal_offset = publisher_symbols["native_checksums"] - symbols["schema_publisher_ram"]
+-            if not 0 <= seal_offset <= len(code)-2 or code[seal_offset:seal_offset + 2] != b"\0\0":
+-                raise ValueError("Native recovery seals leave the publisher stock")
+-            code = code[:seal_offset] + recovery[-2:] + code[seal_offset + 2:]
+         target = symbols["schema_publisher_ram"]
+         stage = symbols["schema_publisher_input_ram"]
+         wire = struct.pack("<H", target) + pack_block(code)
+         if check_in_place(wire, stage, target) != code:
+             raise ValueError("Packed record compiler changes decoded bytes")
+         schema_publisher = checked_header(wire, symbols["schema_publisher_stock_pages"] * 256, 0)
++        seals = args.record_symbols.with_name("schema-stock-seals.asm")
++        seals.write_text(
++            f"publisher_stock_sum = ${schema_publisher[-2]:02x}\n"
++            f"publisher_stock_rolling = ${schema_publisher[-1]:02x}\n"
++            f"native_stock_sum = ${recovery[-2]:02x}\n"
++            f"native_stock_rolling = ${recovery[-1]:02x}\n"
++        )
++        starter = seals.with_name("schema-stock-start.bin")
++        subprocess.run(
++            [os.environ.get("ACME", "acme"), "-f", "plain", "--strict-segments",
++             "-o", str(starter.resolve()), "schema-stock-start.asm"],
++            cwd=starter.resolve().parent, check=True,
++        )
++        stock_start = checked_header(starter.read_bytes(), 256, 0)
+     qualifier = args.schema_qualifier.read_bytes()
+     qualifier_target = symbols["qualified_tool_ram"]
+     qualifier_stage = symbols["qualified_stock_stage"]
+@@ -922,7 +933,8 @@
+     if check_in_place(qualifier_wire, qualifier_stage, qualifier_target) != qualifier:
+         raise ValueError("Packed qualified type compiler changes decoded bytes")
+     schema_qualifier = checked_header(qualifier_wire, 256 * symbols["qualified_stock_pages"], 0)
+-    record_stock = read_record_stock(args.record_stock, args.record_symbols, schema_publisher, schema_qualifier)
++    record_stock = read_record_stock(args.record_stock, args.record_symbols,
++                                     stock_start if schema_publisher is not None else None, schema_qualifier)
+     packed = pack_boot(raw, symbols, seed_file=seed_file,
+                        comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes(),
+                                      frame_packed_seed=args.frame_packed_seed.read_bytes(),
+@@ -934,7 +946,8 @@
+         _, _, _, _, nested_stock, _ = record_stock
+         args.comparison_output.with_suffix(".nested").write_bytes(nested_stock)
+         if schema_publisher is not None:
+-            args.comparison_output.with_suffix(".publish").write_bytes(schema_publisher + recovery)
++            args.comparison_output.with_suffix(".publish").write_bytes(stock_start + schema_publisher)
++            args.comparison_output.with_suffix(".recover").write_bytes(stock_start + recovery)
+         args.comparison_output.with_suffix(".qualify").write_bytes(schema_qualifier)
+     if args.seed_output is not None:
+         args.seed_output.write_bytes(seed_file)

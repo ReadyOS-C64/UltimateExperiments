@@ -1,0 +1,25 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -858,6 +858,13 @@
+ !text "4096"
+ !byte 0
+ basic_end: !word 0
++    ; BASIC's launcher occupies one line. Use the rest of its load
++    ; prefix for cold code, below the resident entry at $1000.
++    * = $0900
++    !source "src/bootstrap_unpack.asm"
++    !source "src/bootstrap.asm"
++cold_bootstrap_end:
++    !if * > $1000 { !error "cold bootstrap overlaps the resident entry" }
+ }
+ 
+ * = $1000
+@@ -895,8 +902,6 @@
+ }
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+-!source "src/bootstrap_unpack.asm"
+-!source "src/bootstrap.asm"
+ boot_stream:
+ 
+ ; Seed binaries live in the PRG only for bootstrap. They are fetched back into

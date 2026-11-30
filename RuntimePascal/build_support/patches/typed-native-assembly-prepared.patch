@@ -1,0 +1,602 @@
+diff --git a/src/asmabi.asm b/src/asmabi.asm
+index e4cacb1..8e96354 100644
+--- a/src/asmabi.asm
++++ b/src/asmabi.asm
+@@ -92,7 +92,7 @@ abi_enter_body:
+     sta abi_frame_open
+     sta abi_returned
+     sta abi_prepared
+-    sta abi_prepared_reference
++    sta abi_prepared_count
+     ldx body_index
+     lda state_bodies,x
+     beq +
+@@ -103,12 +103,12 @@ abi_enter_body:
+ asm_abi_directive:
+     lda #<.names
+     ldy #>.names
+-    ldx #17
++    ldx #18
+     jsr abi_match_name
+     bcc +
+     jmp asm_symbol_syntax
+ +
+-    cpx #16
++    cpx #17
+     beq .keep
+     stx .action
+     ldx body_index
+@@ -137,11 +137,11 @@ asm_abi_directive:
+     !text "local",0,0,0,"loadarg",0,"load",0,0,0,0,"store",0,0,0
+     !text "return",0,0,"depth",0,0,0
+     !text "call",0,0,0,0,"prepare",0,"prepbyte","callprep"
+-    !text "loadvar",0,"storevar","prepref",0,"loadref",0,"storeref","setptr",0,0,"keep",0,0,0,0
++    !text "loadvar",0,"storevar","prepref",0,"loadref",0,"storeref","setptr",0,0,"prepbool","keep",0,0,0,0
+ .entries_lo: !byte <abi_declare_local,<abi_load_arg,<abi_load_local,<abi_store_local,<abi_return,<abi_assert_depth
+-    !byte <abi_call,<abi_prepare_word,<abi_prepare_byte,<abi_call_prepared,<abi_load_state,<abi_store_state,<abi_prepare_reference,<abi_load_reference,<abi_store_reference,<abi_set_pointer
++    !byte <abi_call,<abi_prepare_word,<abi_prepare_byte,<abi_call_prepared,<abi_load_state,<abi_store_state,<abi_prepare_reference,<abi_load_reference,<abi_store_reference,<abi_set_pointer,<abi_prepare_boolean
+ .entries_hi: !byte >abi_declare_local,>abi_load_arg,>abi_load_local,>abi_store_local,>abi_return,>abi_assert_depth
+-    !byte >abi_call,>abi_prepare_word,>abi_prepare_byte,>abi_call_prepared,>abi_load_state,>abi_store_state,>abi_prepare_reference,>abi_load_reference,>abi_store_reference,>abi_set_pointer
++    !byte >abi_call,>abi_prepare_word,>abi_prepare_byte,>abi_call_prepared,>abi_load_state,>abi_store_state,>abi_prepare_reference,>abi_load_reference,>abi_store_reference,>abi_set_pointer,>abi_prepare_boolean
+ 
+ !zone abi_declare_local
+ abi_declare_local:
+@@ -575,7 +575,9 @@ abi_typed_kinds = abi_typed_frame+1
+ abi_typed_slots = abi_typed_kinds+max_args
+ abi_call_typed = abi_typed_slots+max_args
+ abi_expected_scalar = abi_call_typed+1
+-!if abi_expected_scalar >= initial_near { !error "assembly ABI scratch overlaps canonical initializers" }
++abi_prepared_count = abi_expected_scalar+1
++abi_prepared_kinds = abi_prepared_count+1
++!if abi_prepared_kinds+max_args > initial_near { !error "assembly ABI scratch overlaps canonical initializers" }
+ ; Parse frame values and macro stacks are dead here. The first rows
+ ; still hold the pointer/record scratch and the expanded source map end.
+ abi_local_names = body_local_initials+$28
+@@ -587,6 +589,7 @@ abi_local_hi = abi_local_lo+max_routine_locals
+ 
+ !source "src/asmtypedload.asm"
+ !source "src/asmscalarcall.asm"
++!source "src/asmargqueue.asm"
+ !source "src/asmreference.asm"
+ !source "src/asmrefaccess.asm"
+ 
+diff --git a/src/asmargqueue.asm b/src/asmargqueue.asm
+new file mode 100644
+index 0000000..967d806
+--- /dev/null
++++ b/src/asmargqueue.asm
+@@ -0,0 +1,38 @@
++; Keep logical operand kinds alongside the physical stack-word count.
++; Queue entries use the same reference kinds as direct native calls.
++abi_prepare_word:
++    jsr abi_push_register_word
++    lda #typed_argument_word
++    bne abi_prepared_scalar
++abi_prepare_boolean:
++    jsr abi_normalize_boolean
++    lda #typed_argument_boolean
++    bne abi_prepared_byte_value
++abi_prepare_byte:
++    lda #typed_argument_byte
++abi_prepared_byte_value:
++    pha
++    jsr abi_push_register_byte
++    pla
++abi_prepared_scalar:
++    jsr abi_remember_prepared_kind
++    inc abi_prepared
++    jmp abi_add_word_depth
++
++abi_prepare_reference:
++    jsr abi_read_reference
++    jsr abi_remember_prepared_kind
++    lda abi_prepared
++    clc
++    adc abi_source_reference_words
++    sta abi_prepared
++    jmp abi_push_reference
++
++abi_remember_prepared_kind:
++    ldx abi_prepared_count
++    cpx #max_args
++    bcc +
++    jmp abi_call_error
+++   sta abi_prepared_kinds,x
++    inc abi_prepared_count
++    rts
+diff --git a/src/asmmacrolibrary.asm b/src/asmmacrolibrary.asm
+index d904c1b..d49356f 100644
+--- a/src/asmmacrolibrary.asm
++++ b/src/asmmacrolibrary.asm
+@@ -69,7 +69,7 @@ macro_library_return:
+ 
+ macro_library_read_page:
+     clc
+-    adc #(>asm_macro_library_reu)-(>asm_macro_library)
++    adc #((>asm_macro_library_reu)-(>asm_macro_library))&$ff
+     ldy #>asm_source_page
+     jsr macro_page_dma
+     lda #$91
+@@ -287,7 +287,7 @@ macro_library_open:
+ .flush:
+     lda macro_library_page
+     clc
+-    adc #(>asm_macro_library_reu)-(>asm_macro_library)
++    adc #((>asm_macro_library_reu)-(>asm_macro_library))&$ff
+     ldy #>asm_layout_workspace
+     jsr macro_page_dma
+     lda #$90
+diff --git a/src/asmowned.asm b/src/asmowned.asm
+index 188a8f1..85233f1 100644
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -22,7 +22,7 @@ abi_named_owned:
+     tax
+     tya
+     ldy #1
+-    bne abi_record_owned
++    jmp abi_record_owned
+ .unit:
+     jsr abi_find_owned_name
+     lda var_kinds,x
+@@ -35,10 +35,11 @@ abi_named_owned:
+     cmp #signature_array|signature_array_word
+     beq .aggregate
+     cmp #signature_array|signature_string
+-    bne abi_bad_owned
++    beq .aggregate
++    jmp abi_classify_scalar_var
+ .aggregate:
+     ldy #2
+-    bne abi_record_owned
++    jmp abi_record_owned
+ 
+ abi_address_owned:
+     jsr abi_find_arg
+@@ -92,16 +93,7 @@ abi_owned_pointer_type:
+     asl
+     ora #signature_pointer
+     ldy #1
+-
+-abi_record_owned:
+-    sta abi_source_reference
+-    sty abi_source_reference_words
+-    pha
+-    txa
+-    ora #$80
+-    sta abi_reference_slot
+-    pla
+-    rts
++    jmp abi_record_owned
+ 
+ abi_find_owned_name:
+     jsr abi_find_variable
+diff --git a/src/asmreference.asm b/src/asmreference.asm
+index 510b8ce..d00a327 100644
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -96,28 +96,18 @@ abi_set_pointer:
+     jsr load_asm_pointer
+     jmp abi_assign_pointer
+ 
+-abi_require_before_reference:
+-    lda abi_prepared_reference
+-    beq +
+-    jmp abi_call_error
+-+   rts
+-
+-abi_prepare_reference:
+-    jsr abi_require_before_reference
+-    jsr abi_read_reference
+-    sta abi_prepared_reference
+-    lda abi_prepared
+-    clc
+-    adc abi_source_reference_words
+-    cmp #max_args+1
+-    bcc +
+-    jmp abi_call_error
+-+   sta abi_prepared
+-    jmp abi_push_reference
++abi_record_owned:
++    sta abi_source_reference
++    sty abi_source_reference_words
++    pha
++    txa
++    ora #$80
++    sta abi_reference_slot
++    pla
++    rts
+ 
+ abi_call_reference: !byte 0
+ abi_call_reference_words: !byte 0
+-abi_prepared_reference: !byte 0
+ abi_source_reference: !byte 0
+ abi_source_reference_words: !byte 0
+ abi_reference_slot: !byte 0
+diff --git a/src/asmscalarcall.asm b/src/asmscalarcall.asm
+index 4fa6649..c7d922f 100644
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -47,19 +47,6 @@ abi_push_literal_word:
+     jsr asm_put
+     jmp abi_add_word_depth
+ 
+-abi_prepare_word:
+-    jsr abi_require_before_reference
+-    jsr abi_push_register_word
+-    jmp abi_prepared_add
+-abi_prepare_byte:
+-    jsr abi_require_before_reference
+-    jsr abi_push_register_byte
+-abi_prepared_add:
+-    lda abi_prepared
+-    cmp #max_args
+-    bcs abi_call_error
+-    inc abi_prepared
+-
+ abi_add_word_depth:
+     jsr abi_known_depth
+     cmp #63
+@@ -85,21 +72,6 @@ abi_push_register_word:
+     lda #$48
+     jmp asm_put
+ 
+-abi_call_prepared:
+-    jsr abi_call_lookup
+-    lda abi_call_typed
+-    bne abi_call_error
+-    lda abi_call_arity
+-    cmp abi_prepared
+-    bne abi_call_error
+-    lda abi_prepared_reference
+-    jsr abi_match_reference
+-    bne abi_call_error
+-    lda #0
+-    sta abi_prepared
+-    sta abi_prepared_reference
+-    jmp abi_emit_call
+-
+ abi_require_no_prepared:
+     lda abi_prepared
+     bne abi_call_error
+diff --git a/src/asmtypedcall.asm b/src/asmtypedcall.asm
+index 8d378e0..ec248ec 100644
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -6,10 +6,7 @@ abi_stage_typed_call:
+     sta abi_call_typed
+     lda abi_call_type
+     jsr compile_gate_descriptor
+-    sta .kinds
+-    txa
+-    and #15
+-    sta .third
++    jsr abi_save_argument_kinds
+     txa
+     jsr compile_typed_result
+     sta abi_call_type
+@@ -19,40 +16,33 @@ abi_call_typed_direct:
+     jsr abi_known_depth
+     sta .entry_depth
+ .next:
+-    lda .kinds
+-    and #15
++    jsr abi_next_argument_kind
+     beq .emit
+     sta abi_expected_scalar
+     jsr asm_space
+     cmp #','
+     bne .bad
+     jsr asm_step
+-    ldy abi_expected_scalar
+-    cpy #typed_argument_byte_pointer
++    lda abi_expected_scalar
++    cmp #typed_argument_byte_pointer
+     bcs .reference
+     jsr abi_read_expected_operand
+-    jmp .advance
++    jmp .next
+ .reference:
+-    cpy #typed_argument_var_word
++    jsr abi_reference_wire_kind
++    sta abi_call_reference
++    lda abi_expected_scalar
++    cmp #typed_argument_var_word
+     bcc .shape
+-    sty abi_call_reference
+     jsr abi_read_scalar_var
+     jmp .match
+ .shape:
+-    lda legacy_parameter_flag,y
+-    sta abi_call_reference
+     jsr abi_read_reference
+ .match:
+     jsr abi_match_reference
+     bne .bad
+     jsr abi_push_reference
+-.advance:
+-    ldx #4
+--   lsr .third
+-    ror .kinds
+-    dex
+-    bne -
+-    beq .next
++    jmp .next
+ .emit:
+     lda abi_depth
+     sec
+@@ -62,9 +52,44 @@ abi_call_typed_direct:
+     jmp abi_emit_call
+ .bad:
+     jmp abi_call_error
++.entry_depth: !byte 0
++
++; Share descriptor traversal across frame layout and both call forms.
++!zone abi_argument_kinds
++abi_save_argument_kinds:
++    sta .kinds
++    txa
++    asl
++    asl
++    asl
++    asl
++    sta .third
++    rts
++abi_next_argument_kind:
++    lda .kinds
++    pha
++    lsr
++    lsr
++    lsr
++    lsr
++    ora .third
++    sta .kinds
++    lda #0
++    sta .third
++    pla
++    and #15
++    rts
+ .kinds: !byte 0
+ .third: !byte 0
+-.entry_depth: !byte 0
++
++abi_reference_wire_kind:
++    tay
++    cpy #typed_argument_byte_pointer
++    bcc +
++    cpy #typed_argument_var_word
++    bcs +
++    lda legacy_parameter_flag,y
+++   rts
+ 
+ ; Marshal a literal, local, or scalar parameter as one ABI word.
+ !zone abi_read_scalar_operand
+@@ -146,6 +171,7 @@ abi_read_scalar_var:
+     bcc .bad
+     jsr abi_find_variable
+     bcs .bad
++abi_classify_scalar_var:
+     lda var_kinds,x
+     and #$ff-var_reu
+     ldy #typed_argument_var_word
+@@ -158,14 +184,9 @@ abi_read_scalar_var:
+     cmp #var_boolean|type_byte
+     bne .bad
+ .save:
+-    sty abi_source_reference
+-    lda #1
+-    sta abi_source_reference_words
+-    txa
+-    ora #$80
+-    sta abi_reference_slot
+     tya
+-    rts
++    ldy #1
++    jmp abi_record_owned
+ .bad:
+     jmp abi_call_error
+ 
+diff --git a/src/asmtypedframe.asm b/src/asmtypedframe.asm
+index 84d87b8..79003f9 100644
+--- a/src/asmtypedframe.asm
++++ b/src/asmtypedframe.asm
+@@ -13,8 +13,7 @@ abi_prepare_frame_signature:
+     sta abi_arg_count
+     lda body_types,x
+     jsr compile_header_descriptor
+-    sta .kinds
+-    stx .third
++    jsr abi_save_argument_kinds
+     txa
+     jsr compile_typed_result
+     sta abi_return_kind
+@@ -23,8 +22,7 @@ abi_prepare_frame_signature:
+     ldy #0
+     ldx #0
+ .next:
+-    lda .kinds
+-    and #15
++    jsr abi_next_argument_kind
+     beq .ready
+     sta abi_typed_kinds,y
+     txa
+@@ -37,14 +35,6 @@ abi_prepare_frame_signature:
+     bcs .shift
+     inx
+ .shift:
+-    lsr .third
+-    ror .kinds
+-    lsr .third
+-    ror .kinds
+-    lsr .third
+-    ror .kinds
+-    lsr .third
+-    ror .kinds
+     iny
+     cpy #max_args
+     bcc .next
+@@ -69,8 +59,6 @@ abi_prepare_frame_signature:
+     dey
+ +   sty abi_argument_names
+     rts
+-.kinds: !byte 0
+-.third: !byte 0
+ 
+ abi_typed_scalar_slot:
+     lda abi_typed_kinds,x
+diff --git a/src/asmtypedprepared.asm b/src/asmtypedprepared.asm
+new file mode 100644
+index 0000000..c5b9b3b
+--- /dev/null
++++ b/src/asmtypedprepared.asm
+@@ -0,0 +1,49 @@
++!zone abi_call_prepared
++abi_call_prepared:
++    jsr abi_call_lookup
++    lda abi_call_typed
++    bne .typed
++    lda abi_call_arity
++    cmp abi_prepared
++    bne abi_bad_prepared_call
++    ldx abi_prepared_count
++    lda abi_call_reference
++    beq .scalars
++    dex
++    bmi abi_bad_prepared_call
++    lda abi_prepared_kinds,x
++    jsr abi_match_reference
++    bne abi_bad_prepared_call
++.scalars:
++    dex
++    bmi .finish
++    lda abi_prepared_kinds,x
++    cmp #typed_argument_byte_pointer
++    bcc .scalars
++    bcs abi_bad_prepared_call
++
++.typed:
++    ldx #0
++.next:
++    jsr abi_next_argument_kind
++    beq .typed_end
++    jsr abi_reference_wire_kind
++    sta abi_call_reference
++    lda abi_prepared_kinds,x
++    jsr abi_match_reference
++    bne abi_bad_prepared_call
++    inx
++    bne .next
++.typed_end:
++    cpx abi_prepared_count
++    bne abi_bad_prepared_call
++    lda abi_prepared
++    sta abi_call_arity
++.finish:
++    lda #0
++    sta abi_prepared
++    sta abi_prepared_count
++    jmp abi_emit_call
++
++abi_bad_prepared_call:
++    jmp abi_call_error
+diff --git a/src/main.asm b/src/main.asm
+index ed339b1..195c342 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -35,7 +35,7 @@ array_upper_ram = $a800       ; second page of each private array arena
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $21c
++asm_typed_token_bytes = $258
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -73,15 +73,15 @@ high_run_end = $ce00          ; Parse reloads the part of high RAM borrowed by R
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $5720
++    host_high_stage = $5724
+     host_high_token_bytes = $4b0
+-    link_high_fragment = $130
++    link_high_fragment = $12c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $6b0
+     host_mid_reu = for_parser_ram-$1000
+-    host_banked_bytes = $200
+-    host_banked_token_bytes = $1b8
++    host_banked_bytes = $300
++    host_banked_token_bytes = $27c
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+     asm_typed_banked_bytes = host_banked_bytes-host_banked_token_bytes
+@@ -371,7 +371,7 @@ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $933-hosted
++asm_abi_token_bytes = $933+3*hosted
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -396,8 +396,9 @@ disk_snapshot_ram = asm_snapshot_ram+asm_encoder_token_bytes
+     asm_validate_reu = (asm_validate_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_macro_control_reu = (asm_macro_control_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_macro_map_seed_reu = (asm_macro_map_snapshot_ram-$1000-readyos_tail) & $ffff
+-    ; This scratch is between the bankless ABI loan and macro work.
+-    asm_macro_library_reu = $aa00
++    ; Macro text is temporary. The launcher saves the live resident
++    ; CPU pages over this app-bank scratch when the app suspends.
++    asm_macro_library_reu = $2a00
+     asm_macro_backup_reu = $5800
+     asm_initializer_reu = $6e00
+     !if disk_snapshot_ram+disk_seed_capacity+asm_owned_token_bytes > host_high_stage { !error "assembly tools cross ReadyOS high staging" }
+@@ -644,7 +645,7 @@ asm_macro_library_count = 2
+ !if hosted {
+     !if asm_macro_map_reu < host_mid_reu+host_mid_bytes { !error "macro map overlaps saved mid-RAM tools" }
+     !if asm_macro_map_reu+asm_macro_text_bytes > host_banked_reu { !error "macro map overlaps saved banked tools" }
+-    !if asm_macro_library_reu < host_banked_reu+host_banked_bytes { !error "macro library overlaps saved banked tools" }
++    !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_abi_snapshot_ram-$1000 { !error "macro libraries overlap the first saved tool" }
+ } else {
+     !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_macro_text_reu { !error "macro libraries overlap expansion output" }
+ }
+@@ -677,8 +678,8 @@ asm_record_scratch = body_local_initials
+ asm_macro_map_end = body_local_initials+$20
+ boot_high_stage = extended_ram
+ ; The cold Run packet transfers before the overlapping library decodes.
+-; ReadyOS stages the cold Run tail in the last app page below its shim.
+-boot_stage = library_disk_ram+($400+$100*hosted)
++; Stage the cold Run tail in the last app page below the ReadyOS shim.
++boot_stage = library_disk_ram+$500
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -1149,7 +1150,6 @@ library_seed_size = end_library_seed-seed_library
+ !if library_disk_ram+library_seed_size > library_disk_limit { !error "library disk code overlaps ReadyOS shim" }
+ !if hosted {
+     !if host_library_token_bytes+link_library_fragment+asm_typed_library_bytes <> library_disk_limit-library_disk_ram { !error "packed library seed must fill its snapshot" }
+-    !if (library_disk_ram-$1000) < asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "packed library overlaps macro library scratch" }
+     !if load_stage+host_library_token_bytes+asm_typed_library_bytes > meta { !error "packed library staging overlaps object metadata" }
+ }
+ seed_compiler_high:
+@@ -1471,7 +1471,6 @@ asm_macro_control_size = end_asm_macro_control-seed_asm_macro_control
+ !if hosted {
+     !if asm_macro_backup_reu < asm_validate_snapshot_ram-$1000+asm_validate_token_bytes { !error "macro workspace backup overlaps validator seed" }
+     !if asm_macro_backup_reu+asm_macro_control_loan > asm_abi_ram-$1000 { !error "macro workspace backup overlaps ABI loan" }
+-    !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > readyos_tail { !error "macro libraries overlap the app tail" }
+     !if asm_header_snapshot_ram+asm_header_token_bytes+link_header_fragment > asm_macro_control_snapshot_ram { !error "assembly header shadow overlaps macro control" }
+     !if asm_macro_map_snapshot_ram <> parse_lookup_ram { !error "macro seed shadows must be contiguous" }
+     !if asm_macro_map_snapshot_ram+$100 > record_init_helpers_ram { !error "macro map seed overlaps record initialization helpers" }
+@@ -1527,6 +1526,7 @@ asm_typed_packed_ram = asm_typed_loan_end-asm_typed_token_bytes
+ !pseudopc asm_typed_ram {
+     !source "src/asmtypedframe.asm"
+     !source "src/asmtypedcall.asm"
++    !source "src/asmtypedprepared.asm"
+ }
+ end_asm_typed:
+ !if (asm_typed_loan_end > use_procedures) | (asm_typed_loan_end > finish_high) { !error "typed assembly overlaps common Emit hooks" }
+diff --git a/tests/native_asm_prepared.py b/tests/native_asm_prepared.py
+new file mode 100644
+index 0000000..96d5f95

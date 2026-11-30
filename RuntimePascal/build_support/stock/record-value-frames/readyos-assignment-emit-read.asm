@@ -1,0 +1,68 @@
+; The first checked segment restored the frame emitter and installed
+; this continuation. The same open channel now supplies the Emit body.
+!zone read_readyos_assignment_emit
+read_readyos_assignment_emit:
+!ifdef ordinal_emit_stock_ram {
+    lda #>record_value_emit_stage
+    ldx #>(record_value_emit_stage+$100)
+    jsr read_record_pages_at
+    bcs .close
+    tya                         ; the ordinary Emit body follows
+    bne .damaged
+    lda record_value_emit_stage+$fe
+    cmp #ordinal_emit_disk_low
+    bne .damaged
+    lda record_value_emit_stage+$ff
+    cmp #ordinal_emit_disk_high
+    bne .damaged
+    ; KERNAL I/O stays visible during the read. The retired ordinal
+    ; Parse dispatcher now carries this stock across the phase switch.
+    php
+    sei
+    lda $01
+    pha
+    and #$fc
+    sta $01
+    ldx #0
+.park:
+    lda record_value_emit_stage,x
+    sta ordinal_emit_stock_ram,x
+    inx
+    bne .park
+    pla
+    sta $01
+    plp
+}
+    lda #>record_value_emit_stage
+    ldx #>record_value_emit_end
+    jsr read_record_pages_at
+    bcs .close
+    tya
+    eor #$40
+    bne .damaged
+    sta dma_c64
+    lda record_value_emit_end-2
+    cmp #record_value_emit_low
+    bne .damaged
+    lda record_value_emit_end-1
+    cmp #record_value_emit_high
+    bne .damaged
+    lda #>record_value_emit_stage
+    sta dma_c64+1
+    jsr check_record_packet
+.close:
+    jsr close_record_stock
+    bcs .error
+    lda #record_value_emit_offset
+    sta dma_c64
+    lda #4
+    jmp unpack_staged
+.damaged:
+    sec
+    bcs .close
+.error:
+    pla
+    pla
+    pla
+    pla
+    jmp record_compile_source_error

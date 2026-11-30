@@ -1,0 +1,230 @@
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -125,17 +125,7 @@
+     sta folded_sum
+     sta folded_sum+1
+ .emit_sum:
+-    lda #$a9
+-    jsr put
+-    lda folded_sum
+-    jsr put
+-    lda emit_type
+-    cmp #type_word
+-    bne .more
+-    lda #$a2
+-    jsr put
+-    lda folded_sum+1
+-    jsr put
++    jsr emit_folded_value
+     jmp .more
+ .load:
+     jsr load_operand
+@@ -549,12 +539,17 @@
+     jsr emit_boolean_operand
+     jmp .restore
+ .group:
++    lda term_flags,x
++    pha
+     lda term_next,x
+     sta expr_end
++    inx                         ; first child follows its group term
+     txa
+-    clc
+-    adc #1                      ; first child follows its group term
+     jsr emit_expression
++    pla
++    asl
++    bpl .restore
++    jsr emit_one_byte_length
+     ; The child finishes at the same index as the group's next sibling.
+ .restore:
+     pla
+@@ -564,6 +559,20 @@
+     pla
+     sta expr_end
+     rts
++
++emit_folded_value:
++    lda #$a9
++    jsr put
++    lda folded_sum
++    jsr put
++    lda emit_type
++    cmp #type_word
++    bne +
++    lda #$a2
++    jsr put
++    lda folded_sum+1
++    jmp put
+++   rts
+ 
+ !zone emit_load_term
+ load_operand:
+@@ -589,18 +598,12 @@
+     beq .parameter
+     cmp #term_literal
+     bne .call
+-    lda #$a9
+-    jsr put
+     lda term_low,x
+-    jsr put
+-    lda emit_type
+-    cmp #type_word
+-    bne +
+-    lda #$a2                     ; LDX #high
+-    jsr put
++    sta folded_sum
+     lda term_high,x
+-    jsr put
+-+   jmp advance_term
++    sta folded_sum+1
++    jsr emit_folded_value
++    jmp advance_term
+ .variable:
+     jsr load_variable
+     jmp advance_term
+--- /dev/null
++++ b/src/lengthbyte.asm
+@@ -0,0 +1,21 @@
++; Evaluate the byte as a child term. Emit uses its effects and yields
++; the word length one.
++parse_length_byte:
++    lda #type_byte
++    sta expression_type
++    lda #0
++    jsr term
++    lda #type_length_expression
++    sta expression_type
++    ldx current_term
++    lda #term_length_byte|term_widened
++    sta term_flags,x
++    lda #term_group
++    rts
++
++; The widened operand path emits the zero high byte.
++emit_one_byte_length:
++    lda #$a9
++    jsr put
++    lda #1
++    jmp put
+--- /dev/null
++++ b/src/lengthfactor.asm
+@@ -0,0 +1,3 @@
++parse_length_factor:
++    jsr term
++    jmp peek
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -71,7 +71,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $63+2*public_array_native
++    asm_typed_parse_bytes = $65+2*public_array_native
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -241,6 +241,7 @@
+ term_string_character = 11
+ term_string_mixed_compare = 18
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
++term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+ max_expression_depth = 8
+@@ -894,8 +895,7 @@
+ }
+ 
+ !source "src/linkstate.asm"
+-!source "src/storepointer.asm"
+-store_near_pointer_bytes = *-store_near_pointer
++!source "src/lengthbyte.asm"
+ checksum_staged_seed:
+     ldx #>declaration_names
+     jmp checksum_through_page
+@@ -1279,8 +1279,7 @@
+     !source "src/objectio.asm"
+     !source "src/libraryframe.asm"
+     !source "src/arraypublish.asm"
+-    ; Leave the reader loan's upper boundary at the same address.
+-    !fill store_near_pointer_bytes,0
++    !source "src/storepointer.asm"
+     !if public_pointer_use { !source "src/sparseinitial.asm" }
+ }
+ end_library_seed:
+@@ -1794,6 +1793,7 @@
+     !pseudopc emitter_imports {
+         !source "src/privatepointerresult.asm"
+         !source "src/publicpointercall.asm"
++        !source "src/lengthfactor.asm"
+     }
+ end_public_pointer_tool:
+     !if emitter_imports+end_public_pointer_tool-seed_public_pointer_tool > parse_lookup_ram { !error "pointer tool overlaps Parse lookup code" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -964,10 +964,6 @@
+     sta expression_type
+     jmp finish_length_expression
+ 
+-parse_length_factor:
+-    jsr term
+-    jmp peek
+-
+ parse_parenthesized_expression:
+     jsr enter_expression
+     +punctuation '('
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -43,11 +43,10 @@
+     sta value+1
+     rts
+ .named:
+-    jsr name
++    jsr read_whole_string_name
++    bcs .byte
++    stx array_reference_id
+     jsr record_term_source
+-    jsr lookup_string_target
+-    bcs .syntax
+-    stx array_reference_id
+     ldy #16*8                      ; Array.ReadXB
+     jsr reserve_array_key
+     tax
+@@ -75,8 +74,8 @@
+     lda #4*4+type_byte
+     sta actual_signature
+     jmp finish_reserved_call
+-.syntax:
+-    jmp syntax_at_name
++.byte:
++    jmp parse_length_byte
+ 
+ !if bare_pointer_calls = 0 { !source "src/stringparamheader.asm" }
+ 
+--- a/src/stringselect.asm
++++ b/src/stringselect.asm
+@@ -8,6 +8,14 @@
+     clc
+     rts
+ .name:
++    jsr read_whole_string_name
++    bcs .return
++    jmp save_string_operand_shape
++.return:
++    rts
++
++; Return the variable or borrowed parameter in X, or rewind for a byte term.
++read_whole_string_name:
+     ora #$20
+     jsr is_letter
+     bcc .character
+@@ -20,8 +28,7 @@
+     cmp #'('
+     beq .rewind
+     jsr lookup_string_target
+-    bcs .rewind
+-    jmp save_string_operand_shape
++    bcc .return
+ .rewind:
+     jsr rewind_name
+ .character:

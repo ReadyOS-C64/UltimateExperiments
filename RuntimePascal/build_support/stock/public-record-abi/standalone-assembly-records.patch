@@ -1,0 +1,305 @@
+--- a/src/asmencode.asm
++++ b/src/asmencode.asm
+@@ -89,7 +89,7 @@
+ .publish:
+     jsr asm_check_local_calls
+     jsr asm_finish_relocations
+-    jsr select_control_object
++    jsr candidate_schema_version
+     jsr finalize_candidate
+     clc
+     rts
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -162,7 +162,7 @@
+     jmp .external
+ .qualified:
+     jsr abi_qualified_name
+-    jsr qualified_signature
++    jsr raw_qualified_signature
+     jmp .resolved
+ .used:
+     jsr abi_call_match_name
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -245,8 +245,7 @@
+ .reemit:
+     jmp emit_pass
+ .serialize:
+-schema_select_hook:
+-    jsr select_control_object
++    jsr candidate_schema_version
+     jsr finalize_candidate
+ .fixups:
+     ; Local fixups carry source IDs until every output address is known.
+@@ -879,3 +878,7 @@
+ 
+ emit_pascal_end:
+ !source "src/asmemit.asm"
++
++candidate_schema_version:
++schema_select_hook:
++    jmp select_control_object
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -19,6 +19,7 @@
+     jsr parse_loaded
+     php
+     pha
++    jsr stage_assembly_publisher_loader
+     jsr swap_record_result_page
+     jsr swap_record_parameter_gate
+     jsr swap_record_parameter_tool
+@@ -29,8 +30,7 @@
+     beq .pascal
+     jsr .restore
+     lsr record_stock_loaded        ; native macro expansion reclaims the qualified stock
+-    lda #phase_emit
+-    jmp overlay_call
++    jmp emit_with_schema_publisher
+ .pascal:
+     jsr emit_with_schema_publisher
+ .restore:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -57,7 +57,7 @@
+ parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $307
++asm_typed_token_bytes = $30c
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -726,6 +726,8 @@
+ asm_body_end_lo = asm_body_begin_hi+max_bodies
+ asm_body_end_hi = asm_body_end_lo+max_bodies
+ asm_parameters = term_low     ; owns the obsolete term lanes after declarations
++asm_record_rows = asm_parameters+max_bodies*max_args*8
++asm_record_row_bytes = 2*(max_bodies+max_imports)
+ ; The emitter reuses parser-only alias and constant storage.
+ body_return = externs
+ body_return_page = body_return+max_bodies
+@@ -897,6 +899,7 @@
+ asm_macro_map_ram = $5c54
+ asm_macro_map_packed_ram = emitter_imports
+ asm_source_page = $5500
++!if asm_record_rows+asm_record_row_bytes > asm_source_page { !error "assembly record rows overlap the source cache" }
+ asm_opcode_packed_ram = compiler_key_ram-asm_opcode_token_bytes
+ asm_layout_ram = module_ram
+ asm_layout_workspace = asm_layout_ram+$300
+@@ -1991,10 +1994,14 @@
+ record_loader_ram = load_stage+$100
+ record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
+ record_local_public = 1
++record_assembly_signatures = 1
++schema_publisher_archive_tail_reu = body_archive_bank1_reu+schema_publisher_pages*$100
++!if schema_publisher_archive_tail_reu+$100 > body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride { !error "assembly publisher backup exceeds the idle Pascal archive" }
+ record_implicit_pages = 2
+ record_parameter_pages = 7+record_implicit_pages
+ record_result_ram = compiler_high_ram-$100
+ record_public_ram = record_result_ram-$100
++stage_assembly_publisher_loader = record_public_ram+$b4
+ setup_mapped_tail = record_public_ram+$e9
+ public_record_forward = setup_mapped_tail-1
+ schema_publisher_reu = asm_macro_map_reu
+@@ -2029,7 +2035,7 @@
+ select_record_call_transport = record_public_ram+15
+ tag_local_record_projection = record_public_ram+18
+ parse_record_call_by_row = record_public_ram+21
+-lookup_published_record_alias = record_public_ram+24
++lookup_published_record_alias = record_implicit_ram+$1ea
+ record_result_row = record_external_select_ram+$f9
+ !if parse_source_arena+source_extension_pages*$100 > record_external_select_ram { !error "private result parser overlaps the source arena" }
+ record_qualifier_file_end = record_stock_pages+record_parameter_pages+schema_qualifier_stock_pages
+--- a/src/recordimplicitseed.asm
++++ b/src/recordimplicitseed.asm
+@@ -217,5 +217,17 @@
+     rts
+ 
+ 
++    !if * > lookup_published_record_alias { !error "assembly extension moves a public parser entry" }
++    !fill lookup_published_record_alias-*,0
++!zone lookup_published_record_alias
++; Export or import emits the same packed record signature.
++    jsr lookup_routine
++    bcs .import
++    ldx lookup_index
++    cpx m_exports
++    rts
++.import:
++    jmp lookup_imported_routine
++
+     !if * > record_implicit_ram+record_implicit_pages*$100 { !error "standalone automatic resolver exceeds Parse stock" }
+ }
+--- a/src/recordlocaltransport.asm
++++ b/src/recordlocaltransport.asm
+@@ -43,13 +43,3 @@
+     lda #pointer_external_record_tag
+     rts
+ }
+-
+-!zone lookup_published_record_alias
+-lookup_published_record_alias_entry:
+-    jsr lookup_routine
+-    bcs .import
+-    ldx lookup_index
+-    cpx m_exports
+-    rts
+-.import:
+-    jmp lookup_imported_routine
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -23,8 +23,6 @@
+ 
+ !zone declare_record_parameter
+ declare_record_parameter:
+-    lda assembly_source
+-    bne bad_record_parameter
+     ldx #0
+     ldy #0
+ .next:
+--- a/src/recordpublicseed.asm
++++ b/src/recordpublicseed.asm
+@@ -8,10 +8,41 @@
+     jmp select_record_call_transport_entry
+     jmp tag_local_record_projection_entry
+     jmp parse_record_call_by_row_entry
+-    jmp lookup_published_record_alias_entry
+ !source "src/recordpublicstandalone.asm"
+ !source "src/recordlocaltransport.asm"
+-!if * > setup_mapped_tail { !error "public record declarations overlap source paging" }
++; Install a short entry that can run after the Parse page returns.
++; The publisher snapshots its nominal rows over this code after it returns.
++!zone stage_assembly_publisher_loader
++!if * > stage_assembly_publisher_loader { !error "public record code crosses assembler staging entry" }
++!fill stage_assembly_publisher_loader-*,0
++    lda assembly_source
++    beq .done
++    ldx #.loader_end-.loader-1
++.copy:
++    lda .loader,x
++    sta asm_record_rows,x
++    dex
++    bpl .copy
++.done:
++    rts
++
++.loader:
++!pseudopc asm_record_rows {
++    lda #>body_archive_bank1_reu
++    sta schema_publisher_swap_page
++    ldx #$90
++    jsr swap_schema_publisher_command
++    lda #>schema_publisher_reu
++    sta schema_publisher_swap_page
++    inx
++    jsr swap_schema_publisher_command
++    lda #>body_archive_bank1_reu
++    sta schema_publisher_swap_page
++    rts
++}
++.loader_end:
++!if asm_record_rows+.loader_end-.loader > asm_source_page { !error "publisher loader crosses source cache" }
++!if * > public_record_forward { !error "public record declarations overlap source paging" }
+ !fill setup_mapped_tail-*,0
+     sta parse_tail_cached
+     clc
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -147,5 +147,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTI,S"
++.name: !text "RPRSTJ,S"
+ .name_end:
+--- a/src/schemaparse.asm
++++ b/src/schemaparse.asm
+@@ -2,7 +2,7 @@
+ emit_with_schema_publisher:
+     lda record_import_declaration_floor
+     sta schema_saved_decl_floor
+-    jsr swap_schema_publisher
++    jsr acquire_schema_publisher
+     jsr schema_publisher_ram
+     lda #phase_emit
+     jsr overlay_load
+@@ -10,11 +10,23 @@
+     php
+     pha
+     jsr swap_schema_publisher
++    lda #>schema_publisher_reu
++    sta schema_publisher_swap_page
+     pla
+     plp
+     rts
+ 
++; Native Emit reclaims the publisher's normal REU backing for the
++; macro source map. The staged entry uses the idle Pascal routine archive.
++acquire_schema_publisher:
++    lda assembly_source
++    beq swap_schema_publisher
++    jmp asm_record_rows
++
+ swap_schema_publisher:
++    ldx #$92
++swap_schema_publisher_command:
++schema_publisher_swap_page = *+1
+     lda #>schema_publisher_reu
+     jsr source_reu_setup
+     inc dma_reu+2
+@@ -22,7 +34,7 @@
+     sta dma_c64+1
+     lda #schema_publisher_pages
+     sta dma_len+1
+-    lda #$92
++    txa
+     jmp dma
+ 
+ schema_public_bound: !byte 0
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -93,6 +93,16 @@
+ .end:
+ 
+ select_published_record_object:
++    ; Emit can reuse the Parse language byte. The selected backup page
++    ; remains valid for the entire publisher loan.
++    bit stage_backup_page
++    bvc .version
++    ldx #asm_record_row_bytes-1
++-   lda asm_record_rows,x
++    sta body_record_low,x
++    dex
++    bpl -
++.version:
+     jsr select_control_object
+     pha
+     jsr collect_public_signature_roots
+@@ -264,6 +274,8 @@
+ 
+ transfer_publisher_stage:
+     pha
++!if ((>schema_publisher_stage_reu)&$40) | (((>schema_publisher_archive_tail_reu)&$40)=0) { !error "publisher backup page tags disagree with finalization" }
++stage_backup_page = *+1
+     lda #>schema_publisher_stage_reu
+     jsr source_reu_setup
+     inc dma_reu+2
+@@ -280,6 +292,16 @@
+ 
+ !zone stage_schema_payload
+ stage_schema_payload:
++    lda assembly_source
++    beq .save_stage
++    ldx #asm_record_row_bytes-1
++-   lda body_record_low,x
++    sta asm_record_rows,x
++    dex
++    bpl -
++    lda #>schema_publisher_archive_tail_reu
++    sta stage_backup_page
++.save_stage:
+     lda #$90
+     jsr transfer_publisher_stage
+     ; Move the packed emitter before using the same bytes as working tables.

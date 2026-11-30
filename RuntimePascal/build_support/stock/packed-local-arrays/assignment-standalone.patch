@@ -1,0 +1,97 @@
+--- a/src/framerecordcopy.asm
++++ b/src/framerecordcopy.asm
+@@ -70,11 +70,14 @@
+ .scalar:
+     tay
+     and #var_array
+-    bne .bad
++    bne .array
+     tya
+     jsr select_found_local_assignment
+ .missing:
+     jmp frame_assignment_ready
++.array:
++    tya
++    jmp parse_local_array_assignment
+ .bad:
+     jmp syntax_at_name
+ .target: !byte 0
+--- a/src/localarrayinitializer.asm
++++ b/src/localarrayinitializer.asm
+@@ -91,9 +91,18 @@
+     jsr reference_parameter_argument
+     ldy #frame_string_bound
+     jsr .bound
++    bit string_operand_shape+1
++    bmi .source_frame
+     lda #0
+     jsr append_string_operand_base
+     ldy #0
++    beq .source_bound
++.source_frame:
++    ldx string_operand_shape
++    lda #array_reference|1
++    jsr reference_parameter_argument
++    ldy #frame_string_bound
++.source_bound:
+     jsr .bound
+     jmp finish_string_arguments
+ .bound:
+@@ -101,3 +110,57 @@
+     lda string_operand_shape+2
+     sta value
+     jmp array_literal_argument
++
++; Only arrays with the same element type and index range share a layout.
++!zone parse_local_array_assignment
++parse_local_array_assignment:
++    cmp #var_array|type_byte
++    beq .packed
++    cmp #var_array|type_word
++    bne .bad
++.packed:
++    sta local_group_type
++    stx destination
++    jsr expect_assignment
++    jsr name
++    jsr lookup_routine_local
++    bcs .bad
++    cmp local_group_type
++    bne .bad
++    ldy destination
++    lda routine_local_record_first,x
++    cmp routine_local_record_first,y
++    bne .bad
++    lda routine_local_record_end,x
++    cmp routine_local_record_end,y
++    bne .bad
++    lda routine_local_packed_count,x
++    cmp routine_local_packed_count,y
++    bne .bad
++    ldy routine_local_packed_base,x
++    pha
++    lda local_group_type
++    lsr
++    pla
++    bcs .size
++    asl
++    dey                     ; words begin one byte below the frame base
++.size:
++    tax
++    dex
++    stx string_operand_shape+2
++    lda #$80
++    sta string_operand_shape+1
++    sty string_operand_shape
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr parse_local_array_initializer_term
++    pla
++    tax
++    jsr finish_statement_terms
++    lda #stmt_call
++    rts
++.bad:
++    jmp syntax_at_name

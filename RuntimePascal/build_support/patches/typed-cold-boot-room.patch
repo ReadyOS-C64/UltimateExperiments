@@ -1,0 +1,41 @@
+diff --git a/src/main.asm b/src/main.asm
+index ae7509c..486692a 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -678,8 +678,10 @@ asm_record_scratch = body_local_initials
+ asm_macro_map_end = body_local_initials+$20
+ boot_high_stage = extended_ram
+ ; The cold Run packet transfers before the overlapping library decodes.
+-; Stage the cold Run tail in the last app page below the ReadyOS shim.
+-boot_stage = library_disk_ram+$500
++; Transfer the cold Run tail before the permanent app-high image installs.
++; The packed PRG stays below the ReadyOS shim on either target.
++boot_stage = app_high_end-$100
++boot_load_limit = library_disk_limit
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -1409,7 +1411,8 @@ parse_helpers_size = end_parse_helpers-seed_parse_helpers
+ !if parse_helpers_ram+parse_helpers_size > parse_helpers_end { !error "extra parser code overlaps compiler scratch" }
+ !if (<boot_stage)|(<boot_upper_stage) { !error "cold staging must be page aligned" }
+ !if boot_high_stage+library_disk_ram-compiler_high_ram > parse_lookup_ram { !error "cold high staging overlaps parked Parse lookup memory" }
+-!if boot_stage+end_tail_seed-seed_runner > library_disk_limit { !error "bootstrap staging crosses the host shim" }
++!if (boot_stage < app_high_ram) | (boot_stage+end_tail_seed-seed_runner > app_high_end) { !error "cold Run staging leaves the app-high page" }
++!if boot_load_limit > boot_stage { !error "launch input overlaps cold Run staging" }
+ !if parse_helpers_end > boot_stage { !error "cold staging overlaps the Parse helper destination" }
+ !if boot_mid_stage+array_upper_ram-for_parser_ram > source_extension { !error "cold BASIC helper staging exceeds source pages" }
+ !if boot_upper_stage+$200 > extended_ram { !error "cold upper helper staging exceeds the source aperture" }
+diff --git a/tests/boot_codec.py b/tests/boot_codec.py
+index 1946b70..a7a1230 100644
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -405,6 +405,9 @@ def pack_boot(raw, symbols):
+     packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2
+     if packed_end > stage:
+         raise ValueError(f"Packed bootstrap ends at ${packed_end:04x} and overlaps unpacking RAM at ${stage:04x}")
++    load_limit = symbols.get("boot_load_limit", stage)
++    if packed_end > load_limit:
++        raise ValueError(f"Packed bootstrap ends at ${packed_end:04x} beyond the launch limit ${load_limit:04x}")
+     # Bootstrap stashes the first block in REU before the other helpers
+     # can reuse its destination. Install the rest in an order that
+     # leaves all unread input intact, including a block's own tokens.

@@ -1,0 +1,386 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPU,S"
++.name: !text "RPCMPV,S"
+ .end_name:
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -68,6 +68,7 @@
+     bcs .unknown
+ .return_type:
+ !if pointer_postfix {
++record_result_width_hook:
+     jmp pointer_condition_call_type
+ } else {
+     jmp compile_return_type
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -618,14 +618,15 @@
+     bne .import
+     lda #rel_local_call
+     jsr record_operand
++record_result_emit_hook:
+     lda term_low,x
+-    jmp .operand
++    jmp emit_call_operand
+ .import:
+     jsr use_special_access
+     jsr intern_import
+     jsr record_operand
+     lda #0
+-.operand:
++emit_call_operand:
+     pha
+     jsr advance_term
+     pla
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -129,7 +129,7 @@
+     bcs .finish
+     lda #$90
+     jsr dma
+-    ldx #>(nested_record_ram+$100)
++    ldx #>(nested_record_ram+(record_parameter_pages-record_parameter_head_pages)*$100)
+     jsr read_nested_record_pages
+     bcs .finish
+     tya
+@@ -155,7 +155,7 @@
+     jsr $ffc3
+     plp
+     rts
+-.name: !text "RPNESTU,S"
++.name: !text "RPNESTV,S"
+ .end_name:
+ 
+ !zone read_nested_record_pages
+@@ -244,7 +244,7 @@
+ parameter_tail_stage:
+     lda #>(record_parameter_cache_reu+record_parameter_head_pages*$100)
+     ldx #>nested_record_ram
+-    ldy #1
++    ldy #record_parameter_pages-record_parameter_head_pages
+     jmp nested_record_select
+ 
+ swap_parameter_stock:
+@@ -261,11 +261,14 @@
+ !zone check_parameter_stock
+ check_parameter_stock:
+     ldy #0
+-    beq .first
++    ldx #record_parameter_head_pages-1
++    bne .first
+ check_parameter_tail:
+     ldy #record_parameter_head_pages
++    ldx #record_parameter_pages-1
+ .first:
+     sty .page_index+1
++    stx .last+1
+     lda #>nested_record_ram
+     sta .input+2
+     ldy #0
+@@ -293,8 +296,9 @@
+     cmp parameter_file_rolling,y
+     bne .bad
+     inc .input+2
+-    cpy #record_parameter_head_pages-1
+-    bcs .matched
++.last:
++    cpy #0
++    beq .matched
+     inc .page_index+1
+     ldy #0
+     beq .page
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -68,7 +68,7 @@
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+ array_gate_ram = $9f00        ; visible entry stubs bank in the helpers
+ compiler_high_ram = $b800     ; RAM under BASIC, visible only during a build
+-record_parameter_pages = 4
++record_parameter_pages = 5
+ record_parameter_head_pages = 3
+ record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
+ parse_direct_pages = (record_parameter_ram-parse_source_arena)/$100
+@@ -390,6 +390,7 @@
+ ; Private header descriptors carry pointee width above the word result bits.
+ ; Public result nibbles leave 5 and 6 available for array shape tags.
+ pointer_result_record = 6
++record_selector_stock = 1
+ record_result_stock = 1
+ pointer_result_byte = type_byte*4+type_word+4*public_pointer
+ pointer_result_word = type_word*4+type_word+4*public_pointer
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -78,10 +78,12 @@
+     jsr parse_public_call_mode
+     jmp .save
+ .declared:
++record_result_lvalue_hook:
+     jsr pointer_result_type
+ } else {
+     jsr lookup_private_pointer_result
+ }
++pointer_result_unpacked_mode:
+     bcs .invalid
+     +pointer_result_width
+     bit pointer_operation
+@@ -168,6 +170,7 @@
+     bcs .frame_handle
+     cmp #pointer_call_tag
+     bcc +
++record_result_handle_hook:
+     jsr parse_pointer_handle_call
+     jmp .after_handle
+ .frame_handle:
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -890,6 +890,7 @@
+     jsr lookup_routine
+     bcs .external
+ !if pointer_postfix {
++record_result_operand_hook:
+     jmp parse_local_call_operand
+ }
+ parse_known_local_call:
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -9,6 +9,7 @@
+     txa
+     pha
+     jsr compile_return_type
++parse_unpacked_local_call_result:
+     jsr private_pointer_pointee
+     tax
+     pla
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -93,5 +93,6 @@
+     +record_patch emit_routine_return,$4c,emit_selected_frame_return
+     +record_patch frame_handle_emit_hook,$20,emit_selected_frame_handle
+     +record_patch record_emit_hook,$4c,emit_special_variable
++    +record_patch record_result_emit_hook,$4c,emit_local_call_operand
+     !byte 0
+ 
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -73,6 +73,10 @@
+     +record_patch record_result_assignment_hook,$20,parse_result_with_record
+     +record_patch parse_unit_pointer_value,$4c,parse_private_record_or_scalar_call
+     +record_patch record_result_comparison_hook,$20,lookup_record_or_scalar_result
++    +record_patch record_result_operand_hook,$4c,parse_local_call_with_record
++    +record_patch record_result_width_hook,$4c,record_result_condition_width
++    +record_patch record_result_lvalue_hook,$4c,parse_record_result_lvalue
++    +record_patch record_result_handle_hook,$20,parse_pointer_handle_with_record
+     !byte 0
+ record_parameter_hooks_end:
+ !if record_parameter_hooks_end-record_extra_hooks > $ff { !error "parameter hooks exceed one byte" }
+--- a/src/recordpathselect.asm
++++ b/src/recordpathselect.asm
+@@ -7,6 +7,7 @@
+     jmp .require_scalar
+ read_record_scalar_path:
+     jsr record_root_shape
++select_scalar_record_path:
+     jsr select_record_path
+ .require_scalar:
+     cmp #var_record|type_byte
+--- a/src/recordpointeremit.asm
++++ b/src/recordpointeremit.asm
+@@ -25,6 +25,7 @@
+ .offset_code:
+     lda term_high,x
+     and #record_pointer_projection-1
++emit_record_projection_offset:
+     sta .offset
+     txa
+     pha
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -82,6 +82,7 @@
+ parse_record_pointer_access:
+     pha
+     jsr read_record_pointer_field
++parse_resolved_record_access:
+     tay
+     pla
+     sta .mode+1
+--- a/src/recordresultemit.asm
++++ b/src/recordresultemit.asm
+@@ -0,0 +1,11 @@
++; The typed call leaves an arena handle in A/X. Add the field offset
++; with the same nil and arena-selector guards used by pointer variables.
++emit_local_call_operand:
++    lda term_high,x
++    pha
++    lda term_low,x
++    jsr emit_call_operand
++    pla
++    beq +
++    jmp emit_record_projection_offset
+++   rts
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -0,0 +1,141 @@
++!zone parse_record_result_value
++parse_record_result_value:
++    lda #0
++    ldy expression_type
++    cpy #type_procedure
++    bne parse_record_result_operand
++    lda #$80
++
++; Resolve the width without evaluating the call arguments. The call
++; parser then consumes them once and records the packed field offset.
++parse_record_result_operand:
++    pha
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    jsr scan_record_result_selector
++    bcc +
++    jmp syntax
+++   tax
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    lda lookup_index
++    ora #pointer_call_tag
++    sta array_reference_id
++    txa
++    jmp parse_resolved_record_access
++
++; Scalar condition lookahead can see an unprojected pointer comparison.
++scan_record_result_selector:
++    jsr probe_pointer_call_suffix
++    cmp #'^'
++    bne .bare
++    ldx lookup_index
++read_record_result_selector:
++    jsr record_result_identity
++    sta array_lower
++    lda declaration_shapes+1,y
++    sta array_lower+1
++    +punctuation '^'
++    jmp select_scalar_record_path
++.bare:
++    sec
++    rts
++
++!zone parse_local_call_with_record
++parse_local_call_with_record:
++    tax
++    and #signature_type_mask
++    bne .legacy
++    lda expression_type
++    and #signature_arity_mask
++    bne .legacy
++    txa
++    pha
++    jsr compile_return_type
++    cmp #pointer_result_record
++    bne .unpacked
++    pla
++    jmp parse_record_result_value
++.unpacked:
++    jmp parse_unpacked_local_call_result
++.legacy:
++    txa
++    jmp parse_known_local_call
++
++record_result_condition_width:
++    jsr compile_return_type
++    bcs .done
++    cmp #pointer_result_record
++    bne .ordinary
++    jmp scan_record_result_selector
++.ordinary:
++    jsr private_pointer_pointee
++    clc
++.done:
++    rts
++
++parse_record_result_lvalue:
++    jsr compile_return_type
++    cmp #pointer_result_record
++    bne +
++    lda pointer_operation
++    jsr parse_record_result_operand
++    jmp record_save_term
+++   jsr check_private_pointer_result
++    jmp pointer_result_unpacked_mode
++
++; Array has reserved its gate arguments. Keep its expected shape
++; while the single local call supplies the projected handle.
++!zone parse_pointer_handle_with_record
++parse_pointer_handle_with_record:
++    cmp #pointer_borrowed_call_tag
++    bcs .ordinary
++    and #max_bodies-1
++    tax
++    lda header_high,x
++    and #$f0
++    cmp #pointer_result_record*16
++    bne .ordinary
++    stx lookup_index
++    lda expression_type
++    pha
++    lda actual_signature
++    pha
++    lda term_count
++    pha
++    jsr .call
++    pla
++    tax
++    pla
++    sta actual_signature
++    pla
++    sta expression_type
++    jmp end_argument_at_x
++.ordinary:
++    lda array_reference_id
++    jmp parse_pointer_handle_call
++.call:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    lda #pointer_result_record
++    sta expression_type
++    ldx lookup_index
++    lda body_types,x
++    jsr parse_known_local_call
++    lda value
++    pha
++    tax
++    jsr read_record_result_selector
++    lda record_offset
++    sta value+1
++    pla
++    sta value
++    lda #term_local
++    ldx #0
++    jmp save_term
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -25,6 +25,7 @@
+     !source "src/recordpathselect.asm"
+     !source "src/packedcomparisonparse.asm"
+     !source "src/recordpointeremit.asm"
++    !source "src/recordresultemit.asm"
+     !source "src/recordpointerparse.asm"
+     !source "src/localrecordroutes.asm"
+     !source "src/loadnestedrecord.asm"
+@@ -91,6 +92,7 @@
+     !source "src/recordparameters.asm"
+     !source "src/recordparameterhooks.asm"
+     !source "src/recordresults.asm"
++    !source "src/recordresultselector.asm"
+ }
+ end_record_parameter_tool:
+ !if end_record_parameter_tool-seed_record_parameter_tool > record_parameter_pages*$100 { !error "record parameter code exceeds its checked packet" }

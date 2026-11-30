@@ -1,0 +1,915 @@
+--- a/src/arrayimage.asm
++++ b/src/arrayimage.asm
+@@ -126,17 +126,3 @@
+ 
+ array_image_start: !word 0
+ array_image_length: !word 0
+-
+-; The lookahead also scans ordinary character literals, which retain
+-; their existing rules. Stored strings accept printable bytes only.
+-!zone read_initializer_character
+-read_initializer_character:
+-    jsr read_string_character
+-    bcs +
+-    cmp #32
+-    bcc .invalid
+-    clc
+-+   rts
+-.invalid:
+-    jmp syntax
+-
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPP,S"
++.name: !text "RPCMPQ,S"
+ .end_name:
+--- a/src/conditionrecordwidth.asm
++++ b/src/conditionrecordwidth.asm
+@@ -1,3 +1,4 @@
++!zone aggregate_condition_width
+ aggregate_condition_width:
+     ldy var_kinds,x
+     cpy #var_record_pointer
+--- /dev/null
++++ b/src/initializercharacter.asm
+@@ -0,0 +1,11 @@
++; The lookahead also scans ordinary character literals, which retain
++; their existing rules. Stored strings accept printable bytes only.
++!zone read_initializer_character
++read_initializer_character:
++    jsr read_string_character
++    bcs +
++    cmp #32
++    bcc invalid_string_character
++    clc
+++   rts
++
+--- a/src/lengthbyteemit.asm
++++ b/src/lengthbyteemit.asm
+@@ -1,5 +1,5 @@
+ ; The widened operand path emits the zero high byte.
+-emit_one_byte_length:
++emit_one_byte_length_impl:
+     lda #$a9
+     jsr put
+     lda #1
+--- /dev/null
++++ b/src/loadnestedrecord.asm
+@@ -0,0 +1,154 @@
++; Stage and check all three pages together. Return the long-source
++; reader's page before Parse, and return both Array loans before Emit.
++!zone acquire_nested_record_tool
++acquire_nested_record_tool:
++    lda #>nested_record_backup_reu
++    jsr nested_record_transfer
++    lda #$90
++    jsr dma
++    lda nested_record_cached
++    beq .miss
++    lda #>nested_record_cache_reu
++    jsr nested_record_transfer
++    lda #$91
++    jsr dma
++    jsr check_nested_record_stock
++    bcc .scatter
++.miss:
++    jsr load_nested_record_file
++    bcs .discard
++    jsr check_nested_record_stock
++    bcs .discard
++    lda #1
++    sta nested_record_cached
++    lda #>nested_record_cache_reu
++    jsr nested_record_transfer
++    lda #$90
++    jsr dma
++.scatter:
++    jsr nested_record_gate
++    lda #$90
++    jsr dma
++    lda #>(nested_record_cache_reu+$200)
++    jsr nested_record_gate_transfer
++    lda #$91
++    jsr dma
++    lda #>(nested_record_backup_reu+$200)
++    ldx #>array_upper_ram
++    ldy #1
++    jsr nested_record_select
++    lda #$91
++    clc
++    jmp dma
++.discard:
++    lda #>nested_record_backup_reu
++    jsr nested_record_transfer
++    lda #$91
++    sec
++    jmp dma
++
++restore_nested_record_tool:
++    php
++    pha
++    lda #>nested_record_backup_reu
++    jsr nested_record_transfer
++    lda #$91
++    jsr dma
++    jsr nested_record_gate
++    lda #$91
++    jsr dma
++    pla
++    plp
++    rts
++
++nested_record_gate:
++    lda #>nested_record_gate_backup_reu
++nested_record_gate_transfer:
++    ldx #>nested_record_tail_ram
++    ldy #1
++    bne nested_record_select
++
++nested_record_transfer:
++    ldx #>nested_record_ram
++    ldy #nested_record_pages
++nested_record_select:
++    jsr prepare_snapshot_pages
++    stx dma_c64+1
++    rts
++
++!zone load_nested_record_file
++load_nested_record_file:
++    lda #.end_name-.name
++    ldx #<.name
++    ldy #>.name
++    jsr $ffbd
++    jsr host_source_drive
++    lda #2
++    tay
++    jsr $ffba
++    jsr $ffc0
++    bcs .finish
++    ldx #2
++    jsr $ffc6
++    bcs .finish
++    lda #>nested_record_ram
++    sta .store+2
++    lda #0
++    sta .offset
++.next:
++    jsr $ffcf
++    ldx .offset
++.store:
++    sta nested_record_ram,x
++    jsr $ffb7
++    tay
++    inc .offset
++    bne .continue
++    inc .store+2
++    ldx .store+2
++    cpx #>(nested_record_ram+nested_record_pages*$100)
++    beq .last
++.continue:
++    tya
++    beq .next
++    bne .bad
++.last:
++    cpy #$40
++    beq .checked
++.bad:
++    sec
++    bcs .finish
++.checked:
++    clc
++.finish:
++    php
++    jsr $ffcc
++    lda #2
++    jsr $ffc3
++    plp
++    rts
++.name: !text "RPNESTQ,S"
++.end_name:
++.offset: !byte 0
++
++
++; Native Emit and the launcher may reuse the macro-map pages. Check
++; the pinned seal and the complete bytes before executing warm stock.
++!zone check_nested_record_stock
++check_nested_record_stock:
++    lda nested_record_ram+nested_record_pages*$100-2
++nested_file_sum = *+1
++    cmp #0
++    bne .bad
++    lda nested_record_ram+nested_record_pages*$100-1
++nested_file_rolling = *+1
++    cmp #0
++    bne .bad
++    ldx #>(nested_record_ram+nested_record_pages*$100)
++    jsr checksum_through_page
++    bne .bad
++    clc
++    rts
++.bad:
++    sec
++    rts
+--- a/src/localrecordpointer.asm
++++ b/src/localrecordpointer.asm
+@@ -38,3 +38,10 @@
+ .scalar:
+     and #signature_type_mask
+     jmp record_local_copy_hook+3
++
++local_aggregate_group:
++    tay
++    and #var_array
++    beq +
++    jmp declare_local_array_group
+++   jmp record_local_group_hook+3
+--- a/src/localrecordroutes.asm
++++ b/src/localrecordroutes.asm
+@@ -1,10 +1,3 @@
+-local_aggregate_group:
+-    tay
+-    and #var_array
+-    beq +
+-    jmp declare_local_array_group
+-+   jmp record_local_group_hook+3
+-
+ lookup_frame_record:
+     jsr lookup_routine_local
+     bcs .missing
+@@ -48,12 +41,3 @@
+     pla
+     clc
+     rts
+-
+-!zone read_stack_or_unit_record
+-read_stack_or_unit_record:
+-    cpx #local_stack_tag
+-    bcc .unit
+-    jsr require_operand_type
+-    jmp stack_local_term
+-.unit:
+-    jmp record_read_operand
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -15,6 +15,7 @@
+     bne local_record_syntax
+     lda array_lower
+     sta .field_start
++    jsr check_flat_record_layout
+     lda array_lower+1
+     sta .field_end
+     sec
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -105,7 +105,7 @@
+     link_high_fragment = $f9
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a4
++    host_mid_token_bytes = $6a0
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+@@ -423,8 +423,8 @@
+ array_arena_bytes = 2*max_modules*$100
+ cache_extension_page = cache_first_page + max_modules*2
+ heap_code_pages = 2
+-heap_token_bytes = $159
+-buffer_token_bytes = $b1+2*hosted
++heap_token_bytes = $158
++buffer_token_bytes = $b1
+ run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls-9
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+@@ -479,9 +479,9 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $35e-7*public_pointer_var_calls
++scanner_token_bytes = $361-7*public_pointer_var_calls
+ emit_tail_bytes = 55
+-phase_token_budget = $21f3+2*bare_pointer_calls+9-scanner_token_bytes-asm_opcode_token_bytes
++phase_token_budget = $21f3+2*bare_pointer_calls+13-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-13*hosted
+@@ -610,6 +610,14 @@
+ ; helpers that run during the scan come from the decoded block.
+ ; Both Buffer pages can now join the record workspace.
+ local_record_tool_ram = buffer_ram
++; The file stages in three consecutive pages. Long Parse needs the
++; last staging page back, so the tail executes over the idle Array gates.
++nested_record_ram = array_image_ram
++nested_record_pages = 3
++nested_record_tail_ram = array_gate_ram
++nested_record_cache_reu = asm_macro_map_reu
++nested_record_backup_reu = macro_map_dispatch_reu
++nested_record_gate_backup_reu = macro_map_shell_reu
+ record_workspace_reu = $7000  ; idle native expansion backing
+ record_workspace_head = host_parse_reu-record_workspace_reu
+ ; A bankless comparison build uses the first three macro backup pages.
+@@ -1430,14 +1438,14 @@
+     !text msg_ctrl,"I ",msg_load," ",msg_dll,msg_ctrl,"O SAVE DLL",13
+     !text msg_ctrl,"L ",msg_load," ",msg_library," ",msg_ctrl,"E EDIT ",msg_source,13
+     !text msg_ctrl,"R",msg_release," ",msg_dll,msg_ctrl,"U UN",msg_load," DLL",13
+-    !text msg_ctrl,"D STATUS ",msg_ctrl,"G GO TO ERROR",13
++    !text msg_ctrl,"D STATUS ",msg_ctrl,"G ERROR LINE",13
+     !text msg_ctrl,"W LIST DLLS "
+     !text msg_ctrl,"K UPDATE ",msg_source,13,msg_ctrl,"Y RE",msg_load," ",msg_source
+     !text " ",msg_ctrl,"F RUN EX",msg_port,13,0
+ end_shell_help:
+ shell_help_offset = shell_help-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta
+ shell_help_size = end_shell_help-shell_help
+-shell_help_token_bytes = $9b
++shell_help_token_bytes = $9a
+ shell_help_packed_ram = load_stage+$100
+ shell_help_delta = shell_help_size-shell_help_token_bytes
+ !if shell_help_size > $ff { !error "shell help exceeds the printer index" }
+@@ -1525,6 +1533,7 @@
+ seed_array_image:
+ !pseudopc array_image_ram {
+     !source "src/arrayimage.asm"
++    !source "src/lengthbyteemit.asm"
+ }
+ end_array_image:
+ seed_array_reference:
+@@ -1643,7 +1652,9 @@
+     !source "src/parsecallkey.asm"
+     !source "src/stringoperands.asm"
+     !source "src/pointerchecks.asm"
+-    !source "src/lengthbyteemit.asm"
++emit_one_byte_length:
++    jmp emit_one_byte_length_impl
++    !source "src/initializercharacter.asm"
+ header_descriptor: !word 0
+ }
+ end_compiler_keys:
+--- /dev/null
++++ b/src/nestedrecord.asm
+@@ -0,0 +1,268 @@
++; Keep the enclosing record's shape when resolving a child type alias.
++!zone read_record_field_type
++read_record_field_type:
++    ldx #3
++.save:
++    lda array_lower,x
++    pha
++    dex
++    bpl .save
++    jsr named_kind
++    ldy #0
++    cmp #var_record|type_byte
++    beq .record
++    cmp #type_word+1
++    bcs .invalid
++    bcc .shape
++.record:
++    lda assembly_source
++    bne .invalid
++    lda lookup_index
++    asl
++    asl
++    tay
++    lda declaration_shapes+2,y
++    clc
++    adc #1
++    iny                         ; zero denotes a scalar field
++.shape:
++    sta record_group_width
++    sty record_group_child
++    ldx #0
++.restore:
++    pla
++    sta array_lower,x
++    inx
++    cpx #4
++    bne .restore
++
++    ldy #0
++    lda record_group_child
++    bne .marker
++    lda record_group_width
++    cmp #type_word
++    bne .marker
++    ldy #$80
++.marker:
++    sty .word
++    ldx record_group_start
++.field:
++    lda record_group_child
++    sta record_names+record_field_child,x
++    lda array_span
++    ora .word
++    sta record_names+record_field_offset,x
++    lda array_span
++    clc
++    adc record_group_width
++    cmp #record_pointer_projection+1
++    bcs .limit
++    sta array_span
++    txa
++    clc
++    adc #record_field_size
++    tax
++    cpx record_field_count
++    bne .field
++    rts
++.invalid:
++    jmp syntax_at_name
++.limit:
++    jmp limit
++.word: !byte 0
++
++; Resolve each selector against its own record and accumulate byte offsets.
++!zone resolve_nested_record_field
++resolve_nested_record_field:
++    lda #0
++    sta record_offset
++.next:
++    jsr find_record_field
++    bcs .unknown
++    lda record_names,x
++    and #$7f
++    clc
++    adc record_offset
++    sta record_offset
++    ldy record_names+1,x
++    bne .nested
++    lda record_names,x
++    asl
++    lda #type_byte
++    bcc +
++    asl
+++   ldx array_reference_id
++    clc
++    rts
++.nested:
++    lda declaration_shapes,y
++    sta array_lower+1
++    lda declaration_shapes-1,y
++    pha
++    +punctuation '.'
++    jsr name
++    pla
++    tax
++    jmp .next
++.unknown:
++    jmp syntax_at_name
++
++!zone check_flat_record_layout
++check_flat_record_layout:
++    ldx array_lower
++.next:
++    lda record_names+record_field_child,x
++    bne .invalid
++    txa
++    clc
++    adc #record_field_size
++    tax
++    cpx array_lower+1
++    bne .next
++    rts
++.invalid:
++    jmp syntax_at_name
++
++
++
++; X is the exclusive field-row end. Keep the pointer's nominal ID in Y.
++!zone packed_record_last_byte
++packed_record_last_byte:
++    lda record_names-1,x
++    beq .scalar
++    sty .identity
++    tay
++    lda record_names-2,x
++    clc
++    adc declaration_shapes+1,y
++    ldy .identity
++    rts
++.scalar:
++    lda record_names-2,x
++    cmp #$80
++    and #$7f
++    adc #0
++    rts
++.identity: !byte 0
++
++record_group_child: !byte 0
++
++
++; Initialize one record. Child lists can omit trailing values, so the
++; next sibling begins after the child's entire reserved span.
++!zone parse_record_initializer
++parse_record_initializer:
++    ldx array_lower
++    ldy array_lower+1
++.fields:
++    stx .field
++    sty .end
++    jsr peek
++    cmp #')'
++    beq .close
++.next:
++    ldx .field
++    ldy record_names+record_field_child,x
++    bne .child
++    lda record_names+record_field_offset,x
++    asl
++    lda #type_byte
++    adc #0
++    jsr write_nested_initializer_scalar
++    jmp .delimiter
++.child:
++    lda .field
++    pha
++    lda .end
++    pha
++    tya
++    pha
++    +punctuation '('
++    pla
++    tay
++    lda array_initializer_cursor
++    sec
++    adc declaration_shapes+1,y
++    pha
++    lda array_initializer_cursor+1
++    adc #0
++    pha
++    ldx declaration_shapes-1,y
++    lda declaration_shapes,y
++    tay
++    jsr .fields
++    pla
++    sta array_initializer_cursor+1
++    pla
++    sta array_initializer_cursor
++    pla
++    sta .end
++    pla
++    sta .field
++.delimiter:
++    jsr peek
++    cmp #','
++    bne .close
++    lda .field
++    clc
++    adc #record_field_size
++    cmp .end
++    beq .limit
++    sta .field
++    jsr bump
++    jmp .next
++.close:
++    +punctuation ')'
++    rts
++.limit:
++    jmp limit
++.field: !byte 0
++.end: !byte 0
++
++parse_record_initializer_dispatch:
++    lda declared_type
++    cmp #var_pointer|type_byte
++    bne +
++    jmp parse_record_initializer
+++   jmp parse_initializer_list
++
++
++write_nested_initializer_scalar:
++    sta literal_type
++    jsr parse_scalar_value
++    lda value
++    jsr array_initializer_put
++    lda literal_type
++    cmp #type_word
++    bne +
++    lda value+1
++    jmp array_initializer_put
+++   rts
++
++; Scalar reads and writes clear the projection before reaching the gate.
++record_scalar_caret:
++    ldy #0
++    sty record_offset
++    jmp expect_char
++
++!zone append_pointer_handle
++append_pointer_handle:
++    ldy record_offset
++    beq .plain
++    sta value
++    tya
++    ora #record_pointer_projection
++    sta value+1
++    lda #term_variable
++    jmp append_generated_term
++.plain:
++    jmp append_variable_term
++
++!zone read_stack_or_unit_record
++read_stack_or_unit_record:
++    cpx #local_stack_tag
++    bcc .unit
++    jsr require_operand_type
++    jmp stack_local_term
++.unit:
++    jmp record_read_operand
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -13,6 +13,7 @@
+     jsr unpack_staged
+     jsr swap_record_packed_tool
+     jmp compile_record_phases
++nested_record_cached: !byte 0
+ 
+ ; These returns execute outside the decoded workspace being restored.
+ finish_record_asm_parse:
+--- a/src/recorddecl.asm
++++ b/src/recorddecl.asm
+@@ -1,6 +1,8 @@
+ ; The aggregate descriptor holds two field-table boundaries and the
+ ; last byte offset. The field table exists only while Parse is active.
+-record_field_size = 9
++record_field_size = 10
++record_field_offset = 8
++record_field_child = 9
+ record_field_bytes = 16*record_field_size
+ !if 2*record_field_bytes/record_field_size > record_pointer_projection { !error "record field offsets exceed the term marker" }
+ !if record_names+record_field_bytes > term_low { !error "record fields overlap expression terms" }
+@@ -31,6 +33,9 @@
+     dey
+     bpl -
+     inx
++    lda #0
++    sta record_names,x
++    inx
+     stx record_field_count
+     stx array_lower+1
+     jsr peek
+@@ -40,8 +45,8 @@
+     jmp .field
+ .type:
+     +punctuation ':'
+-    jsr scalar_type
+-    jsr layout_record_fields
++record_group_layout_hook:
++    jsr layout_flat_record_group
+     +try_kw key_end
+     bcc .done
+     +punctuation ';'
+--- a/src/recordfields.asm
++++ b/src/recordfields.asm
+@@ -14,6 +14,7 @@
+     lda array_origin_lo,x
+     tax
+ resolve_record_field:
++record_field_lookup_hook:
+     jsr find_record_field
+     bcs .unknown
+     lda record_names,x
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -2,9 +2,16 @@
+ ; handing off or releasing the decoded tools.
+ !zone compile_record_phases
+ compile_record_phases:
++    jsr acquire_nested_record_tool
++    bcc .parse
++    lda #err_source_io
++    jsr fail
++    jmp finish_record_pascal_build
++.parse:
+     ldx #0
+     jsr swap_record_hooks
+     jsr parse_loaded
++    jsr restore_nested_record_tool
+     php
+     pha
+     ldx #0
+@@ -14,6 +21,7 @@
+     bcs .release
+     lda assembly_source
+     beq .pascal
++    lsr nested_record_cached
+     jmp finish_record_asm_parse
+ .pascal:
+     lda #phase_emit
+@@ -69,6 +77,10 @@
+     !word .route
+ }
+ record_parse_hooks:
++    +record_patch record_group_layout_hook,$20,read_record_field_type
++    +record_patch record_field_lookup_hook,$4c,resolve_nested_record_field
++    +record_patch record_initializer_hook,$20,parse_record_initializer_dispatch
++    +record_patch record_row_initializer_hook,$20,parse_record_initializer
+     +record_patch record_type_hook,$20,parse_pointee_kind
+     +record_patch record_width_hook,$4c,aggregate_condition_width
+     +record_patch named_variable_operand,$4c,record_named_variable
+--- a/src/recordinitrows.asm
++++ b/src/recordinitrows.asm
+@@ -14,6 +14,7 @@
+     cmp #(var_record_array-var_array|type_byte)
+     bne +
+     jmp record_initializer_rows
++record_initializer_hook = *
+ +   jsr parse_initializer_list
+     jmp array_initializer_finish
+ 
+@@ -41,6 +42,7 @@
+     lda array_initializer_cursor+1
+     adc #0
+     pha
++record_row_initializer_hook:
+     jsr parse_initializer_list
+     pla
+     sta array_initializer_cursor+1
+--- a/src/recordlayout.asm
++++ b/src/recordlayout.asm
+@@ -1,23 +1,22 @@
+ ; A describes the width of the most recently scanned field group.
+ ; Keep bit 7 on each word offset while advancing across the group.
+-layout_record_fields:
++layout_flat_record_group:
++    jsr scalar_type
+     sta record_group_width
+     lsr
+     lda array_span
+     bcs +
+     ora #$80
+-+   tay
+-    ldx record_group_start
+++   ldx record_group_start
+ .field:
++    sta record_names+record_field_offset,x
++    pha
+     txa
+     clc
+     adc #record_field_size
+     tax
+-    tya
+-    sta record_names-1,x
+-    clc
++    pla                         ; the row offset fits below 160
+     adc record_group_width
+-    tay
+     cpx record_field_count
+     bne .field
+     and #$7f
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -116,22 +116,3 @@
+ .gate:
+     ora .mode+1
+     jmp prepare_pointer_operand
+-
+-; Scalar reads and writes clear the projection before reaching the gate.
+-record_scalar_caret:
+-    ldy #0
+-    sty record_offset
+-    jmp expect_char
+-
+-!zone append_pointer_handle
+-append_pointer_handle:
+-    ldy record_offset
+-    beq .plain
+-    sta value
+-    tya
+-    ora #record_pointer_projection
+-    sta value+1
+-    lda #term_variable
+-    jmp append_generated_term
+-.plain:
+-    jmp append_variable_term
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -24,13 +24,9 @@
+     !source "src/rowrecordcopy.asm"
+     !source "src/packedcomparisonparse.asm"
+     !source "src/recordpointeremit.asm"
+-    !source "src/conditionrecordwidth.asm"
+-    !source "src/localrecordwidth.asm"
+     !source "src/recordpointerparse.asm"
+-    !source "src/recordpointerhooks.asm"
+-    !source "src/recordpointerrow.asm"
+-    !source "src/localrecordpointer.asm"
+     !source "src/localrecordroutes.asm"
++    !source "src/loadnestedrecord.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+@@ -52,6 +48,23 @@
+ end_local_frame_arguments:
+ !if end_local_frame_arguments-seed_local_frame_arguments > local_record_frame_bytes { !error "frame arguments exceed the idle Far provider prefix" }
+ 
++seed_nested_record_tool:
++!pseudopc nested_record_ram {
++    !source "src/nestedrecord.asm"
++    !source "src/conditionrecordwidth.asm"
++    !source "src/localrecordwidth.asm"
++    !if * > nested_record_ram+$200 { !error "nested record prefix exceeds two Array pages" }
++    !fill nested_record_ram+$200-*,0
++}
++!pseudopc nested_record_tail_ram {
++    !source "src/recordpointerhooks.asm"
++    !source "src/recordpointerrow.asm"
++    !source "src/localrecordpointer.asm"
++    !if * > nested_record_tail_ram+$fe { !error "nested record tail exceeds the gate loan" }
++}
++end_nested_record_tool:
++!if nested_record_ram+nested_record_pages*$100 <> parse_source_arena { !error "nested record staging crosses the source extension" }
++
+ seed_install_record_stock:
+ !pseudopc record_stock_install_ram {
+     !source "src/installcomparison.asm"
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -49,10 +49,7 @@
+ .pointer:
+     jsr .pointer_shape
+     tax
+-    lda record_names-1,x
+-    cmp #$80
+-    and #$7f
+-    adc #0
++    jsr packed_record_last_byte
+     sta .last
+     tya
+     jmp .identity
+@@ -193,7 +190,7 @@
+     lda #0
+     sta value
+ .field:
+-    lda record_names-1,y
++    lda record_names-2,y
+     cmp #$80
+     rol value
+     tya
+--- a/src/stringoperands.asm
++++ b/src/stringoperands.asm
+@@ -74,4 +74,5 @@
+     sec
+     rts
+ .invalid:
++invalid_string_character:
+     jmp syntax
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -322,7 +322,7 @@
+                 or unpack_stream_block(packed_parse, 2) != (parse, len(packed_parse))):
+             raise ValueError("Packed bankless comparison parser exceeds its extent or changes decoded bytes")
+         size = symbols["comparison_disk_bytes"]
+-        record_tool, local_records, local_arrays, frame_arguments, installer = record_stock
++        record_tool, local_records, local_arrays, frame_arguments, installer, _ = record_stock
+         record_boundary = symbols["record_pointer_disk_stage"] - symbols["comparison_disk_stage"]
+         record_capacity = symbols["record_stock_bytes"]
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+@@ -726,7 +726,8 @@
+     symbols = read_symbols(layout)
+     sections = []
+     offset = 0
+-    for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays", "local_frame_arguments", "install_record_stock"):
++    for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
++                 "local_frame_arguments", "nested_record_tool", "install_record_stock"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -735,7 +736,17 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    return sections
++    record, local, arrays, arguments, nested, installer = sections
++    capacity = symbols["nested_record_pages"] * 256
++    nested = checked_header(nested, capacity, 0)
++    # Seal the extension to the checked compiler that will execute it.
++    local = bytearray(local)
++    for label, checksum in zip(("nested_file_sum", "nested_file_rolling"), nested[-2:]):
++        offset = symbols[label] - symbols["local_record_tool_ram"]
++        if not 0 <= offset < len(local):
++            raise ValueError("Nested record checksum lies outside the compiler seed")
++        local[offset] = checksum
++    return record, bytes(local), arrays, arguments, installer, nested
+ 
+ 
+ def main():
+@@ -753,12 +764,14 @@
+     symbols = read_symbols(args.symbols)
+     seed_file = None if args.seed_output is None else bytearray()
+     comparison_file = None if args.comparison_output is None else bytearray()
++    record_stock = read_record_stock(args.record_stock, args.record_symbols)
+     packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file,
+                        comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes(),
+                                      frame_packed_seed=args.frame_packed_seed.read_bytes(),
+-                       record_stock=read_record_stock(args.record_stock, args.record_symbols))
++                       record_stock=record_stock)
+     if args.comparison_output is not None:
+         args.comparison_output.write_bytes(comparison_file)
++        args.comparison_output.with_suffix(".nested").write_bytes(record_stock[-1])
+     if args.seed_output is not None:
+         args.seed_output.write_bytes(seed_file)
+     args.output.write_bytes(packed)

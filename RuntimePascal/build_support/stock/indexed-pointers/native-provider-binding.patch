@@ -1,0 +1,246 @@
+--- a/src/arraygates.asm
++++ b/src/arraygates.asm
+@@ -43,3 +43,3 @@
+     !byte provider_buffer_transfer,provider_buffer_transfer
+     !byte provider_buffer,provider_buffer
+-    !fill 8,provider_array
++    !fill 10,provider_array
+--- /dev/null
++++ b/src/provider-gate-address.asm
+@@ -0,0 +1,45 @@
++; The importing DLL owns the buffer, including when another DLL called it.
++; Run-only gates supply the slot's buffer page in Y and keep the word stack ABI.
++!if <array_gate_ram | <buffer_gates_ram | (<indexed_run_ram <> $80) | (max_modules <> 8) {
++    !error "provider gate arithmetic requires the documented table starts"
++}
++!zone buffer_gate_address
++buffer_gate_address:
++    ; X is at least eight and carry is set by the dispatch comparison.
++    txa
++    sbc #8
++    cmp #4
++    bcc .buffer
++    sbc #4
++    cmp #8
++    bcs .indexed
++    cmp #4
++    bcc +
++    lda #4
+++   asl
++    asl
++    asl
++    ora pending_slot
++    ldy #>array_gates
++    bne .stride
++.indexed:
++    lda pending_slot
++    ora #<indexed_run_ram
++    ldy #>indexed_run_ram
++.stride:
++    ; The indexed base contributes $80 after the low-byte multiply by five.
++    sta gate_index
++    asl
++    asl
++    adc gate_index
++    rts
++.buffer:
++    asl
++    asl
++    asl
++    ora pending_slot
++    asl
++    asl
++    ldy #>buffer_gates
++    rts
++
+--- a/src/providernames.asm
++++ b/src/providernames.asm
+@@ -11,6 +11,5 @@
+     !text "array",0,0,0
+ !if *-provider_names <> 40 { !error "provider namespace lookup expects five names" }
+-provider_group_start: !byte 0,2,4,10,12
+-provider_group_count: !byte 2,2,6,2,8
++provider_group_start: !byte 0,2,4,10,12,22
+ 
+ provider_signature:
+@@ -20,4 +19,5 @@
+     !byte 8+type_byte,8+type_word,12+type_byte,12+type_word
+     !byte 16+type_byte,16+type_word,16+type_byte,16+type_word
++    !byte 16+type_byte,16+type_word
+ provider_heap_bit:
+     !byte 0,0,0,0,heap_provider_alloc,heap_provider_alloc
+@@ -26,2 +26,3 @@
+     !fill 4,0
+     !fill 4,provider_array_wide
++    !fill 2,provider_array_wide|provider_array_indexed
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -1,4 +1,5 @@
+ ; Runtime providers share the typed import table with ordinary DLLs.
+ ; Activation fetches the lazy slices required by the runnable closure.
++indexed_native_binding = 1
+ !zone provider_namespace
+ provider_namespace:
+@@ -6,5 +7,5 @@
+     ; still needs an exact match, including the name's zero padding.
+     ldy #0
+-    ldx #0
++    ldx #4*8
+ .scan:
+     lda (aux),y
+@@ -12,9 +13,8 @@
+     beq .compare
+     txa
+-    clc
+-    adc #8
+-    tax
+-    cpx #5*8
+-    bcc .scan
++    sec
++    sbc #8
++    tax
++    bpl .scan
+ .absent:
+     sec
+@@ -53,11 +53,11 @@
+     sta pending_heap_providers
+     cpx #8
+-    bcc +
+-    jmp buffer_gate_address
+-+
++    bcs buffer_gate_address
+     lda provider_entry_lo,x
+     ldy provider_entry_hi,x
+ .failed:
+     rts
++
++!source "src/provider-gate-address.asm"
+ 
+ ; Validate the typed name without recording provider requirements.
+@@ -81,9 +81,10 @@
+ lookup_provider_export:
+     lda provider_group_start,x
+-    sta provider_index
+-    lda provider_group_count,x
+-    sta provider_left
++    sta .ordinal+1
++    lda provider_group_start+1,x
++    sta .end+1
+ .start:
+-    ldx provider_index
++.ordinal:
++    ldx #0
+     lda provider_name_offsets,x
+     tax
+@@ -98,11 +99,13 @@
+     cpy #16
+     bne .compare
+-    ldx provider_index
++    ldx .ordinal+1
+     lda provider_signature,x
+     clc
+     rts
+ .try_next:
+-    inc provider_index
+-    dec provider_left
++    inc .ordinal+1
++    lda .ordinal+1
++.end:
++    cmp #0
+     bne .start
+     lda #import_export_missing
+@@ -139,5 +142,7 @@
+     +provider_function_offset .writexb
+     +provider_function_offset .writexw
+-!if *-provider_name_offsets <> 20 { !error "provider function offset count mismatch" }
++    +provider_function_offset .indexb
++    +provider_function_offset .indexw
++!if *-provider_name_offsets <> 22 { !error "provider function offset count mismatch" }
+ provider_functions:
+ .read: !text "read",0
+@@ -158,4 +163,6 @@
+ .writexb: !text "writexb",0
+ .writexw: !text "writexw",0
++.indexb: !text "indexb",0
++.indexw: !text "indexw",0
+ !if *-provider_functions > $100 { !error "provider function offsets exceed one byte" }
+ 
+@@ -322,4 +329,5 @@
+     eor #heap_window_providers
+     and required_heap_providers
++    and #heap_window_providers
+     beq .ready
+     sta providers_to_load
+@@ -334,10 +342,11 @@
+     sta active_heap_providers
+ .ready:
++indexed_activation_site:
++    lda required_heap_providers
++    and #provider_array_indexed
++    bne provider_stock_failure
+     clc
+ .done:
+     rts
+-
+-; Preserve the entry addresses sealed into the existing compiler packets.
+-    !fill 5,0
+ 
+ ; These checked Run packets use string scratch before user code starts.
+@@ -351,4 +360,5 @@
+     jmp unpack_staged_block
+ .damaged:
++provider_stock_failure:
+     lda #err_reu
+     jmp fail
+@@ -377,5 +387,3 @@
+     jmp dma
+ 
+-provider_index: !byte 0
+-provider_left: !byte 0
+ providers_to_load: !byte 0
+--- a/src/bufferbind.asm
++++ b/src/bufferbind.asm
+@@ -1,43 +1,2 @@
+-; The importing DLL owns the buffer, including when another DLL called it.
+-; Run-only gates supply the slot's buffer page in Y and keep the word stack ABI.
+-!zone buffer_gate_address
+-buffer_gate_address:
+-    txa
+-    sec
+-    sbc #8
+-    cmp #4
+-    bcc .buffer
+-    sbc #4
+-    cmp #4
+-    bcc +
+-    lda #4
+-+   ldx #<array_gates
+-    ldy #>array_gates
+-    asl
+-    asl
+-    asl
+-    clc
+-    adc pending_slot
+-    sta gate_index
+-    asl
+-    asl
+-    adc gate_index               ; 5 * index fits in a byte
+-    stx gate_index
+-    adc gate_index
+-    bcc +
+-    iny
+-+   clc
+-    rts
+-.buffer:
+-    asl
+-    asl
+-    asl
+-    ora pending_slot
+-    asl
+-    asl
+-    ldy #>buffer_gates
+-    clc
+-    rts
+-
+ !zone reset_unit_buffer
+ reset_unit_buffer:

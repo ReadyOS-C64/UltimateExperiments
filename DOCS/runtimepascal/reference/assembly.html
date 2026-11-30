@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Native Assembly units · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Native Assembly units"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#instructions-and-operands">Instructions and operands</a></li><li><a href="#abi-frames-and-scalar-calls">ABI, frames and scalar calls</a></li><li><a href="#owned-state-references-and-typed-values">Owned state, references and typed values</a></li><li><a href="#macros-and-macro-libraries">Macros and macro libraries</a></li><li><a href="#errors-and-disk-workflow">Errors and disk workflow</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="assembly.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="native-assembly-units">Native Assembly units</h1>
+<p>Runtime Pascal can assemble a whole 6502 module on the C64. Its interface uses the same typed declarations as a Pascal unit. The assembler emits an ordinary Runtime Pascal DLL. Pascal and Assembly can call each other, share a registered dependency graph, and coexist on a DLL disk. The shell uses the same Load, Build, Run, Release and Save DLL commands for either language.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs">assembly <span class="hljs-keyword">unit</span> Native;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> byte;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> byte;
+    lda <span class="hljs-string">#$2a</span>
+    rts
+.endroutine
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Save as a SEQ source file, load it with F2, build with F1 and run with F3. The displayed byte result is <code>$2A</code>. A linked Pascal caller can use its typed export. <a href="../examples/native.pas">Native unit</a> · <a href="../examples/asmuse.pas">Pascal caller</a> · <a href="../examples/natpas.pas">Compatible Pascal replacement</a></p>
+<p>The <code>assembly unit</code> header selects the language for the entire source. Use Pascal declarations for interfaces, constants, types, owned state, imports and each routine heading. Use assembly statements between the implementation heading and <code>.endroutine</code>. A module ends in <code>end.</code>. A raw body has an implicit terminal RTS. Put explicit returns on the executed paths that require clear control flow.</p>
+<h2 id="instructions-and-operands">Instructions and operands</h2>
+<p>The encoder covers the 151 documented opcode forms of the NMOS 6502. Mnemonics, identifiers and register names fold case. Put one statement on a line, or put an instruction after a label. A semicolon starts a comment outside a character literal. <code>Loop:</code> is a routine-local label. The unit can have up to 32 labels, each up to eight characters.</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Example</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Implied</td>
+<td><code>clc</code></td>
+<td>The instruction has a fixed operand or no operand</td>
+</tr>
+<tr>
+<td>Accumulator</td>
+<td><code>asl a</code></td>
+<td>Operate on A</td>
+</tr>
+<tr>
+<td>Immediate</td>
+<td><code>lda #$2a</code></td>
+<td>Constant byte</td>
+</tr>
+<tr>
+<td>Zero page and absolute</td>
+<td><code>lda $20</code>, <code>lda $0400</code></td>
+<td>The encoder uses zero page for a small literal where the instruction supports it</td>
+</tr>
+<tr>
+<td>Indexed</td>
+<td><code>lda $0400,x</code>, <code>ldx $0400,y</code></td>
+<td>Address plus the named register, using a supported mode</td>
+</tr>
+<tr>
+<td>Indexed indirect</td>
+<td><code>lda ($20,x)</code></td>
+<td>Index the zero-page pointer location by X</td>
+</tr>
+<tr>
+<td>Indirect indexed</td>
+<td><code>lda ($20),y</code></td>
+<td>Read the zero-page pointer, then add Y</td>
+</tr>
+<tr>
+<td>Absolute indirect</td>
+<td><code>jmp (Table)</code></td>
+<td>Jump through a two-byte address at the specified location</td>
+</tr>
+<tr>
+<td>Relative</td>
+<td><code>bne Loop</code>, <code>bne -2</code>, <code>bcc +0</code></td>
+<td>Branch to a label or use an explicitly signed offset from the next instruction</td>
+</tr>
+<tr>
+<td>Image projection</td>
+<td><code>lda #&lt;Table+1</code>, <code>ldx #&gt;Table+1</code></td>
+<td>Select the low or high byte of the relocated expression</td>
+</tr>
+<tr>
+<td>Near unit scalar</td>
+<td><code>bit @Flag</code>, <code>dec @Count+1</code></td>
+<td>Use the absolute address of a unit-owned near scalar or the high byte of a word</td>
+</tr>
+</tbody></table>
+<p>Decimal, dollar-prefixed hexadecimal, percent-prefixed binary, Pascal scalar constants, and single-quoted characters are accepted in operands. A quote denotes a stored source byte. An expression can combine two terms with one plus or minus. A movable address can be combined with a constant offset. A difference between two local labels is permitted within their routine. A label-dependent unprojected address uses a word-width operand. Use the explicit high or low projection for an immediate byte. A movable label is ineligible as a zero-page indirect pointer location.</p>
+<table>
+<thead>
+<tr>
+<th>Instruction family</th>
+<th>Mnemonics</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Load and store</td>
+<td><code>LDA LDX LDY STA STX STY</code></td>
+</tr>
+<tr>
+<td>Transfers</td>
+<td><code>TAX TAY TSX TXA TXS TYA</code></td>
+</tr>
+<tr>
+<td>Stack</td>
+<td><code>PHA PHP PLA PLP</code></td>
+</tr>
+<tr>
+<td>Arithmetic and compare</td>
+<td><code>ADC SBC CMP CPX CPY</code></td>
+</tr>
+<tr>
+<td>Logic</td>
+<td><code>AND ORA EOR BIT</code></td>
+</tr>
+<tr>
+<td>Increment and decrement</td>
+<td><code>INC DEC INX INY DEX DEY</code></td>
+</tr>
+<tr>
+<td>Shift and rotate</td>
+<td><code>ASL LSR ROL ROR</code></td>
+</tr>
+<tr>
+<td>Branch</td>
+<td><code>BCC BCS BEQ BMI BNE BPL BVC BVS</code></td>
+</tr>
+<tr>
+<td>Jump, call and return</td>
+<td><code>JMP JSR RTS RTI</code></td>
+</tr>
+<tr>
+<td>Status</td>
+<td><code>CLC CLD CLI CLV SEC SED SEI</code></td>
+</tr>
+<tr>
+<td>System and idle</td>
+<td><code>BRK NOP</code></td>
+</tr>
+</tbody></table>
+<p>Each mnemonic accepts the modes documented for that instruction. For example, <code>LDX</code> can read an absolute address indexed by Y, <code>STX</code> has a zero-page Y mode, and <code>BIT</code> accepts zero page or absolute. Raw code uses the active C64 memory map and the documented NMOS behavior. Keep its machine-state and stack responsibilities in view when writing raw instructions within a typed routine. <a href="../examples/asmaddr.pas">Instruction and local-symbol example</a></p>
+<h3 id="strict-and-widening-branches">Strict and widening branches</h3>
+<p>Undotted <code>bne Loop</code> is a strict two-byte instruction. It succeeds for a displacement from −128 to +127. The displacement starts at the byte after the instruction. Use its dotted form to permit an automatic long branch.</p>
+<pre><code class="language-asm">    cmp #$2a
+    .bne Other
+</code></pre>
+<p><code>.bcc</code>, <code>.bcs</code>, <code>.beq</code>, <code>.bmi</code>, <code>.bne</code>, <code>.bpl</code>, <code>.bvc</code>, and <code>.bvs</code> accept a local label. A nearby target generates the usual instruction. A distant target generates the inverse condition over an absolute JMP, preserving the flags. One widening can move a later branch out of range, so the assembler repeats layout before emitting the final branches. A unit can request up to 40 dotted branches, subject also to DLL payload and relocation limits. <a href="../examples/asmbranch.pas">Branch example</a></p>
+<h3 id="data-relocation-and-reachability">Data, relocation and reachability</h3>
+<p><code>.byte expr, expr</code> emits bytes. <code>.word expr, expr</code> emits little-endian words. A word containing a label or <code>&amp;Name</code> retains an image relocation. <code>.byte &lt;Label, &gt;Label</code> emits the two projections. The high projection is calculated after applying any displacement, including a page carry.</p>
+<pre><code class="language-asm">    jmp (Table)
+Table:
+    .word &amp;Handler
+</code></pre>
+<p><code>Table</code> is local to the routine. <code>&amp;Handler</code> can refer to a private routine, exported routine, or a private named data block. A <code>data Name;</code> block is declared in the implementation and ends at <code>.enddata</code>. It contains <code>.byte</code> and <code>.word</code> entries. Its name shares the private routine namespace.</p>
+<p>The assembler starts from exports and explicit <code>.keep Name</code> roots and follows normal calls and addresses in live code and tables. A live table can keep its handlers and their dependencies. Use <code>.keep Name</code> for an indirect target that is otherwise obscured by raw machine code. Use the typed call directives to call a module routine by name. The linker resolves the relocations again if the image moves to a different execution page. <a href="../examples/asmdsp.pas">Inline dispatch</a> · <a href="../examples/datatab.pas">Named dispatch data</a></p>
+<h2 id="abi-frames-and-scalar-calls">ABI, frames and scalar calls</h2>
+<p>A carries a byte result. A carries the low byte and X the high byte for a word. Y and status flags are volatile. An ABI boundary expects the decimal flag clear and the page-one hardware stack balanced. A framed routine should use the typed return helper to release its frame.</p>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.local Name: Type [= constant]</code></td>
+<td>Declare a frame cell before the first instruction or label. A byte, char, word, integer or Boolean local reserves one word and defaults to zero</td>
+</tr>
+<tr>
+<td><code>.loadarg Name</code></td>
+<td>Read the named formal with the correct stack offset. A word or an explicitly supported handle arrives in A/X</td>
+</tr>
+<tr>
+<td><code>.load Name</code>, <code>.store Name</code></td>
+<td>Read a local into A/X, or write A for a byte or Boolean and A/X for a word. A Boolean write maps nonzero to 1</td>
+</tr>
+<tr>
+<td><code>.call Target, #constant, Name</code></td>
+<td>Call with source operands in declared order. <code>Target</code> resolves as a local routine, external alias, qualified export or export found through <code>uses</code></td>
+</tr>
+<tr>
+<td><code>.prepare</code>, <code>.prepbyte</code>, <code>.prepbool</code></td>
+<td>Queue the current A/X word, A byte with zero high byte, or normalized Boolean</td>
+</tr>
+<tr>
+<td><code>.callprep Target</code></td>
+<td>Call with the current prepared argument list</td>
+</tr>
+<tr>
+<td><code>.return</code></td>
+<td>Release the frame and return the declared scalar result, normalizing a Boolean. Helper-aware scalar fallthrough emits the same sequence</td>
+</tr>
+<tr>
+<td><code>.depth N</code></td>
+<td>Assert the current temporary stack depth above the frame, from 0 through 64 bytes</td>
+</tr>
+</tbody></table>
+<p>The assembler tracks pushes, pulls, known local branches and the argument queue. Complete a prepared call before a label, branch, raw JSR or return. Use <code>.depth</code> after an opaque transfer or stack operation, such as TXS, before further stack-relative helpers. Raw RTS inside a framed body raises a diagnostic. The runtime guards frame allocation and can report <code>ERROR $18</code>. <a href="../examples/asmframe.pas">Frame and Boolean return example</a> · <a href="../examples/abicall.pas">Calling a Pascal export</a> · <a href="../examples/asmcall.pas">Mixed call modes</a></p>
+<h2 id="owned-state-references-and-typed-values">Owned state, references and typed values</h2>
+<p>Use <code>.loadvar Name</code> and <code>.storevar Name</code> for typed state, including eligible REU state and published scalars. A qualified scalar such as <code>Other.Count</code> or an explicit <code>external Other.Count</code> alias uses the getter and setter entries in the target interface. Use raw <code>@Name</code> in an instruction operand for a unit-owned near byte or word only. <code>@Count+1</code> addresses the high byte of a word, while absolute indexing leaves the range check to the raw code. <a href="../examples/asmnear.pas">Raw near state</a> · <a href="../examples/asmstate.pas">Typed state</a> · <a href="../examples/asmxvar.pas">Imported state</a></p>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.loadref P</code>, <code>.storeref P</code></td>
+<td>Checked read or write through a typed byte or word handle</td>
+</tr>
+<tr>
+<td><code>.loadref Items, Index</code>, <code>.storeref Items, Index</code></td>
+<td>Access a borrowed or eligible owned aggregate. Assembly helper array indices start at zero and string indices start at one</td>
+</tr>
+<tr>
+<td><code>.prepref Name</code></td>
+<td>Queue a typed reference, preserving the owner and bounds it carries. A legacy signature places its optional borrow last</td>
+</tr>
+<tr>
+<td><code>.local P: ^word = nil</code></td>
+<td>Create a typed pointer local</td>
+</tr>
+<tr>
+<td><code>.setptr P, @Count</code>, <code>.setptr P, nil</code></td>
+<td>Capture a compatible owner-backed target or clear the pointer</td>
+</tr>
+<tr>
+<td><code>.setptr P, @Rows[Index].Field</code></td>
+<td>Capture a selected field after the checked row index. An invalid capture preserves P</td>
+</tr>
+<tr>
+<td><code>.call Bump, P^</code></td>
+<td>Borrow a scalar through a checked dereference for a matching <code>var</code> formal</td>
+</tr>
+<tr>
+<td><code>.loadref P^.Child.Field</code></td>
+<td>Read a scalar field through a compatible typed Record pointer in the signed build</td>
+</tr>
+</tbody></table>
+<p>Use <code>#constant</code>, a scalar local, or a scalar parameter for a helper index. A checked selector such as <code>Items[Index]</code> can serve as a matching scalar <code>var</code> actual. A frame cell or a by-value word formal can be borrowed for a call. A nominal pointer borrows a matching Record target. Use <code>.loadarg</code> or <code>.prepref</code> for its handle and the checked field helpers for a projection. Include <code>nil</code> in a typed call when the signature expects a null pointer. Bounds and pointer checks use the same <code>$16</code> and <code>$17</code> statuses as Pascal. <a href="../examples/asmrefs.pas">Reference helpers</a> · <a href="../examples/asmagg.pas">Owned aggregates</a> · <a href="../examples/asmindex.pas">Indexed pointers</a> · <a href="../examples/asmbuf.pas">Runtime memory services</a></p>
+<p>The signed ABI also supports typed managed arguments and results for supported Record and bounded-string layouts.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Syntax and contract</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Typed Record value</td>
+<td><code>.call Target, Item</code> or <code>.prepare Item</code> followed by <code>.callprep Target</code>. The callee gets a copy of the matching nominal Record. Eligible operands include a formal, owned value, child, indexed row or dereferenced pointer</td>
+</tr>
+<tr>
+<td>Typed Record result</td>
+<td><code>.return Item</code> supplies a matching value. <code>.call Target =&gt; Output, Args</code> or <code>.callprep Target =&gt; Output</code> captures a valid destination</td>
+</tr>
+<tr>
+<td>Bounded-string value</td>
+<td><code>.call Target, Text</code> or <code>.prepref Text</code> followed by <code>.callprep Target</code>. The published signature determines whether a string is passed by value or borrowed</td>
+</tr>
+<tr>
+<td>Bounded-string result</td>
+<td><code>.return Text</code> supplies an eligible formal or owned string. <code>.call Target =&gt; Output, Text</code> or <code>.callprep Target =&gt; Output</code> commits to the bounded destination after validation</td>
+</tr>
+</tbody></table>
+<p>Managed-result routines use an explicit <code>.return Value</code>. Argument and destination checks use the declared shape and access path. Keep source types and public signatures compatible across replacement. <a href="data.html">Pascal data shapes</a> · <a href="pascal.html#publication-and-lifetimes">DLL publication and lifetimes</a></p>
+<h2 id="macros-and-macro-libraries">Macros and macro libraries</h2>
+<p>Put a line-leading <code>.macro Name [N]</code> definition inside a routine and close it with <code>.endmacro</code>. Definitions are visible across the unit, including before the definition appears in the source. Numbered parameters substitute the operands passed to <code>.mcall</code>. Each invocation gives its <code>@@</code> labels independent identities. Names beginning with two underscores are reserved in macro-bearing sources.</p>
+<pre><code class="language-asm">    .macro AddN 2
+    .repeat \2
+    clc
+    adc \1
+    .endrep
+    .endmacro
+
+    lda #6
+    .mcall AddN, #9, 4
+</code></pre>
+<p>A remains <code>$2A</code> after the expansion executes. A nested macro can forward operands. Expansion accepts up to eight definitions and four nested invocations, with up to three arguments of up to 19 characters apiece. Quoted and grouped text protects embedded commas. The prepass limits expanded source to 4,096 bytes. The compiled payload and diagnostic metadata have their own limits.</p>
+<table>
+<thead>
+<tr>
+<th>Directive</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.if Value</code>, <code>.else</code>, <code>.endif</code></td>
+<td>Include the nonzero or zero arm at Build</td>
+</tr>
+<tr>
+<td><code>.repeat Count</code>, <code>.endrep</code></td>
+<td>Include the body up to 255 times</td>
+</tr>
+<tr>
+<td><code>.assert Value</code></td>
+<td>Report a compiler error when the expression is zero</td>
+</tr>
+<tr>
+<td><code>.mlib SAMPLE.MAC</code></td>
+<td>Read another file&#39;s macro definitions from the current source drive during Build</td>
+</tr>
+</tbody></table>
+<p>Conditional operands accept unsigned 16-bit decimal, hex, binary, Pascal scalar constants, or substituted parameters, with an optional <code>#</code>. Control blocks can nest four levels and the prepass can apply up to 1,024 control directives. A disabled arm is skipped.</p>
+<p>A macro library is a SEQ file containing definitions and comments. A unit can import two libraries of up to 768 bytes each. Names accept up to 16 letters, digits, periods, hyphens or underscores. Put the import between routine statements. The assembler reports source-library offsets starting at <code>$4000</code> and <code>$4300</code>. Ctrl-G can jump to the import site for a library catalog error or to the invocation for an expansion error. Keep the library beside the source when rebuilding. A saved DLL needs its runtime DLL dependencies for loading and running. <a href="../examples/asmmac.pas">Nested macros</a> · <a href="../examples/asmctl.pas">Conditional expansion</a> · <a href="../examples/asmlib.pas">Library caller</a> · <a href="../examples/sample.mac">Library file</a></p>
+<h2 id="errors-and-disk-workflow">Errors and disk workflow</h2>
+<p>F1 Build validates the new candidate before publication. An unknown mnemonic, illegal addressing mode, malformed directive, or invalid branch usually reports <code>ERROR $02</code>. A table or phase can exceed its capacity and report <code>$03</code>. An operand form beyond the assembler&#39;s supported typed grammar can report <code>$19</code>. Use Ctrl-G to open the location for a Build diagnostic. Resolve dependent units and recompile, then use Ctrl-O to save a working DLL on the configured drive. In a fresh session, Ctrl-L can load a saved dependency closure. <a href="editor.html#diagnostics">Shell keys and diagnostic meanings</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

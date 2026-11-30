@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Runtime Pascal in one session · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Runtime Pascal in one session"><link rel="stylesheet" href="../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../supereditor/index.html">Overview and downloads</a></li><li><a href="../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../supereditor/BUILD.html">Build and package</a></li><li><a href="../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../readyfs/index.html">Overview and downloads</a></li><li><a href="../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../dos64/index.html">Overview and downloads</a></li><li><a href="../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../dos64/BUILD.html">Build and tests</a></li><li><a href="../dos64/STATUS.html">Current status and limits</a></li><li><a href="../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../dos64/examples/index.html">Example applications</a></li><li><a href="../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../reusql/index.html">Overview and downloads</a></li><li><a href="../reusql/performance.html">Performance and staged queries</a></li><li><a href="../reusql/shell.html">Interactive shell</a></li><li><a href="../reusql/sql-language.html">SQL language</a></li><li><a href="../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../reusql/architecture.html">Architecture</a></li><li><a href="../reusql/memory-map.html">Memory map</a></li><li><a href="../reusql/public-api.html">Public API</a></li><li><a href="../reusql/storage-format.html">Storage format</a></li><li><a href="../reusql/export-format.html">Export format</a></li><li><a href="../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../c77/index.html">Overview and downloads</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="index.html">Overview and downloads</a></li><li><a href="guide.html" aria-current="page">Developer overview</a></li><li><a href="tutorial/README.html">Tutorial book</a></li><li><a href="reference/README.html">Language and editor reference</a></li><li><a href="architecture/README.html">Architecture and ABI</a></li><li><a href="build.html">Build and release</a></li><li><a href="gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../tiny21/index.html">Overview and downloads</a></li><li><a href="../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#boot-and-find-your-bearings">Boot and find your bearings</a></li><li><a href="#build-against-libraries-already-in-memory">Build against libraries already in memory</a></li><li><a href="#separate-source-types-from-binary-signatures">Separate source types from binary signatures</a></li><li><a href="#build-a-native-assembly-unit">Build a native assembly unit</a></li><li><a href="#what-reu-space-buys">What REU space buys</a></li><li><a href="#diagnose-a-session-in-order">Diagnose a session in order</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="guide.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="runtime-pascal-in-one-session">Runtime Pascal in one session</h1>
+<p>You bring Pascal and C64 experience. The additional ideas are a persistent library directory, a replaceable unit, and phase overlays. A <code>.PAS</code> source feeds the C64 compiler. A <code>.RPD</code> file carries a compiled, relocatable unit. The runtime can publish either one and connect compatible typed exports to callers already in the session.</p>
+<p><a href="../downloads/runtimepascal-module-session.d81">Download the demo disk</a> · <a href="tutorial/README.html">Tutorial book</a> · <a href="reference/README.html">Reference</a> · <a href="architecture/README.html">Architecture and ABI</a></p>
+<h2 id="boot-and-find-your-bearings">Boot and find your bearings</h2>
+<p>Attach the D81 to IEC drive 8 and enable the REU. The release was exercised under VICE with 128 KiB on standalone and with 128 KiB and 1 MiB for ReadyOS. ReadyOS uses the app&#39;s shared workspace reservation at 128 KiB. With an extra compiler bank, it can keep additional phase helpers and larger source available.</p>
+<pre><code class="language-basic">LOAD&quot;RPSTAND&quot;,8
+RUN
+</code></pre>
+<p>For ReadyOS, load <code>PREBOOT</code> instead and run it. The disk&#39;s launcher catalog starts Runtime Pascal. Ctrl-B returns to the launcher. Choose the Runtime Pascal entry again to resume the session.</p>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>At the shell</th>
+<th>In Edit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F2</td>
+<td>Load a named SEQ source</td>
+<td>Dispatch to the shell source command</td>
+</tr>
+<tr>
+<td>Ctrl-E</td>
+<td>Enter Edit</td>
+<td>Return to the shell</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>Build and publish the source buffer</td>
+<td>Build and return to the editor</td>
+</tr>
+<tr>
+<td>F3</td>
+<td>Run the selected unit</td>
+<td>Run it and display the result in the footer</td>
+</tr>
+<tr>
+<td>Ctrl-F</td>
+<td>Choose an export and enter scalar arguments</td>
+<td>Find text</td>
+</tr>
+<tr>
+<td>Ctrl-N</td>
+<td></td>
+<td>Find Next</td>
+</tr>
+<tr>
+<td>Ctrl-G</td>
+<td>Open the source diagnostic</td>
+<td>Move the caret to the diagnostic</td>
+</tr>
+<tr>
+<td>F8</td>
+<td>Select the next published unit</td>
+<td>Dispatch the selection command</td>
+</tr>
+<tr>
+<td>F6</td>
+<td>Release all linked execution RAM</td>
+<td>Dispatch the release command</td>
+</tr>
+<tr>
+<td>Ctrl-O</td>
+<td>Save the selected DLL</td>
+<td>Dispatch the save command</td>
+</tr>
+<tr>
+<td>Ctrl-L</td>
+<td>Load a DLL and its missing dependencies</td>
+<td>Dispatch the load command</td>
+</tr>
+</tbody></table>
+<p>Shell help names the commands. Hexadecimal offsets in the editor count source bytes after normalization. Successful Build leaves the caret at its prior offset. A source error moves the caret to the reported location. F3 can still run the previous published DLL after a failed Build. The <a href="reference/editor.html#cursor-editor">editor reference</a> covers source save, safe update, reload and selection.</p>
+<h2 id="build-against-libraries-already-in-memory">Build against libraries already in memory</h2>
+<p>For a cold example, press Ctrl-L and enter <code>CHECKD.RPD</code> on the demo disk. Then press F3. <code>$42</code> is hexadecimal 66. <code>CHECKD</code> calls <code>D.Value()</code> twice. <code>D</code> in turn calls the <code>Value</code> export of <code>A</code>, <code>B</code>, and <code>C</code>, and <code>B</code> also calls <code>A</code>.</p>
+<pre><code class="language-text">CHECKD ──► D ──────► C
+           ├───────► B ───► A
+           └──────────────► A
+</code></pre>
+<p>To recreate the graph live, build <code>A.PAS</code>, <code>B.PAS</code>, <code>C.PAS</code>, <code>D.PAS</code>, and <code>CHECKD.PAS</code> in that order. <code>CHECKD</code> returns <code>$40</code>. The original <code>D</code> adds one to <code>10 + 12 + 9</code>. For a change, load <code>D.PAS</code> with F2, open Ctrl-E, change the last <code>+ 1</code> to <code>+ 2</code>, then press F1. Run <code>D</code> in Edit for <code>$21</code>. Return to the shell and select <code>CHECKD</code> with F8. It now returns <code>$42</code>. The source edit can stay in memory. The provider&#39;s unit name, export names, and typed signatures remain compatible, so the existing caller continues to use its original import.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> D;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> byte;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> byte;
+<span class="hljs-keyword">begin</span>
+  Value := A.Value() + B.Value() + C.Value() + <span class="hljs-number">2</span>
+<span class="hljs-keyword">end</span>;
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Try a broken expression and press F1. An editor <code>ERROR $02</code> is a syntax error. The last working <code>D</code> is still published. Replacing the exported <code>Value</code> result from <code>byte</code> to <code>word</code> while it has dependent callers is an ABI change. The runtime can diagnose incompatible replacements even when the source itself parses. The caller can keep running after either rejection.</p>
+<p>F6 reclaims linked CPU pages. Running <code>CHECKD</code> again restores the graph from the REU cache. A fresh boot starts with an empty library. Ctrl-L reads the saved <code>.RPD</code> graph from disk to populate it again. Ctrl-O saves the selected unit. For a new disk bundle, save each unit in the graph under its unit name with <code>.RPD</code>. The demo includes these saved objects.</p>
+<p><a href="examples/d.pas">Original D source</a> · <a href="examples/d2.pas">Compatible replacement</a> · <a href="examples/checkd.pas">Independent caller</a> · <a href="gallery.html">Screen-by-screen walkthrough</a></p>
+<h2 id="separate-source-types-from-binary-signatures">Separate source types from binary signatures</h2>
+<p>An interface declares what other units can call. A compiled import contains a unit name, an export name, and information about the expected signature. The linker matches that shape before it can bind the call. Private routine names, statements, locals, and optimizer choices are implementation details. Public capacities and nominal type identities can participate in compatibility checks. Two fixed arrays with matching storage size can still have different declared bounds.</p>
+<p>For example, a type declared as <code>Level = 1..9</code> works for a private parameter or result. An ordinary public <code>SetLevel(x: word): word</code> can check <code>x</code> by assigning it to a unit-level <code>Level</code> variable. A public <code>SetLevel(x: Level): Level</code> would require that ordinal identity and bounds to travel in the DLL signature and be checked on replacement. This release defers public ordinal signatures and reports the declaration as unsupported.</p>
+<p>In calls, byte and word values use typed machine representations. Managed forms such as bounded strings, fixed array values, native scalar references, and supported Record values carry additional shape or lifetime information. Source-level calls keep these details implicit. Native Assembly exposes named ABI directives so a routine can use the declared shape without hand-assembling every frame access. See the <a href="architecture/calling.html">calling convention</a> before mixing raw stack operations with those directives.</p>
+<h2 id="build-a-native-assembly-unit">Build a native assembly unit</h2>
+<p>The <code>assembly unit</code> marker selects the native assembler for a whole DLL. The interface still uses familiar type declarations. For instance, the packaged <code>NATIVE.PAS</code> exports a byte-valued function.</p>
+<pre><code class="language-asm">assembly unit Native;
+interface
+function Value: byte;
+implementation
+function Value: byte;
+    lda #$29
+    clc
+    adc #1
+.endroutine
+end.
+</code></pre>
+<p>Build <code>NATIVE.PAS</code> and press F3 for <code>$2A</code>. Build <code>ASMUSE.PAS</code> and run it for <code>$2B</code>. Its Pascal body calls <code>Native.Value()</code> and adds one. Change the native immediate to <code>#$2A</code>, rebuild it, and run the existing Pascal caller again for <code>$2C</code>. You can also build <code>NATPAS.PAS</code> as a Pascal replacement for the native provider. The name and export shape still govern whether the caller accepts the replacement.</p>
+<p>The reverse direction uses the same binding. Build <code>ABIMATH.PAS</code>, <code>ASMCALL.PAS</code>, and <code>ABICALL.PAS</code>, in that order. <code>ASMCALL</code> is a native bridge that invokes a Pascal provider and uses a local stack value, typed arguments, and <code>.return</code>. The final Pascal caller returns <code>$FFED</code>. Use the <a href="tutorial/07-assembly.html">Assembly tutorial</a> for the complete lab and the <a href="reference/assembly.html">assembler reference</a> for operand and directive forms.</p>
+<p><a href="examples/native.pas">Native provider</a> · <a href="examples/asmuse.pas">Pascal caller</a> · <a href="examples/asmcall.pas">Assembly bridge</a> · <a href="examples/natpas.pas">Pascal replacement</a></p>
+<h2 id="what-reu-space-buys">What REU space buys</h2>
+<pre><code class="language-text"> Edit source ──► Parse ──► Emit ──► validate and publish ──► REU canonical DLLs
+      ▲                                                    │
+      │                         stable export gate        ▼
+      └────────── command returns ◄────────────── Run ◄── placement and relocation
+</code></pre>
+<p>The phases reuse common CPU windows at command boundaries. An on-demand phase reads its own code or tables into workspace. Source, mutable module data, allocator records and canonical DLL data each have different storage lifetimes. A runtime pointer to C64 data and a Heap handle for an REU allocation are different kinds of value. REU data moves through explicit DMA. The runtime can lend CPU pages to another phase while retaining a copy of compiled DLLs and applicable live data. It reloads and relocates canonical code when control returns to Run.</p>
+<p><code>State</code> and <code>Far</code> provide small session counters in CPU memory and REU. Heap exposes opaque handles with checked bounds and Buffer can move blocks. A handle acquired by one DLL can be used by another when the application explicitly shares it. Reachability analysis drops unused private routines and their provider references. The compiler keeps all exports. The runtime resolves the selected unit&#39;s reachable dependencies before running it. See the <a href="architecture/README.html">runtime and ABI guide</a> for lifetimes, replacement timing, cache validation, and memory budgets.</p>
+<h2 id="diagnose-a-session-in-order">Diagnose a session in order</h2>
+<ol>
+<li><strong>Source.</strong> Use Ctrl-G after a syntax or type error. Read the source offset and check the unit name, declared export, array bounds, or expected string capacity.</li>
+<li><strong>Library directory.</strong> Check that the provider is published before building its caller. Ctrl-W lists DLLs. If you already have compiled files, use Ctrl-L to load their graph from the same drive.</li>
+<li><strong>Signature.</strong> Compare the complete declaration on both sides. Replace a provider with the same exported shape or update the caller and provider together through an explicit rebuild sequence.</li>
+<li><strong>Run.</strong> Use Ctrl-F to choose the intended export and supply word values as hexadecimal. Watch for a runtime range, pointer or resource error after the export starts.</li>
+<li><strong>Disk and memory.</strong> Try F6 followed by F3 to isolate linked placement from library publication. Then try a fresh Ctrl-L session with the complete saved closure. Read the <a href="reference/editor.html#diagnostics">error reference</a> when a reported code identifies a different layer.</li>
+</ol>
+<p>Continue with the <a href="tutorial/README.html">tutorial book</a> to build each layer yourself, or use the <a href="reference/README.html">reference</a> for a single operation.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../README.html">Build and publishing</a></footer></body></html>

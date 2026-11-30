@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>8. Relocate, relax and expand Assembly · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 8. Relocate, relax and expand Assembly"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#store-target-addresses-symbolically">Store target addresses symbolically</a></li><li><a href="#choose-a-strict-branch-or-a-relaxable-branch">Choose a strict branch or a relaxable branch</a></li><li><a href="#expand-a-small-macro-with-local-labels">Expand a small macro with local labels</a></li><li><a href="#select-or-repeat-emitted-code">Select or repeat emitted code</a></li><li><a href="#share-a-seq-macro-library">Share a SEQ macro library</a></li><li><a href="#keep-only-reachable-bodies-and-data">Keep only reachable bodies and data</a></li><li><a href="#exercises-and-checks">Exercises and checks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="08-assembly-tools.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="8-relocate-relax-and-expand-assembly">8. Relocate, relax and expand Assembly</h1>
+<p><a href="07-assembly.html">Previous chapter</a> · <a href="README.html">Workshop map</a> · <a href="09-capstone.html">Next chapter</a></p>
+<p>A Runtime Pascal DLL can occupy a different CPU address after F6, after loading from disk, or when another DLL already owns its previous pages. This chapter shows how to write code and tables whose addresses move with them, reach a distant label, reuse source macros, and keep the emitted object small.</p>
+<h2 id="store-target-addresses-symbolically">Store target addresses symbolically</h2>
+<p>Build <a href="../examples/asmaddr.pas">ASMADDR.PAS</a>. It declares unit <code>Image</code>. Run it for <code>$2A</code>, press F6, and run it again for <code>$2A</code>. F6 forces restore. The allocator can reuse the same page if nothing else takes it. You can perform a cold load from disk in a different load order to exercise a different layout.</p>
+<p>The example uses the same target in three forms.</p>
+<pre><code class="language-asm">Vector: .word Data+1
+Span:   .byte Data-Vector
+        ; Further down, in executable code
+        lda #&lt;Data+1
+        cmp Vector
+        bne Bad
+        lda #&gt;Data+1
+        cmp Vector+1
+        bne Bad
+</code></pre>
+<p><code>.word Data+1</code> keeps an address to patch when the DLL is placed. The two projections load the low and high bytes of the full <code>Data+1</code> expression. In particular, calculate the addition before selecting the high byte. <code>Data-Vector</code> is a distance within the same routine. Both labels move by the same amount, so that distance is already known. The test returns zero if the loaded bytes disagree with the stored word. Finally, <code>lda Data-1,x</code> with X equal to 2 reads the second data byte, 42.</p>
+<pre><code class="language-text">canonical address      page-aligned base   linked address
+Data + 1         +     selected CPU base   = address of the second byte
+
+Data - Vector    =     the same distance before and after placement
+</code></pre>
+<p>Local labels are scoped to a routine. An absolute instruction operand or a stored word can keep a relocation for a label. An immediate needs an explicit low or high projection if it depends on a movable label. Use symbolic addresses inside the DLL even if a debugger shows the same placement across several runs. A numeric operand is appropriate for a deliberate fixed machine address or a numeric constant.</p>
+<h2 id="choose-a-strict-branch-or-a-relaxable-branch">Choose a strict branch or a relaxable branch</h2>
+<p>Build <a href="../examples/asmbranch.pas">ASMBRANCH.PAS</a>. The code loads zero and takes <code>.beq Target</code> over 128 data bytes. A plain <code>beq Target</code> has a signed-byte displacement measured from the byte after the instruction. Its forward range is 0 through 127 and its backward range is −128 through −1. The dotted form can widen. This example produces the effective sequence below and returns <code>$2A</code>.</p>
+<pre><code class="language-asm">    bne Skip
+    jmp Target
+Skip:
+    ; original intervening bytes
+</code></pre>
+<p>The dotted form stays two bytes if it fits. A long form takes five bytes and uses a relocation for the absolute JMP. The inverse branch tests the same flags and jumps just over the JMP when the requested condition is false. Multiple branches can affect one another as the body grows. The assembler recalculates layout and checks strict branches against the final offsets. Treat the final body size and relocation count as the object budget.</p>
+<p>Try replacing <code>.beq</code> with <code>beq</code>. Build should reject the distance, locate the branch, and leave the original DLL callable for <code>$2A</code>. Remove one data byte and the forward displacement becomes 127, so the corresponding strict branch can build. For the long branch, keep the dotted spelling so an extra byte in a table doesn&#39;t break it. Use a strict branch when an exact two-byte instruction matters and check its reach after edits.</p>
+<h2 id="expand-a-small-macro-with-local-labels">Expand a small macro with local labels</h2>
+<p>Build <a href="../examples/abimath.pas">ABIMATH.PAS</a>, then <a href="../examples/asmmac.pas">ASMMAC.PAS</a>. This time the assembly code invokes a macro carrying two operands. Read the definitions of <code>AddPair</code> and <code>Add</code> next to the call.</p>
+<pre><code class="language-asm">    .mcall AddPair, #20, #21
+
+    .macro AddPair 2
+        .mcall Add, \1
+        .mcall Add, \2
+    .endmacro
+
+    .macro Add 1
+        .call Math.Add, Total, \1
+        .bne @@Save
+        nop
+        @@Save: .store Total
+    .endmacro
+</code></pre>
+<p>The number after the macro name is its parameter count. <code>\1</code> and <code>\2</code> substitute the written operands, including the immediate prefix. Each expansion of <code>Add</code> gets its own label for <code>@@Save</code>, so the two branches and their labels stay paired. <code>Total</code> starts at 1. The final result is 1 + 20 + 21 = 42, or <code>$002A</code>.</p>
+<p>A macro expands source during Build. It consumes space in each expanded machine-code site. Use an ordinary routine call for large shared behavior or when an argument is a live value to compute at runtime. Use a macro where substitution, repeated instruction patterns, or local labels make the source easier to read.</p>
+<p>Replace the inner <code>nop</code> with an unknown mnemonic to try a diagnostic from expanded source. The shell can identify the definition&#39;s source offset and Ctrl-G locates the outer invocation. Repair the definition, rebuild, and run again. The old <code>AsmMac</code> DLL remains callable during the failed attempt.</p>
+<h2 id="select-or-repeat-emitted-code">Select or repeat emitted code</h2>
+<p>Build <a href="../examples/asmctl.pas">ASMCTL.PAS</a> for <code>$2A</code>. It starts with A equal to 7. Its enabled arm repeats an addition of 7 five times. The disabled arm and a zero-count repeat both omit their invalid calls.</p>
+<ul>
+<li><code>.if Value</code>, <code>.else</code>, and <code>.endif</code> select on a resolved nonzero or zero build-time value.</li>
+<li><code>.repeat Count</code> and <code>.endrep</code> repeat a block during expansion. The documented count range is 0–255, subject to expansion and object limits.</li>
+<li><code>.assert Value</code> requires a nonzero value during the build. Use it for an assumption the compiler can check before emitting code.</li>
+</ul>
+<p>Control operands can refer to Pascal constants or substituted macro parameters. Branch labels whose final offsets depend on emitted code are resolved later. Keep repeats short and measure emitted bytes alongside the source length.</p>
+<h2 id="share-a-seq-macro-library">Share a SEQ macro library</h2>
+<p>Put <a href="../examples/sample.mac">SAMPLE.MAC</a> and <a href="../examples/asmlib.pas">ASMLIB.PAS</a> on the same drive. Build <code>ASMLIB.PAS</code> to load the macro definitions and run <code>MacLib</code> for <code>$2A</code>. The relevant lines are <code>.mlib sample.mac</code> and <code>.mcall AddMany, #9, 4</code>. The library asserts a nonzero count, repeats the nested macro, and contributes 9 each time to the starting value 6.</p>
+<p>Load <code>SAMPLE.MAC</code> as source with F2. In Edit replace <code>.repeat \2</code> with <code>.repeat 3</code>, exit with RUN/STOP and update that file with Ctrl-K on a writable disk. Run the old <code>MacLib</code> if you want to confirm that it still returns <code>$2A</code>. Reload and build <code>ASMLIB.PAS</code>; the new result is 6 + 3 × 9 = 33, or <code>$21</code>. You can obtain the same result in a separate experiment by restoring the library and changing the macro call&#39;s repeat count from 4 to 3.</p>
+<p>Saving the published DLL writes expanded code, its metadata, and ordinary runtime dependencies. <code>SAMPLE.MAC</code> is a Build dependency. Try a cold session with <code>MACLIB.RPD</code> on a test copy of the disk from which you have removed the two source files. Ctrl-L can load the DLL and F3 returns <code>$21</code>. Keep the source and library together on the development disk if you want to rebuild.</p>
+<h2 id="keep-only-reachable-bodies-and-data">Keep only reachable bodies and data</h2>
+<p>Build <a href="../examples/asmdsp.pas">ASMDSP.PAS</a>, whose unit is <code>Dispatch</code>. <code>Value</code> jumps through its local table to a private <code>Route</code> function. That routine jumps through a second table to <code>Result</code>. Both tables and both private routines remain reachable. A different private routine that calls an unavailable provider is discarded. Build and run for <code>$2A</code>; F6 and another Run give the same value.</p>
+<pre><code class="language-asm">    jmp (First)
+First: .word &amp;Route
+</code></pre>
+<p>The ampersand identifies a routine or named data block in a symbolic expression. That creates a reachability edge in addition to a relocatable address. An indirect jump only knows where to go at runtime. Its data entry tells the compiler which linked routine must remain.</p>
+<p>Build <a href="../examples/datatab.pas">DATATAB.PAS</a>. Its <code>data Vectors</code> block retains <code>Answer</code> and the returned value is again <code>$2A</code>. Another named table <code>Unused</code> points to a private routine with an unresolved external dependency. The unused table and its dependency are omitted. Change its table entry to <code>.byte 256</code> and Build rejects the invalid byte even though the table is unreachable. The assembler validates source declarations and encoding before deciding which bodies and imports to retain. A unit&#39;s exports are the roots of that decision.</p>
+<p>Build <a href="../examples/triminit.pas">TRIMINIT.PAS</a>, then <a href="../examples/trimuse.pas">TRIMUSE.PAS</a>. The Pascal caller returns <code>$BF00</code> from the Assembly provider&#39;s array word <code>$1234</code>, public variable <code>$ABCD</code>, and REU word <code>$00FF</code>. Unused private declarations and the omitted routine&#39;s data initializers leave room in the object. Keep your actual API observable through one or more public routines so the compiler can identify the values and code the application needs.</p>
+<h2 id="exercises-and-checks">Exercises and checks</h2>
+<table>
+<thead>
+<tr>
+<th>Exercise</th>
+<th>Expected check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>In <code>Image</code>, change the second byte in <code>Data</code> from 42 to 43.</td>
+<td>Both address checks still pass and the library returns <code>$2B</code>.</td>
+</tr>
+<tr>
+<td>Count the forward range in <code>Branch</code> with 127 and 128 intervening bytes.</td>
+<td>The strict branch can jump 127 bytes. The 128-byte case needs the dotted branch or a change to layout.</td>
+</tr>
+<tr>
+<td>In <code>AsmMac</code>, call <code>AddPair</code> with <code>#10, #30</code>.</td>
+<td>Both private labels still resolve, and the sum becomes <code>$0029</code>.</td>
+</tr>
+<tr>
+<td>Try <code>.assert 0</code> in the taken arm of a macro, then move it to a disabled arm.</td>
+<td>The taken arm errors at Build. The disabled arm contributes no assertion.</td>
+</tr>
+<tr>
+<td>In <code>DataTab</code>, replace <code>.word &amp;Answer</code> by an immediate numeric code address.</td>
+<td>The table no longer expresses a dependency on <code>Answer</code>. Undo the change before running and use a symbolic entry for the movable target.</td>
+</tr>
+</tbody></table>
+<p><a href="09-capstone.html">Next chapter</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

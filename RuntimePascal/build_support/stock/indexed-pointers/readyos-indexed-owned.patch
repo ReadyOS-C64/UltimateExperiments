@@ -1,0 +1,228 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -789,6 +789,18 @@
+ frame_packed_size = $80
+ indexed_run_ram = frame_packed_ram+frame_packed_size
+ indexed_run_end = frame_arena_ram
++; Preserve the last owned archive and the borrowed Record helper.
++owned_record_implicit_backup_reu = record_pointer_archive_reu+body_archive_stride
++indexed_owned_stock_reu = owned_record_implicit_backup_reu+record_implicit_pages*$100
++indexed_owned_gateway_reu = indexed_owned_stock_reu+$200
++indexed_owned_seed_ram = app_high_ram
++indexed_owned_seed_bytes = $300
++indexed_gateway_stage = run_provider_packed_end-$100
++indexed_gateway_ram = buffer_gate_image+run_support_size
++!if indexed_owned_gateway_reu+$100 > $10000 {
++    !error "indexed checkout exceeds the owned-bank tail"
++}
++
+ comparison_run_stock_reu = frame_packed_reu+frame_packed_size
+ access_frame_index = frame_packed_ram
+ allocate_packed_frame = frame_packed_ram+3
+@@ -1915,6 +1927,9 @@
+ !if boot_high_stage+library_disk_ram-compiler_high_ram > parse_lookup_ram { !error "cold high staging overlaps parked Parse lookup memory" }
+ !if (boot_stage < app_high_ram) | (boot_stage+end_tail_seed-seed_runner > app_high_end) { !error "cold Run staging leaves the app-high page" }
+ !if boot_load_limit > boot_stage { !error "launch input overlaps cold Run staging" }
++!if indexed_owned_seed_ram+indexed_owned_seed_bytes > boot_stage {
++    !error "indexed bootstrap stock overlaps the cold Run staging page"
++}
+ !if parse_helpers_end > boot_stage { !error "cold staging overlaps the Parse helper destination" }
+ !if boot_mid_stage+array_upper_ram-for_parser_ram > source_extension { !error "cold BASIC helper staging exceeds source pages" }
+ !if boot_upper_stage+$200 > extended_ram { !error "cold upper helper staging exceeds the source aperture" }
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -64,6 +64,19 @@
+ 
+     jsr unpack_block
+     jsr seed_owned_comparison_parser
++    jsr unpack_block            ; stage the indexed Run seed before the helper copies
++    lda parser_helpers_bank
++    cmp #$ff
++    beq +
++    lda #>indexed_owned_stock_reu
++    jsr source_reu_setup
++    lda #>indexed_owned_seed_ram
++    sta dma_c64+1
++    lda #>indexed_owned_seed_bytes
++    sta dma_len+1
++    lda #$90
++    jsr dma
+++
+ !if host_seed_file { jsr select_frame_snapshot }
+     jsr unpack_boot_block
+     lda #<boot_stage
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -275,22 +275,20 @@
+     sta providers_to_load
+     and #$ff-(provider_vars|provider_array)
+     beq .mark_active
++    lda providers_to_load
++    and #%0011
++    beq +
+     lda active_providers
+     and #%0011
+     bne +
+-    lda providers_to_load
+-    and #%0011
+-    beq +
+-    lda #0
+     sta near_counter
+     sta near_counter+1
+-+   lda active_providers
+++   lda providers_to_load
++    and #%1100
++    beq +
++    lda active_providers
+     and #%1100
+     bne +
+-    lda providers_to_load
+-    and #%1100
+-    beq +
+-    lda #0
+     sta far_counter
+     sta far_counter+1
+     lda #$90
+@@ -336,7 +334,23 @@
+ indexed_activation_site:
+     lda required_heap_providers
+     and #provider_array_indexed
+-    bne provider_stock_failure
++    beq .ready_to_run
++    bit active_heap_providers
++    bne .ready_to_run
++    ldx parser_helpers_bank
++    inx
++    beq provider_stock_failure
++    lda #>indexed_owned_gateway_reu
++    jsr source_reu_setup
++    lda #>indexed_gateway_stage
++    sta dma_c64+1
++    inc dma_len+1
++    lda #$91
++    jsr dma
++    jsr unpack_checked_provider
++    bcs .done
++    jmp indexed_gateway_ram
++.ready_to_run:
+     clc
+ .done:
+     rts
+@@ -350,6 +364,7 @@
+     lda #$91
+     jsr transfer_phase_data
+ }
++unpack_checked_provider:
+     ldx #>run_provider_packed_end
+     jsr checksum_through_page
+     bne .damaged
+@@ -362,25 +377,8 @@
+ ; Share the DMA descriptor machinery with the loader. This bounce word is
+ ; scratch and is written back immediately by a mutation.
+ far_transfer:
+-    pha
+-    lda #<far_counter
+-    sta dma_c64
+-    lda #>far_counter
+-    sta dma_c64+1
+-    lda #<far_counter_reu
+-    sta dma_reu
+-    lda #0
+-    sta dma_len+1
+-    lda host_reu_page
+-    clc
+-    adc #>far_counter_reu
+-    sta dma_reu+1
+-    lda host_reu_bank
+-    sta dma_reu+2
+-    lda #2
+-    sta dma_len
+-    pla
+-    jmp dma
++    ldx #dispatch_far_counter
++    jmp transfer_dispatch_data
+ 
+ providers_to_load: !byte 0
+ !if public_array_native = 0 {
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -63,6 +63,9 @@
+     !word word_copy_suspend_ram,word_copy_stock_reu,word_copy_stock_bytes
+ dispatch_frame_shadow_end = *-dispatch_descriptors
+ 
++dispatch_far_counter = *-dispatch_descriptors
++    !word far_counter,readyos_tail+far_counter_reu,2
++
+ dispatch_emit_finalize = *-dispatch_descriptors
+     !word emit_finalize_ram,emit_finalize_reu,emit_finalize_bytes
+ dispatch_asm_typed_schema = *-dispatch_descriptors
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,12 +11,12 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cda
+-                    host_resident_tail_bytes = $d06
++                    host_resident_head_bytes = $ce5
++                    host_resident_tail_bytes = $cfb
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+-                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+44
++                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+52
+                     !if intern_typed_imports {
+-                        host_shell_token_bytes = $36e
++                        host_shell_token_bytes = $368
+                     } else {
+                         host_shell_token_bytes = $298-2*public_pointer_var_calls
+                     }
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -83,7 +83,7 @@
+     ldx parser_helpers_bank
+     inx
+     beq .bankless
+-    lda #>(record_pointer_archive_reu+body_archive_stride)
++    lda #>owned_record_implicit_backup_reu
+     jsr select_implicit_record_tool
+     lda parser_helpers_bank
+     sta dma_reu+2
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -230,7 +230,7 @@
+     return checked_header(stock[begin:begin + size], capacity, 0)
+ 
+ 
+-def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None, frame_packed_seed=None, record_stock=None, record_schema_seed=None, qualifier_recovery=b""):
++def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None, frame_packed_seed=None, record_stock=None, record_schema_seed=None, qualifier_recovery=b"", indexed_owned_seed=None):
+     file_index = symbols.get("boot_file_seed")
+     if (record_schema_seed is None) != ("schema_stage_ram" not in symbols):
+         raise ValueError("Record validator input must match the bootstrap configuration")
+@@ -685,6 +685,15 @@
+     if comparison_end > origin + len(packed):
+         raise ValueError("Cold comparison staging overlaps its compressed input")
+     packed.extend(cold_stock)
++    if "indexed_owned_seed_ram" in symbols:
++        target = symbols["indexed_owned_seed_ram"]
++        size = symbols["indexed_owned_seed_bytes"]
++        if indexed_owned_seed is None or len(indexed_owned_seed) != size:
++            raise ValueError("Indexed owned Run stock has the wrong seed size")
++        wire = struct.pack("<H", target) + pack_block(indexed_owned_seed)
++        if unpack_stream_block(wire, 2) != (indexed_owned_seed, len(wire)):
++            raise ValueError("Indexed owned Run seed changes decoded bytes")
++        packed.extend(wire)
+     packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2
+     arena_size = symbols["frame_arena_size"]
+     pair_size = symbols["frame_string_pair_bytes"]
+@@ -935,7 +944,11 @@
+     schema_qualifier = checked_header(qualifier_wire, 256 * symbols["qualified_stock_pages"], 0)
+     record_stock = read_record_stock(args.record_stock, args.record_symbols,
+                                      stock_start if schema_publisher is not None else None, schema_qualifier)
+-    packed = pack_boot(raw, symbols, seed_file=seed_file,
++    indexed = None
++    if "indexed_owned_seed_ram" in symbols:
++        seed = args.raw.with_name("indexed-owned-seed.bin")
++        indexed = seed.read_bytes()
++    packed = pack_boot(raw, symbols, seed_file=seed_file, indexed_owned_seed=indexed,
+                        comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes(),
+                                      frame_packed_seed=args.frame_packed_seed.read_bytes(),
+                        record_stock=record_stock, qualifier_recovery=recovery,

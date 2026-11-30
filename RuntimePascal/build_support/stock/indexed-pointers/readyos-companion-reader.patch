@@ -1,0 +1,52 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -1,10 +1,11 @@
+-; Read the checked comparison and record tools through the launch
+-; device at cold start and after a bankless launcher resume.
+-!zone load_comparison_file
++; The caller supplies a name and a freshly staged reader. The reader
++; closes the channel. For the compiler stock the next packet follows.
++!zone comparison_file
+ load_comparison_file:
+     lda #.end_name-.name
+     ldx #<.name
+     ldy #>.name
++read_companion_file:
+     jsr $ffbd
+     jsr host_source_drive
+     lda #2
+@@ -23,6 +24,7 @@
+     inc .store+2
+ +   jsr $ffb7
+     ldx .store+2
++.limit:
+     cpx #>comparison_disk_end
+     beq .last
+     tay
+@@ -31,12 +33,15 @@
+ .last:
+     cmp #0
+     bne .close
+-    lda #0
+-    sta dma_c64
++    ; This channel remains open across both companion packets.
++    ldy #0
++    sty dma_c64
++.checksum_page:
+     lda #>comparison_disk_stage
+     sta dma_c64+1
+     jsr checksum_through_page
+     bne .close
++install_companion_file:
+     jsr install_comparison_stock
+     jsr resume_asm_loader_ram
+ .close:
+@@ -45,3 +50,8 @@
+     jmp $ffc3
+ .name: !text "RPCMPZ,S"
+ .end_name:
++companion_store_page = .store+2
++companion_end_page = .limit+1
++companion_checksum_page = .checksum_page+1
++companion_eoi = .last+1
++close_companion_file = .close

@@ -1,0 +1,389 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -60,6 +60,12 @@
+     ldx #2-hosted
+     jsr .copy_pages
+ !if hosted = 0 {
++!if pointer_postfix {
++    lda #>boot_flow_stage
++    ldy #>app_high_ram
++    ldx #boot_flow_pages
++    jsr .copy_pages
++}
+     lda #>boot_mid_stage
+     ldy #>for_parser_ram
+     ldx #(array_upper_ram-for_parser_ram)/$100
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -66,7 +66,11 @@
+     jsr qualified_signature
+     bcs .unknown
+ .return_type:
++!if pointer_postfix {
++    jmp pointer_condition_call_type
++} else {
+     jmp compile_return_type
++}
+ .known:
+     clc
+     rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1,6 +1,8 @@
+ !cpu 6510
+ !ifndef hosted { hosted = 0 }
+ !ifndef pointer_results { pointer_results = 0 }
++!ifndef pointer_postfix { pointer_postfix = 0 }
++!if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+ !ifndef public_array_wire { public_array_wire = 0 }
+ !if hosted & public_array_wire { !error "the experimental shape tool requires standalone backing" }
+ !source "src/usedlookup.asm"
+@@ -116,7 +118,7 @@
+ } else {
+     !if pointer_results {
+         ; Bank one below the assembler's macro-workspace backup.
+-        boolean_tool_reu = $5400
++        boolean_tool_reu = $5400-$100*pointer_postfix
+     } else {
+         boolean_tool_reu = $cd00
+     }
+@@ -336,6 +338,7 @@
+ local_stack_tag = $80
+ local_word_tag = $40
+ pointer_frame_tag = $40       ; use a frame slot for an owned handle in a pointer gate
++pointer_call_tag = $20        ; compute an owned handle by calling a private body
+ max_relocs = 32
+ max_packed_relocs = 64
+ legacy_imports = 8
+@@ -745,7 +748,9 @@
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+-boot_load_limit = library_disk_limit+$400*public_array_wire
++boot_load_limit = library_disk_limit+$400*public_array_wire+$200*pointer_postfix
++boot_flow_stage = $bc00
++boot_flow_pages = 2
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -868,7 +873,7 @@
+     !source "src/stringcharacter.asm"
+     !source "src/constantoperand.asm"
+     !source "src/scanexpect.asm"
+-    !source "src/parsecalltypes.asm"
++    !if pointer_postfix = 0 { !source "src/parsecalltypes.asm" }
+     !if public_array_wire {
+         !source "src/publicarrayparse.asm"
+     }
+@@ -1641,6 +1646,11 @@
+     }
+     !if pointer_results {
+         !source "src/privatepointerresult.asm"
++        !if pointer_postfix {
++            !source "src/pointerpostfix.asm"
++            !source "src/parsevarargument.asm"
++            !source "src/parsecalltypes.asm"
++        }
+         !source "src/parseexport.asm"
+     }
+ }
+@@ -1663,7 +1673,11 @@
+     !if boolean_tool_ram+boolean_tool_size+compare_tool_size > prepare_typed_run { !error "comparison loan overlaps typed Run" }
+ }
+ !if pointer_results {
+-    !if boolean_tool_ram+boolean_tool_size > prepare_typed_run { !error "compiler loan overlaps typed Run" }
++    !if pointer_postfix {
++        !if boolean_tool_ram+boolean_tool_size > array_payload_start { !error "compiler loan overlaps initializer code" }
++    } else {
++        !if boolean_tool_ram+boolean_tool_size > prepare_typed_run { !error "compiler loan overlaps typed Run" }
++    }
+     !if boolean_tool_reu+boolean_tool_size > asm_macro_backup_reu { !error "compiler loan overlaps macro workspace backing" }
+ } else {
+     !if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
+@@ -1701,7 +1715,13 @@
+ !word far_var_ram, seed_far_helpers, end_far_helpers-seed_far_helpers
+ !word compiler_key_ram, seed_compiler_keys, end_compiler_keys-seed_compiler_keys
+ !word boot_upper_stage, seed_record_init_helpers, record_init_helpers_size
+-!word app_high_ram, seed_app_high, app_high_size
++!if pointer_postfix {
++    !if (boot_flow_stage < compiler_high_ram) | (boot_flow_stage+boot_flow_pages*$100 > library_disk_ram) { !error "flow staging must precede the banked helper install" }
++    !word boot_flow_stage, seed_app_high, boot_flow_pages*$100
++    !word app_high_ram+boot_flow_pages*$100, seed_app_high+boot_flow_pages*$100, app_high_size-boot_flow_pages*$100
++} else {
++    !word app_high_ram, seed_app_high, app_high_size
++}
+ !word term_archive_ram, seed_term_archive, end_term_archive-seed_term_archive
+ !word editor_boot_stage+editor_size, seed_edit_extension, end_edit_extension-seed_edit_extension
+ !word editor_seed_ram, seed_editor_installer, end_editor_installer-seed_editor_installer
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -26,7 +26,11 @@
+     bne .store
+ .unit:
+     jsr lookup_unit_variable
++!if pointer_postfix {
++    bcs .call_target
++} else {
+     bcs .invalid
++}
+     lda var_kinds,x
+     and #var_array|var_pointer
+     cmp #var_pointer
+@@ -53,6 +57,19 @@
+     jsr mark_pointer_parameter
+     jsr implicit_pointer_operand
+     jmp .save
++!if pointer_postfix {
++.call_target:
++    jsr lookup_private_pointer_result
++    bcs .invalid
++    lsr
++    lsr
++    bit .operation
++    bmi +
++    jsr match_pointer_type
+++   ora .operation
++    jsr prepare_pointer_call_gate
++    jmp .save
++}
+ .invalid:
+     jmp pointer_syntax
+ .operation: !byte 0
+@@ -114,7 +131,16 @@
+     lda array_reference_id
+     bmi .borrowed_argument
+     cmp #pointer_frame_tag
+-    bcc +
++!if pointer_postfix {
++    bcs .frame_handle
++    cmp #pointer_call_tag
++    bcc +
++    jsr parse_pointer_handle_call
++    jmp .after_handle
++.frame_handle:
++} else {
++    bcc +
++}
+     eor #pointer_frame_tag|local_stack_tag
+ +
+     jsr append_variable_term
+@@ -314,7 +340,11 @@
+ !if pointer_results {
+     bcc +
+     jsr lookup_private_pointer_result
++!if pointer_postfix {
++    bcc .call_suffix
++} else {
+     bcc .suffix
++}
+     bcs .nil
+ +
+ } else {
+@@ -341,3 +371,7 @@
+ .hit:
+     clc
+     rts
++!if pointer_postfix {
++.call_suffix:
++    jmp probe_pointer_call_suffix
++}
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -851,6 +851,10 @@
+ .routine:
+     jsr lookup_routine
+     bcs .external
++!if pointer_postfix {
++    jmp parse_local_call_operand
++}
++parse_known_local_call:
+     tay
+     pha                         ; declared signature
+     lda lookup_index
+--- /dev/null
++++ b/src/parsevarargument.asm
+@@ -0,0 +1,7 @@
++parse_owned_var_argument:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr parse_var_unit_address
++    ldx #0
++    jmp save_term
+--- /dev/null
++++ b/src/pointerpostfix.asm
+@@ -0,0 +1,127 @@
++!zone parse_local_call_operand
++parse_local_call_operand:
++    tax
++    and #signature_type_mask
++    bne .ordinary
++    lda expression_type
++    and #signature_arity_mask
++    bne .ordinary
++    txa
++    pha
++    jsr compile_return_type
++    jsr private_pointer_pointee
++    tax
++    pla
++    bcs .known
++    lda expression_type
++    cmp #type_procedure
++    beq .write
++    txa
++    jsr require_operand_type
++    jmp prepare_pointer_call_gate
++.write:
++    txa
++    ora #$80
++    bne prepare_pointer_call_gate
++.ordinary:
++    txa
++.known:
++    jmp parse_known_local_call
++
++pointer_condition_call_type:
++    jsr compile_return_type
++    bcs +
++    jsr private_pointer_pointee
++    clc
+++   rts
++
++private_pointer_pointee:
++    jsr check_private_pointer_result
++    bcs +
++    lsr
++    lsr
++    clc
+++   rts
++
++; Keep the body ordinal while the Array gate reserves its own call key.
++prepare_pointer_call_gate:
++    pha
++    lda lookup_index
++    ora #pointer_call_tag
++    sta array_reference_id
++    pla
++    jmp prepare_pointer_operand
++
++!zone parse_pointer_handle_call
++parse_pointer_handle_call:
++    and #max_bodies-1
++    sta lookup_index
++    lda expression_type
++    pha
++    lda actual_signature
++    pha
++    lda term_count
++    pha
++    jsr .child
++    +punctuation '^'
++    pla
++    tax
++    pla
++    sta actual_signature
++    pla
++    sta expression_type
++    jmp end_argument_at_x
++.child:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    ldx lookup_index
++    lda header_high,x
++    jsr compile_typed_result
++    sta expression_type
++    lda body_types,x
++    jsr parse_known_local_call
++    ldx #0
++    jmp save_term
++
++; The comparison lookahead restores the source cursor after this probe.
++!zone probe_pointer_call_suffix
++probe_pointer_call_suffix:
++    jsr peek
++    cmp #'('
++    bne .suffix
++    ldx #1
++.advance:
++    jsr bump
++.read:
++    jsr peek
++    beq .miss
++    cmp #literal_quote
++    beq .quote
++    cmp #'('
++    beq .open
++    cmp #')'
++    bne .advance
++    dex
++    bne .advance
++    jsr bump
++    jsr peek
++.suffix:
++    cmp #'^'
++    beq .miss
++    clc
++    rts
++.open:
++    inx
++    bne .advance
++.miss:
++    sec
++    rts
++.quote:
++    txa
++    pha
++    jsr skip_string_literal
++    pla
++    tax
++    jmp .read
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -45,6 +45,7 @@
+     jsr lookup_routine
+     bcs .miss
+     jsr compile_return_type
++check_private_pointer_result:
+     cmp #private_result_byte_pointer
+     beq .found
+     cmp #private_result_word_pointer
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -137,7 +137,13 @@
+     jsr lookup_routine_local
+     bcc .local
+     jsr lookup_unit_variable
++!if pointer_postfix {
++    bcc +
++    jmp pointer_reference_term
+++
++} else {
+     bcs .bad
++}
+     lda var_kinds,x
+     and #var_external
+     bne .alias
+@@ -145,17 +151,11 @@
+     and slot_bits,x
+     bne .bad
+     jsr rewind_name
+-    lda #<.address
+-    ldy #>.address
++    lda #<parse_owned_var_argument
++    ldy #>parse_owned_var_argument
+     ldx #array_var_capture
+     jmp capture_pointer_argument
+-.address:
+-    lda current_term
+-    pha
+-    jsr reserve_term
+-    jsr parse_var_unit_address
+-    ldx #0
+-    jmp save_term
++!if pointer_postfix = 0 { !source "src/parsevarargument.asm" }
+ .qualified:
+     jmp compile_qualified_reference
+ .alias:

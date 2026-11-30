@@ -1,0 +1,416 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -934,18 +934,7 @@
+ key_run_export = 6
+ key_editor_find_next = 14
+ 
+-!macro kw .word {
+-    ldx #(.word-keywords)
+-    jsr expect_word
+-}
+-!macro try_kw .word {
+-    ldx #(.word-keywords)
+-    jsr match_word
+-}
+-!macro punctuation .char {
+-    lda #.char
+-    jsr expect_char
+-}
++!source "src/parsermacros.asm"
+ !if hosted = 0 {
+ * = $0801
+ !word basic_end
+@@ -986,38 +975,6 @@
+ !source "src/readyos_cold.asm"
+ !source "src/bootstrap_unpack.asm"
+ !source "src/bootstrap.asm"
+-
+-; Copied to the compiler bank before the cold launch bytes are reused.
+-seed_comparison_tool:
+-!pseudopc comparison_tool_ram {
+-    !source "src/stringexpressionrun.asm"
+-}
+-end_comparison_tool:
+-comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
+-!if comparison_tool_bytes > $200 { !error "comparison tool exceeds two backing pages" }
+-
+-; The last three aggregate pages are loaned over both Parse attempts.
+-seed_comparison_parse:
+-!pseudopc comparison_parse_ram {
+-    !source "src/compilecomparison.asm"
+-    !source "src/stringexpressioncmp.asm"
+-    !source "src/stringexpressionprobe.asm"
+-}
+-end_comparison_parse:
+-comparison_parse_bytes = end_comparison_parse-seed_comparison_parse
+-!if parse_source_arena+source_extension_pages*$100 > comparison_parse_ram { !error "comparison parser overlaps the extended source" }
+-!if comparison_parse_ram < array_data_ram { !error "comparison parser is outside the private array arena" }
+-!if end_comparison_parse > load_stage { !error "cold allocation scratch overlaps comparison stock" }
+-!if comparison_parse_reu+comparison_parse_bytes > comparison_tool_reu { !error "comparison Parse stock overlaps Run" }
+-!if comparison_parse_bytes > $300 { !error "comparison parser exceeds the three-page loan" }
+-!if comparison_parse_reu+comparison_parse_bytes > $10000 { !error "comparison parser exceeds the compiler bank" }
+-
+-seed_comparison_file:
+-!pseudopc comparison_file_ram {
+-    !source "src/comparisonfile.asm"
+-}
+-end_comparison_file:
+-!if end_comparison_file-seed_comparison_file + host_provider_token_bytes > $300 { !error "comparison file reader exceeds its snapshot" }
+ 
+ boot_stream:
+ 
+@@ -1573,7 +1530,6 @@
+ header_descriptor: !word 0
+ }
+ end_compiler_keys:
+-!if comparison_tool_ram+comparison_tool_bytes > access_far_reference { !error "comparison tool overlaps Run pointer helpers" }
+ seed_record_init_helpers:
+ !pseudopc record_init_helpers_ram {
+     !source "src/recordinitrows.asm"
+@@ -1641,7 +1597,6 @@
+ !if host_provider_limit_reu > asm_macro_backup_reu { !error "provider packet overlaps macro backup" }
+ !if comparison_disk_end > load_stage { !error "comparison file overlaps its reader" }
+ !if edit_arena_reu+array_arena_bytes > comparison_keys_reu { !error "Edit arena overlaps the owned key stock" }
+-!if comparison_keys_reu+comparison_tool_bytes > owned_record_stock_reu { !error "owned key stock overlaps record stock" }
+ !if owned_record_stock_reu+record_stock_bytes > buffer_backing_reu { !error "owned record stock overlaps buffer backing" }
+ !if (edit_arena_reu & $ff) | (edit_arena_reu+array_arena_bytes > $10000) { !error "editor arena crosses its REU bank" }
+ !if array_upper_ram+array_arena_bytes <> compiler_high_ram { !error "editor loan must cover exactly the aggregate arena" }
+@@ -1962,8 +1917,6 @@
+ !if public_pointer = 0 {
+     !if public_array_compiler_reu+public_array_compiler_bytes > host_resident_end-$1000 { !error "public array compiler exceeds resident shadow backing" }
+ }
+-; The callback runs after the Parse-only stock has moved out of launch RAM.
+-!if host_resident_stage < seed_comparison_parse { !error "resident restoration clobbers the cold bootstrap" }
+ }
+ 
+ !if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
+@@ -1979,33 +1932,10 @@
+ 
+ ; The packer writes the main REU seed as a prefix, then a compressed stream.
+ ; The first compressed block is staged for REU before RAM installation.
+-seed_record_pointer_tool:
+-!pseudopc record_pointer_tool_ram {
+-    !source "src/recordcompilation.asm"
+-}
+-end_record_pointer_tool:
+-record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+-!if record_pointer_tool_size > record_pointer_disk_bytes { !error "record stock exceeds its packet slice" }
+-
+-seed_local_record_tool:
+-!pseudopc local_record_tool_ram {
+-    !source "src/recordhooks.asm"
+-    !source "src/localrecordvalue.asm"
+-    !source "src/framerecordcopy.asm"
+-    !source "src/unitrecordcopy.asm"
+-    !source "src/rowrecordcopy.asm"
+-    !source "src/packedcomparisonparse.asm"
+-    !source "src/recordpointeremit.asm"
+-    !source "src/conditionrecordwidth.asm"
+-    !source "src/localrecordwidth.asm"
+-    !source "src/recordpointerparse.asm"
+-    !source "src/recordpointerhooks.asm"
+-    !source "src/recordpointerrow.asm"
+-    !source "src/localrecordpointer.asm"
+-    !source "src/localrecordroutes.asm"
+-}
+-end_local_record_tool:
+-local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
++; These entries are fixed by the separate record compiler seed.
++compile_with_record_tool = record_pointer_tool_ram
++install_comparison_stock = record_stock_install_ram
++
+ !if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$200 { !error "record staging exceeds the temporary Array helper loan" }
+ !if local_record_extra_reu <> record_pointer_archive_reu+body_archive_stride { !error "record extra stock must follow the relocated archive" }
+ !if comparison_disk_end > load_stage { !error "record installer exceeds the inactive overlay window" }
+@@ -2018,26 +1948,54 @@
+ !if asm_abi_backup_reu+asm_abi_backup_head_bytes > local_record_middle_reu { !error "record middle overlaps ABI buffer backup" }
+ !if local_record_middle_reu+local_record_middle_bytes > asm_abi_backup_tail_reu { !error "record middle overlaps ABI backup tail" }
+ !if asm_abi_backup_tail_reu+asm_abi_end-asm_abi_ram-asm_abi_backup_head_bytes > comparison_parse_reu { !error "ABI backup tail overlaps comparison stock" }
+-!if comparison_parse_reu+comparison_tool_bytes > comparison_app_parse_reu { !error "bankless comparison Run overlaps packed Parse" }
+ !if comparison_app_parse_reu+comparison_app_parse_capacity > local_record_tail_reu { !error "record tail overlaps packed comparison stock" }
+-!if asm_macro_backup_reu+comparison_parse_bytes > local_record_middle_reu { !error "comparison backup overlaps record stock" }
+ !if local_record_tail_reu+local_record_tail_bytes > comparison_parse_reu+comparison_stock_bytes { !error "record tail overlaps native macro text" }
+-!if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "decoded record tool overlaps routine archives" }
+ !if record_workspace_reu <> asm_macro_text_reu { !error "record backup must use the idle native expansion extent" }
+-!if record_workspace_reu+local_record_tool_bytes > host_parse_reu { !error "record backup overlaps the ReadyOS Parse snapshot" }
+-
+-seed_install_record_stock:
+-!pseudopc record_stock_install_ram {
+-    !source "src/installcomparison.asm"
+-}
+-end_install_record_stock:
+-!if record_stock_install_ram+end_install_record_stock-seed_install_record_stock > comparison_disk_end-2 { !error "record installer overlaps packet checksum" }
+-
+-
+ 
+ !if frame_arena_ram+frame_arena_size > branch_mode { !error "frame record transfer overlaps branch workspace" }
+ !if frame_arena_ram < buffer_decoded_ram+end_buffer_code-seed_buffer_code { !error "frame record transfer overlaps decoded Buffer" }
+ !if frame_arena_reu+frame_arena_size > $10000 { !error "frame record provider leaves its bank" }
++; Hosted bootstrap decodes these tools into the idle DLL buffer.
++seed_comparison_tool:
++!pseudopc comparison_tool_ram {
++    !source "src/stringexpressionrun.asm"
++}
++end_comparison_tool:
++comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
++!if comparison_tool_bytes > $200 { !error "comparison tool exceeds two backing pages" }
++
++; The last three aggregate pages are loaned over both Parse attempts.
++seed_comparison_parse:
++!pseudopc comparison_parse_ram {
++    !source "src/compilecomparison.asm"
++    !source "src/stringexpressioncmp.asm"
++    !source "src/stringexpressionprobe.asm"
++}
++end_comparison_parse:
++comparison_parse_bytes = end_comparison_parse-seed_comparison_parse
++!if parse_source_arena+source_extension_pages*$100 > comparison_parse_ram { !error "comparison parser overlaps the extended source" }
++!if comparison_parse_ram < array_data_ram { !error "comparison parser is outside the private array arena" }
++comparison_cold_stage = buffer_ram
++comparison_cold_parse = comparison_cold_stage+comparison_tool_bytes
++comparison_cold_end = comparison_cold_parse+comparison_parse_bytes
++!if comparison_cold_end > term_archive_ram { !error "cold comparison stock overlaps archive helpers" }
++!if comparison_parse_reu+comparison_parse_bytes > comparison_tool_reu { !error "comparison Parse stock overlaps Run" }
++!if comparison_parse_bytes > $300 { !error "comparison parser exceeds the three-page loan" }
++!if comparison_parse_reu+comparison_parse_bytes > $10000 { !error "comparison parser exceeds the compiler bank" }
++
++seed_comparison_file:
++!pseudopc comparison_file_ram {
++    !source "src/comparisonfile.asm"
++}
++end_comparison_file:
++!if end_comparison_file-seed_comparison_file + host_provider_token_bytes > $300 { !error "comparison file reader exceeds its snapshot" }
++
++!if comparison_tool_ram+comparison_tool_bytes > access_far_reference { !error "comparison tool overlaps Run pointer helpers" }
++!if comparison_keys_reu+comparison_tool_bytes > owned_record_stock_reu { !error "owned key stock overlaps record stock" }
++!if host_resident_stage_end > comparison_cold_stage { !error "resident restoration overlaps cold comparison staging" }
++!if comparison_parse_reu+comparison_tool_bytes > comparison_app_parse_reu { !error "bankless comparison Run overlaps packed Parse" }
++!if asm_macro_backup_reu+comparison_parse_bytes > local_record_middle_reu { !error "comparison backup overlaps record stock" }
++
+ boot_manifest:
+ !word boot_stream, seed_editor, end_provider_code-seed_editor
+ !word boot_stage, seed_runner, end_tail_seed-seed_runner
+@@ -2089,9 +2047,9 @@
+ }
+ }
+ }
+-!word 0, seed_record_pointer_tool, record_pointer_tool_size
+-!word 0, seed_local_record_tool, local_record_tool_bytes
+-!word 0, seed_install_record_stock, end_install_record_stock-seed_install_record_stock
++!word 0, seed_comparison_tool, comparison_tool_bytes
++!word 0, seed_comparison_parse, comparison_parse_bytes
++!word 0, seed_comparison_file, end_comparison_file-seed_comparison_file
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+ !if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -62,6 +62,7 @@
+     lda boot_seed_source_hi,x
+     sta ptr+1
+ 
++    jsr unpack_block
+     jsr seed_owned_comparison_parser
+     jsr unpack_boot_block
+     lda #<boot_stage
+@@ -261,9 +262,9 @@
+     lda host_reu_bank
+     sta dma_reu+2
+ +   sta comparison_bank
+-    lda #<seed_comparison_parse
+-    sta dma_c64
+-    lda #>seed_comparison_parse
++    lda #<comparison_cold_parse
++    sta dma_c64
++    lda #>comparison_cold_parse
+     sta dma_c64+1
+     lda #<comparison_parse_bytes
+     sta dma_len
+@@ -276,9 +277,9 @@
+ !if hosted {
+     ldx #phase_run
+     jsr overlay_cache_descriptor
+-    lda #<seed_comparison_tool
+-    sta dma_c64
+-    lda #>seed_comparison_tool
++    lda #<comparison_cold_stage
++    sta dma_c64
++    lda #>comparison_cold_stage
+     sta dma_c64+1
+     lda #$90
+     jsr dma
+--- /dev/null
++++ b/src/recordstockseed.asm
+@@ -0,0 +1,41 @@
++; The disk stock is assembled independently of the 16-bit app image.
++!source "app-layout.sym"
++!source "src/parsermacros.asm"
++
++* = 0
++seed_record_pointer_tool:
++!pseudopc record_pointer_tool_ram {
++    !source "src/recordcompilation.asm"
++}
++end_record_pointer_tool:
++record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
++!if record_pointer_tool_size > record_pointer_disk_bytes { !error "record stock exceeds its packet slice" }
++
++seed_local_record_tool:
++!pseudopc local_record_tool_ram {
++    !source "src/recordhooks.asm"
++    !source "src/localrecordvalue.asm"
++    !source "src/framerecordcopy.asm"
++    !source "src/unitrecordcopy.asm"
++    !source "src/rowrecordcopy.asm"
++    !source "src/packedcomparisonparse.asm"
++    !source "src/recordpointeremit.asm"
++    !source "src/conditionrecordwidth.asm"
++    !source "src/localrecordwidth.asm"
++    !source "src/recordpointerparse.asm"
++    !source "src/recordpointerhooks.asm"
++    !source "src/recordpointerrow.asm"
++    !source "src/localrecordpointer.asm"
++    !source "src/localrecordroutes.asm"
++}
++end_local_record_tool:
++local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
++!if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "decoded record tool overlaps routine archives" }
++!if record_workspace_reu+local_record_tool_bytes > host_parse_reu { !error "record backup overlaps the ReadyOS Parse snapshot" }
++
++seed_install_record_stock:
++!pseudopc record_stock_install_ram {
++    !source "src/installcomparison.asm"
++}
++end_install_record_stock:
++!if record_stock_install_ram+end_install_record_stock-seed_install_record_stock > comparison_disk_end-2 { !error "record installer overlaps packet checksum" }
+--- /dev/null
++++ b/src/parsermacros.asm
+@@ -0,0 +1,12 @@
++!macro kw .word {
++    ldx #(.word-keywords)
++    jsr expect_word
++}
++!macro try_kw .word {
++    ldx #(.word-keywords)
++    jsr match_word
++}
++!macro punctuation .char {
++    lda #.char
++    jsr expect_char
++}
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -200,7 +200,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], typed_tail, emit_tail
+ 
+ 
+-def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None):
++def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None, record_stock=None):
+     file_index = symbols.get("boot_file_seed")
+     if (seed_file is None) != (file_index is None):
+         raise ValueError("Seed file output must match the bootstrap configuration")
+@@ -308,6 +308,12 @@
+     def code_image(name):
+         return raw[symbols[f"seed_{name}"]-origin:symbols[f"end_{name}"]-origin]
+ 
++    comparison_stage = symbols["comparison_cold_stage"]
++    cold_comparison = code_image("comparison_tool") + code_image("comparison_parse")
++    comparison_end = comparison_stage + len(cold_comparison)
++    cold_stock = struct.pack("<H", comparison_stage) + pack_block(cold_comparison)
++    if unpack_stream_block(cold_stock, 2) != (cold_comparison, len(cold_stock)):
++        raise ValueError("Cold comparison stock does not round trip")
+     if comparison_file is not None:
+         parse = code_image("comparison_parse")
+         run = code_image("comparison_tool")
+@@ -317,11 +323,9 @@
+                 or unpack_stream_block(packed_parse, 2) != (parse, len(packed_parse))):
+             raise ValueError("Packed bankless comparison parser exceeds its extent or changes decoded bytes")
+         size = symbols["comparison_disk_bytes"]
+-        record_tool = code_image("record_pointer_tool")
++        record_tool, local_records, installer = record_stock
+         record_boundary = symbols["comparison_stock_bytes"]
+         record_capacity = symbols["record_stock_bytes"]
+-        local_records = code_image("local_record_tool")
+-        installer = code_image("install_record_stock")
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+         if unpack_stream_block(packed_records, 2) != (local_records, len(packed_records)):
+             raise ValueError("Packed record compiler changes decoded bytes")
+@@ -585,8 +589,9 @@
+             else:
+                 packed.extend(data)
+             continue
+-        if start in (symbols.get("seed_record_pointer_tool"), symbols.get("seed_local_record_tool"),
+-                     symbols.get("seed_install_record_stock"), symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
++        if start in (symbols["seed_comparison_tool"], symbols["seed_comparison_parse"],
++                     symbols["seed_comparison_file"], symbols.get("seed_asm_macro_control"),
++                     symbols.get("seed_typed_abi"),
+                      symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
+                      symbols.get("seed_public_pointer_tool"), symbols.get("seed_imported_routine_tool"),
+                      symbols.get("seed_import_signature_tool"), symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
+@@ -601,6 +606,8 @@
+                                                              symbols["seed_array_gates"], symbols["seed_compiler_keys"])):
+             continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
++        if target < comparison_end and comparison_stage < end:
++            raise ValueError("Bootstrap output overlaps staged comparison tools")
+         if start in (symbols["seed_term_archive"], symbols["seed_editor_installer"]):
+             late_code.append((target, data))
+             continue
+@@ -614,6 +621,9 @@
+         cpu_blocks.append((target, end, struct.pack("<H", target) + pack_boot_block(data)))
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
++    if comparison_end > origin + len(packed):
++        raise ValueError("Cold comparison staging overlaps its compressed input")
++    packed.extend(cold_stock)
+     packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2
+     if len(frame_arena_seed) != symbols["frame_arena_size"]:
+         raise ValueError("Frame copy seed length differs from the Run loan")
+@@ -653,6 +663,28 @@
+     return packed
+ 
+ 
++def read_symbols(path):
++    return {name: int(value, 16) for name, value in re.findall(
++        r"\b(\w+)\s*=\s*\$(\w+)", path.read_text())}
++
++
++def read_record_stock(image, layout):
++    data = image.read_bytes()
++    symbols = read_symbols(layout)
++    sections = []
++    offset = 0
++    for name in ("record_pointer_tool", "local_record_tool", "install_record_stock"):
++        start = symbols[f"seed_{name}"]
++        end = symbols[f"end_{name}"]
++        if not start == offset < end <= len(data):
++            raise ValueError("Record compiler seed regions disagree with their assembled sizes")
++        sections.append(data[start:end])
++        offset = end
++    if offset != len(data):
++        raise ValueError("Record compiler seed contains trailing bytes")
++    return sections
++
++
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("raw", type=Path)
+@@ -661,13 +693,15 @@
+     parser.add_argument("--seed-output", type=Path)
+     parser.add_argument("--comparison-output", type=Path)
+     parser.add_argument("--frame-arena-seed", type=Path, required=True)
++    parser.add_argument("--record-stock", type=Path, required=True)
++    parser.add_argument("--record-symbols", type=Path, required=True)
+     args = parser.parse_args()
+-    symbols = {name: int(value, 16) for name, value in re.findall(
+-        r"\b(\w+)\s*=\s*\$(\w+)", args.symbols.read_text())}
++    symbols = read_symbols(args.symbols)
+     seed_file = None if args.seed_output is None else bytearray()
+     comparison_file = None if args.comparison_output is None else bytearray()
+     packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file,
+-                       comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes())
++                       comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes(),
++                       record_stock=read_record_stock(args.record_stock, args.record_symbols))
+     if args.comparison_output is not None:
+         args.comparison_output.write_bytes(comparison_file)
+     if args.seed_output is not None:

@@ -1,0 +1,127 @@
+--- a/src/librarydisk.asm
++++ b/src/librarydisk.asm
+@@ -55,20 +55,16 @@
+     dex
+     bpl -
+     jsr validate_library_node
+-    php
+-    pla
+-    tay
+-    ldx #0
++    ldx #$fc
+ -   pla
+-    sta ptr,x
+-    inx
+-    cpx #4
+-    bne -
+-    tya
+-    lsr
++    sta ptr+4,x                  ; zero-page indexing wraps to ptr through ptr+3
++    inx
++    bne -                        ; preserve the validator's carry
+     bcc +
+ .rejected:
+     rts
++    ; Keep the later Emit initializer at its established loan boundary.
++    !fill 7,0
+ +
+     lda library_depth
+     asl
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -87,7 +87,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $5c+2*public_array_native-public_array_callers
++    asm_typed_parse_bytes = $5b+2*public_array_native-public_array_callers
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -135,7 +135,7 @@
+     host_banked_seed_bytes = host_banked_bytes-boolean_tool_capacity
+     asm_typed_banked_bytes = host_banked_seed_bytes-host_banked_token_bytes
+     !if asm_typed_banked_bytes <= 0 { !error "packed banked seed leaves no typed assembly fragment" }
+-    asm_typed_schema_bytes = $2f
++    asm_typed_schema_bytes = $30
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes-asm_typed_schema_bytes
+     ; The tail carries the typed Parse suffix and the last Run fragment.
+     host_library_token_bytes = $4ed
+@@ -916,6 +916,14 @@
+ indexed_parse_driver_ram = declaration_names
+ indexed_parse_argument_ram = provider_ram
+ indexed_parse_driver_bytes = link_library_fragment-compare_tool_tail_bytes
++indexed_parse_warm_cache = 1
++; Heap owns this page as soon as its row becomes nonzero.
++indexed_parse_cache_reu = readyos_tail+heap_data_page*$100
++indexed_parse_cache_driver_ram = externs
++indexed_parse_cache_driver_reu = (asm_macro_reu+readyos_tail+asm_macro_token_bytes)&$ffff
++indexed_parse_cache_driver_bytes = catalog_loader_bytes-link_validator_head_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-2
++indexed_parse_cache_transfer = indexed_parse_cache_driver_ram+$12
++
+ !source "src/indexed-parse-entries.asm"
+ ; The assembler consumes these records before common finalization takes them.
+ asm_body_begin_lo = statement_code_page
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -68,5 +68,7 @@
+ 
+ dispatch_emit_finalize = *-dispatch_descriptors
+     !word emit_finalize_ram,emit_finalize_reu,emit_finalize_bytes
++dispatch_indexed_parse_cache_driver = *-dispatch_descriptors
++    !word indexed_parse_cache_driver_ram,indexed_parse_cache_driver_reu,indexed_parse_cache_driver_bytes
+ dispatch_asm_typed_schema = *-dispatch_descriptors
+     !word asm_typed_loan_end-asm_typed_schema_bytes,asm_typed_schema_reu,asm_typed_schema_bytes
+--- a/src/relocations.asm
++++ b/src/relocations.asm
+@@ -27,23 +27,18 @@
+ ; copying. A carry with zero result means the table ends at the boundary.
+ relocation_layout:
+     lda magic+2
++    ldy #max_imports
+     cmp #object_many_imports
+-    bcs .many_limit
++    bcs .import_limit
++    ldy #inline_imports
+     cmp #object_more_imports
+-    bcc .old_import_limit
+-    lda m_imports
+-    cmp #inline_imports+1
+-    bcc .reloc_count
+-    bcs .bad_layout
+-.many_limit:
+-    lda m_imports
+-    cmp #max_imports+1
+-    bcc .reloc_count
+-    bcs .bad_layout
+-.old_import_limit:
+-    lda m_imports
+-    cmp #legacy_imports+1
+-    bcs .bad_layout
++    bcs .import_limit
++    ldy #legacy_imports
++.import_limit:
++    cpy m_imports
++    bcs .reloc_count
++    lda m_imports                 ; errors here report a nonzero count
++    bne .bad_layout
+ .reloc_count:
+     lda m_relocs
+     cmp #max_packed_relocs+1
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -323,6 +323,14 @@
+             loader_size = symbols["catalog_loader_bytes"]
+             if not loader_size <= offset or len(shared_tail) > limit - offset:
+                 raise ValueError("Catalog loader and comparison tail overlap")
++            if "indexed_parse_warm_cache" in symbols:
++                cache_driver = Path(__file__).resolve().parent.parent.joinpath(
++                    "indexed-parse-cache-driver.bin").read_bytes()
++                capacity = symbols["indexed_parse_cache_driver_bytes"]
++                start = loader_size - 2 - capacity
++                if not cache_driver or len(cache_driver) > capacity or len(wire) > start:
++                    raise ValueError("Indexed Parse cache driver overlaps live Link loader bytes")
++                wire = wire.ljust(start, b"\0") + cache_driver
+             loader = checked_header(wire, loader_size, input_address & 255)
+             emit = Path(__file__).resolve().parent.parent.joinpath("catalog-emit.bin").read_bytes()
+             start = symbols["indexed_emit_stage"]

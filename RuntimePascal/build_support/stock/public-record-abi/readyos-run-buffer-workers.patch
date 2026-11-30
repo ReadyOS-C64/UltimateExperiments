@@ -1,0 +1,97 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -701,9 +701,9 @@
+ ; and compiler helpers after this prefix untouched.
+ local_record_frame_ram = far_var_ram
+ ; The optional stock is reinstalled after each launcher resume.
+-local_record_app_tail_bytes = $a8
++local_record_app_tail_bytes = $a6
+ local_record_app_front_reu = $0c00
+-local_record_app_front_bytes = $33
++local_record_app_front_bytes = $35
+ ; Bankless stock borrows the gap after the parked macro map page.
+ local_record_app_gap_reu = $0600
+ local_record_app_gap_bytes = $2b
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -206,9 +206,6 @@
+ finish_overlay_load:
+     cpx #phase_run
+     bne +
+-    ; The raw Run fetch leaves its read command in A.
+-    ldx #dispatch_frame_array_shadow
+-    jsr transfer_frame_fragments
+     jmp load_comparison_tool
+ +
+     cpx #phase_parse
+@@ -332,6 +329,10 @@
+     rts
+ 
+ !source "src/compilecandidate.asm"
++swap_run_frame_workers:
++    ldx #dispatch_frame_array_shadow
++    lda #$92
++    jmp transfer_frame_fragments
+ host_dispatch_end:
+ ; The packer fills the staged address, REU offset and size of the four phases.
+ overlay_staging_lo: !fill phase_count,0
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -54,13 +54,13 @@
+     !word run_string_tools_stage,comparison_run_stock_reu,run_string_tools_capacity
+ dispatch_frame_shadow = *-dispatch_descriptors
+     !word frame_suspend_ram,frame_packed_reu,frame_run_span
+-dispatch_word_copy_shadow = *-dispatch_descriptors
+-    !word word_copy_suspend_ram,word_copy_stock_reu,word_copy_stock_bytes
+ dispatch_frame_array_shadow = *-dispatch_descriptors
+     !word frame_array_var_suspend_ram,frame_array_var_reu,frame_array_var_head_bytes
+     !word frame_array_var_suspend_ram+frame_array_var_word_offset,frame_array_var_word_reu,frame_array_var_word_bytes
+     !word frame_array_var_suspend_ram+frame_array_var_resident_offset,frame_array_var_resident_reu,frame_array_var_resident_bytes
+     !word frame_array_var_suspend_ram+frame_array_var_library_offset,frame_array_var_library_reu,frame_array_var_library_bytes
++dispatch_word_copy_shadow = *-dispatch_descriptors
++    !word word_copy_suspend_ram,word_copy_stock_reu,word_copy_stock_bytes
+ dispatch_frame_shadow_end = *-dispatch_descriptors
+ 
+ dispatch_emit_finalize = *-dispatch_descriptors
+--- a/src/loadcomparison.asm
++++ b/src/loadcomparison.asm
+@@ -2,10 +2,11 @@
+ ; Parse fetches those same bytes before using the key codec.
+ !zone load_comparison_tool
+ load_comparison_tool:
+-    ldx #dispatch_word_copy_shadow
+-    jsr read_frame_stock
+-    ; The frame worker follows the complete word-copy block in staging.
++    ; The packed inputs are read-only during decode. Exchange them back
++    ; before Run can use the fixed Buffer at these staging addresses.
++    jsr swap_run_frame_workers
+     jsr unpack_two_staged_blocks
++    jsr swap_run_frame_workers
+     ldx #dispatch_comparison_run
+     jsr read_frame_stock
+     jmp unpack_two_staged_blocks
+--- a/src/bootseedfile.asm
++++ b/src/bootseedfile.asm
+@@ -102,15 +102,13 @@
+ .word_page:
+     cmp #0
+     bne .failed
+-    lda #>word_copy_stock_reu
+-    sta dma_reu+1
+-    lda #<word_copy_stock_reu
+-    sta dma_reu
+-    lda #word_copy_stock_bytes
+-    sta dma_len
+-    lda #0
+-    sta dma_len+1
+-    jsr .transfer
++    ldx #0
++.word_copy:
++    lda boot_file_buffer,x
++    sta word_copy_suspend_ram,x
++    inx
++    cpx #word_copy_stock_bytes
++    bne .word_copy
+     dec .pages
+     jmp .next
+ .last:

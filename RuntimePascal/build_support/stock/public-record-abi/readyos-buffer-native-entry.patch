@@ -1,0 +1,88 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -491,7 +491,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage+$70
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $288+hosted
++asm_opcode_token_bytes = $286+hosted
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1ad
+@@ -1791,15 +1791,6 @@
+ !pseudopc term_archive_ram {
+     !source "src/termarchive.asm"
+     !source "src/editarena.asm"
+-!if hosted {
+-    !source "src/asmlayoutstart.asm"
+-}
+-unpack_asm_header:
+-    jsr checksum_staged_seed
+-    bne +
+-    jmp unpack_two_staged_blocks
+-+   lda #err_reu
+-    jmp abort
+ }
+ end_term_archive:
+ !if term_archive_ram+end_term_archive-seed_term_archive > source { !error "compiler archive helpers overlap the source buffer" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -1107,29 +1107,22 @@
+     dex
+     bpl .compare
+     inc assembly_source
++    lda #>((asm_header_reu+readyos_tail)&$ffff)
++    ldy #>asm_header_token_bytes
++    jsr prepare_snapshot_pages
+     lda #<asm_header_packed_ram
+     sta dma_c64
+     lda #>asm_header_packed_ram
+     sta dma_c64+1
+-    lda #<asm_header_reu
+-    sta dma_reu
+-    lda host_reu_page
+-    clc
+-    adc #>asm_header_reu
+-    sta dma_reu+1
+-!if hosted {
+-    lda host_reu_bank
+-} else {
+-    lda #1
+-}
+-    sta dma_reu+2
+     lda #<asm_header_token_bytes
+     sta dma_len
+-    lda #>asm_header_token_bytes
+-    sta dma_len+1
+     lda #$91
+     jsr dma
+-    jmp unpack_asm_header
++    jsr checksum_staged_seed
++    beq .header_ready
++    jmp abort_bad_compiler_seed
++.header_ready:
++    jmp unpack_two_staged_blocks
+ .pascal:
+     jmp rewind_name
+ .done:
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -152,6 +152,7 @@
+ .ready:
+     rts
+ .bad:
++abort_bad_compiler_seed:
+     lda #err_reu
+     jmp abort
+ 
+--- a/src/asmmacrobridge.asm
++++ b/src/asmmacrobridge.asm
+@@ -41,3 +41,8 @@
+     ldx #asm_seed_macro_control
+     jsr load_asm_seed
+     jmp asm_macro_expand
++
++; The native state setup runs before the catalog starts using these bytes.
++!if hosted {
++    !source "src/asmlayoutstart.asm"
++}

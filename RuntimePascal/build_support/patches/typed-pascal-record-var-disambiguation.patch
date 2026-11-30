@@ -1,0 +1,121 @@
+diff --git a/src/main.asm b/src/main.asm
+index 1ed864e..1457e01 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -358,7 +358,7 @@ asm_opcode_token_bytes = $288+hosted
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34a-2*hosted
++scanner_token_bytes = $34c-hosted
+ phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+diff --git a/src/parselookup.asm b/src/parselookup.asm
+index cbd6c53..ef50793 100644
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -40,7 +40,8 @@ try_builtin_scalar:
+     +try_kw key_word
+     bcc .word
+     +try_kw key_integer
+-    bcc .word
++.word:
++    lda #type_word
+     rts
+ .boolean:
+     lda #type_boolean
+@@ -48,9 +49,6 @@ try_builtin_scalar:
+ .byte:
+     lda #type_byte
+     rts
+-.word:
+-    lda #type_word
+-    rts
+ 
+ ; Claim the key page only when a declaration has an external target.
+ name_external_variable_target:
+diff --git a/src/parsestateref.asm b/src/parsestateref.asm
+index 3da2d2a..1536c7d 100644
+--- a/src/parsestateref.asm
++++ b/src/parsestateref.asm
+@@ -1,4 +1,8 @@
+ compile_qualified_reference:
++    jsr lookup_record_variable
++    bcc +
++    jmp compile_owned_reference
+++
+     jsr qualified_tail
+     jsr qualified_variable_type
+     bcs .missing
+diff --git a/src/recordfields.asm b/src/recordfields.asm
+index 5076a08..9e1ee57 100644
+--- a/src/recordfields.asm
++++ b/src/recordfields.asm
+@@ -2,14 +2,7 @@
+ ; The carry is set for the regular qualified-name path.
+ !zone select_record_field
+ select_record_field:
+-    jsr lookup_variable
+-    bcs .done
+-    lda var_kinds,x
+-    and #var_record_array
+-    cmp #var_record
+-    bne .qualified
+-    stx array_reference_id
+-    jsr lookup_parameter
++    jsr lookup_record_variable
+     bcc .qualified
+ record_field_from_id:
+     +punctuation '.'
+@@ -34,6 +27,19 @@ resolve_record_field:
+     clc
+ .done:
+     rts
++    ; Carry is set only if the unit record is visible in this routine.
++lookup_record_variable:
++    jsr lookup_variable
++    bcs .no_record
++    lda var_kinds,x
++    and #var_record_array
++    cmp #var_record
++    bne .no_record
++    stx array_reference_id
++    jmp lookup_parameter
++.no_record:
++    clc
++    rts
+ .qualified:
+     sec
+     rts
+@@ -44,13 +50,11 @@ record_store_statement:
+     pha
+     lda #stmt_call
+     jsr add_statement
+-    txa
+-    tay
+     pla
+-    tax
+-    tya
+-    pha
++    tay
+     txa
++    pha
++    tya
+     jsr record_store_term
+     pla
+     tax
+diff --git a/src/typedparse.asm b/src/typedparse.asm
+index 51a76d7..2c22e94 100644
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -133,6 +133,7 @@ compile_reference_argument:
+ .pointer:
+     jmp pointer_reference_term
+ .owned:
++compile_owned_reference:
+     jsr lookup_routine_local
+     bcc .local
+     jsr lookup_unit_variable
+diff --git a/tests/indexed_var_native.py b/tests/indexed_var_native.py
+index 653647a..3fb9a0e 100644

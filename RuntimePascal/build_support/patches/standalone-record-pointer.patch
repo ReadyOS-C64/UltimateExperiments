@@ -1,0 +1,625 @@
+--- a/src/arraydecl.asm
++++ b/src/arraydecl.asm
+@@ -94,7 +94,7 @@
+     jsr pointer_named_kind
+ .kind:
+     pha
+-    and #var_array
++    and #var_array|var_string
+     beq .saved
+     lda declaration_count
+     asl
+@@ -135,7 +135,7 @@
+ ; A is the kind, X the alias slot. A retains the kind on return.
+ read_alias_shape:
+     pha
+-    and #var_array
++    and #var_array|var_string
+     beq .read
+     txa
+     asl
+--- a/src/arrayoperand.asm
++++ b/src/arrayoperand.asm
+@@ -1,24 +1,3 @@
+-!zone named_variable_operand
+-named_variable_operand:
+-    ldy var_kinds,x
+-    cpy #var_record_array|type_byte
+-    bne +
+-    lda #0
+-    jmp record_array_access
+-+   jsr require_operand_type
+-    lda var_kinds,x
+-    and #(var_array|var_pointer)
+-    beq .scalar
+-    cmp #var_pointer
+-    bne array_read_operand
+-    jmp pointer_read_operand
+-.scalar:
+-    stx value
+-    lda #0
+-    sta value+1
+-    lda #term_variable
+-    rts
+-
+ !zone array_read_operand
+ array_read_operand:
+     lda var_kinds,x
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -35,7 +35,13 @@
+     bne .known
+ .variable_found:
+     ldy var_kinds,x
+-    cpy #var_record_array|type_byte
++    cpy #var_record_pointer
++    bne +
++    jsr peek
++    cmp #'^'
++    bne .word
++    jmp read_record_pointer_field
+++   cpy #var_record_array|type_byte
+     bne .known
+     jmp record_array_condition_width
+ .call_width:
+--- a/src/emitvars.asm
++++ b/src/emitvars.asm
+@@ -4,7 +4,7 @@
+ load_variable:
+     lda term_high,x
+     beq +
+-    jmp emit_pointer_address
++    jmp emit_special_variable
+ + 
+     lda term_low,x
+ load_variable_id:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -199,6 +199,8 @@
+ var_pointer = $04
+ var_record = var_array|var_pointer
+ var_record_array = var_record|var_string
++var_record_pointer = var_pointer|var_string|type_word
++record_pointer_projection = $20
+ term_string_index = $40
+ term_string_copy = $20
+ term_string_compare = $10
+@@ -865,7 +867,7 @@
+ basic_end: !word 0
+     ; BASIC's launcher occupies one line. Use the rest of its load
+     ; prefix for cold code, below the resident entry at $1000.
+-    * = $0900
++    * = $080d
+     !source "src/bootstrap_unpack.asm"
+     !source "src/bootstrap.asm"
+ cold_bootstrap_end:
+@@ -873,6 +875,12 @@
+     !source "src/stringexpressionprobe.asm"
+     !source "src/stringexpressioncmp.asm"
+     !source "src/stringexpressionrun.asm"
++    !source "src/recordpointerparse.asm"
++    !source "src/recordpointeremit.asm"
++    !source "src/namedvariable.asm"
++    !source "src/pointervalue.asm"
++    !source "src/pointerassign.asm"
++    !source "src/checksumseedloop.asm"
+     !if * > $1000 { !error "standalone bootstrap and comparison code overlap the resident entry" }
+ }
+ 
+@@ -1490,7 +1498,6 @@
+     !source "src/extensionplacement.asm"
+     !source "src/booleanconstants.asm"
+     !source "src/conditionwidth.asm"
+-    !source "src/checksumseedloop.asm"
+     !source "src/compilecandidate.asm"
+ }
+ end_app_high:
+--- /dev/null
++++ b/src/namedvariable.asm
+@@ -0,0 +1,28 @@
++!zone named_variable_operand
++named_variable_operand:
++    ldy var_kinds,x
++    cpy #var_record_pointer
++    bne +
++    lda #0
++    jmp parse_record_pointer_access
+++
++    cpy #var_record_array|type_byte
++    bne +
++    lda #0
++    jmp record_array_access
+++   jsr require_operand_type
++    lda var_kinds,x
++    and #(var_array|var_pointer)
++    beq .scalar
++    cmp #var_pointer
++    beq .pointer
++    jmp array_read_operand
++.pointer:
++    jmp pointer_read_operand
++.scalar:
++    stx value
++    lda #0
++    sta value+1
++    lda #term_variable
++    rts
++
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -164,7 +164,12 @@
+     stx destination
+     lda var_kinds,x
+     and #(var_array|var_string|var_pointer)
+-    beq +
++    beq .scalar_assignment
++    cmp #var_pointer|var_string
++    bne .ordinary_kind
++    jsr set_record_pointer_target
++    jmp parse_pointer_assignment
++.ordinary_kind:
+     cmp #var_pointer
+     beq .pointer
+     cmp #(var_array|var_string)
+@@ -178,7 +183,7 @@
+     jmp parse_string_assignment
+ .pointer:
+     jmp parse_pointer_assignment
+-+
++.scalar_assignment:
+     lda #stmt_assign
+     beq .target
+ .qualified:
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -21,8 +21,9 @@
+     cmp #typed_argument_var_word
+     bcs .scalar_reference
+     jsr pointer_parameter_type
+-    bcs .invalid
+-    jsr mark_pointer_parameter
++    bcc +
++    jmp .invalid
+++   jsr mark_pointer_parameter
+     bne .store
+ .variable:
+     jsr lookup_routine_local
+@@ -37,6 +38,12 @@
+     bcs .invalid
+ }
+     lda var_kinds,x
++    cmp #var_record_pointer
++    bne +
++    lda .operation
++    jsr parse_record_pointer_access
++    jmp .save
+++
+     and #var_array|var_pointer
+     cmp #var_pointer
+     bne .invalid
+@@ -169,7 +176,7 @@
+ }
+     eor #pointer_frame_tag|local_stack_tag
+ +
+-    jsr append_variable_term
++    jsr append_pointer_handle
+     jsr single_term_argument
+     jmp .after_handle
+ .borrowed_argument:
+@@ -234,21 +241,6 @@
+     jmp stack_local_term
+ .invalid:
+     jmp pointer_syntax
+-
+-parse_pointer_assignment:
+-    lda #stmt_assign
+-    jsr add_statement
+-    lda destination
+-    sta statement_target,x
+-    txa
+-    pha
+-    jsr expect_assignment
+-    jsr parse_pointer_term
+-    pla
+-    tax
+-    jsr finish_statement_terms
+-    lda #stmt_assign
+-    rts
+ 
+ ; Nil has the same representation in both namespaces. A comparison of
+ ; two non-nil operands has to use one representation throughout.
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -157,38 +157,6 @@
+ 
+ name_source: !word 0
+ 
+-!zone parse_pointer_term
+-parse_pointer_value:
+-    +try_kw key_nil
+-    bcs .other
+-    lda #0
+-    sta value
+-    sta value+1
+-    rts
+-.other:
+-    jsr peek
+-    ldy #0
+-    cmp #'@'
+-    bne +
+-    iny
+-    jsr bump
+-+   tya
+-    pha
+-    jsr name
+-!if bare_pointer_calls {
+-    jsr lookup_pointer_parameter
+-} else {
+-    jsr lookup_parameter
+-}
+-    bcs .owned
+-    pla
+-    jmp borrowed_comparison_operand
+-.owned:
+-!if public_pointer_use {
+-    jmp parse_pointer_named_value
+-} else {
+-    jsr check_owned_comparison
+-}
+ parse_owned_pointer_value:
+     jsr lookup_routine_local
+     bcs +
+@@ -203,7 +171,11 @@
+ }
+ parse_resolved_unit_pointer:
+     tay
+-    pla
++    lda var_kinds,x
++    cmp #var_record_pointer
++    bne +
++    jmp copy_record_pointer
+++   pla
+     sta value+1                 ; nonzero tags a symbolic address
+     beq .copy
+     lda var_kinds,x
+@@ -245,7 +217,11 @@
+     beq .address
+ .field:
+     stx array_reference_id
+-    jsr record_field_from_id
++    jsr peek
++    cmp #'.'
++    beq +
++    jmp take_record_pointer
+++   jsr record_field_from_id
+     jsr match_pointer_type
+     lda #record_access_signature
+ .address:
+@@ -352,3 +328,16 @@
+ .syntax:
+     jmp syntax
+ 
++
++; A Boolean argument in a row index can start another pointer comparison.
++parse_record_subscript:
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    jsr parse_array_subscript
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    rts
+--- /dev/null
++++ b/src/pointerassign.asm
+@@ -0,0 +1,15 @@
++parse_pointer_assignment:
++    lda #stmt_assign
++    jsr add_statement
++    lda destination
++    sta statement_target,x
++    txa
++    pha
++    jsr expect_assignment
++    jsr parse_pointer_term
++    pla
++    tax
++    jsr finish_statement_terms
++    lda #stmt_assign
++    rts
++
+--- /dev/null
++++ b/src/pointervalue.asm
+@@ -0,0 +1,33 @@
++!zone parse_pointer_term
++parse_pointer_value:
++    +try_kw key_nil
++    bcs .other
++    lda #0
++    sta value
++    sta value+1
++    rts
++.other:
++    jsr peek
++    ldy #0
++    cmp #'@'
++    bne +
++    iny
++    jsr bump
+++   tya
++    pha
++    jsr name
++!if bare_pointer_calls {
++    jsr lookup_pointer_parameter
++} else {
++    jsr lookup_parameter
++}
++    bcs .owned
++    pla
++    jmp borrowed_comparison_operand
++.owned:
++!if public_pointer_use {
++    jmp parse_pointer_named_value
++} else {
++    jsr check_owned_comparison
++    jmp parse_owned_pointer_value
++}
+--- a/src/recorddecl.asm
++++ b/src/recorddecl.asm
+@@ -2,6 +2,7 @@
+ ; last byte offset. The field table exists only while Parse is active.
+ record_field_size = 9
+ record_field_bytes = 16*record_field_size
++!if 2*record_field_bytes/record_field_size > record_pointer_projection { !error "record field offsets exceed the term marker" }
+ !if record_names+record_field_bytes > term_low { !error "record fields overlap expression terms" }
+ 
+ !zone read_record_type
+--- a/src/recordindex.asm
++++ b/src/recordindex.asm
+@@ -21,22 +21,36 @@
+     lda array_span_by_var,x
+     sta value
+     jsr array_literal_argument
+-    jsr parse_array_subscript
++    jsr parse_record_subscript
+ 
+     pla
+     sta .mode_term
+     pla
+-    tax
+-    jsr parse_record_array_field
+-    sta .field_type
+-    ; Only the index and the right-hand side may recurse. Resolve
+-    ; the mode and select the gate before starting the right-hand side.
++    sta array_reference_id
+     pla
+     sta subscript_promotion
+     pla
+     sta expression_type
+     pla
+     sta .operation
++    ldx array_reference_id
++    cmp #array_element_address
++    bne .field
++    jsr peek
++    cmp #'.'
++    beq .field
++    ldx array_reference_id
++    jsr record_array_layout_index
++    lda declaration_shapes,y
++    jsr check_record_type_id
++    lda #0
++    sta record_offset
++    lda #var_record_pointer
++    bne .set_type
++.field:
++    jsr parse_record_array_field
++.set_type:
++    sta .field_type
+ 
+     ldy .mode_term
+     lda array_base_by_var,x
+@@ -58,7 +72,10 @@
+     and #array_element_address
+     beq .read
+     lda .field_type
++    cmp #var_record_pointer
++    beq +
+     jsr match_pointer_type
+++
+     ; The gate returns a word handle for either pointee width. The mode
+     ; in the argument still carries the field width used for bounds.
+     lda .operation
+--- a/src/recordinitrows.asm
++++ b/src/recordinitrows.asm
+@@ -93,9 +93,7 @@
+     cmp #'^'
+     bne .named
+     jsr bump
+-    jsr scalar_type
+-    ora #var_pointer
+-    rts
++    jmp parse_pointee_kind
+ .named:
+     jmp named_kind
+ 
+--- /dev/null
++++ b/src/recordpointeremit.asm
+@@ -0,0 +1,37 @@
++; Emit a guarded field offset on the owned handle. Passing zero or an
++; unrecognised arena selector to the old gate retains its error check.
++emit_special_variable:
++    and #record_pointer_projection
++    bne emit_record_projection
++    lda term_high,x
++    jmp emit_pointer_address
++
++!zone emit_record_projection
++emit_record_projection:
++    lda term_low,x
++    jsr load_variable_id
++    txa
++    pha
++    ldx #0
++.loop:
++    lda .prefix,x
++    jsr put
++    inx
++    cpx #.offset-.prefix
++    bne .loop
++    pla
++    tax
++    lda term_high,x
++    and #record_pointer_projection-1
++    jsr put
++    lda #$90                   ; BCC past INX
++    jsr put
++    lda #1
++    jsr put
++    lda #$e8                   ; INX
++    jmp put
++.prefix:
++    !byte $e0,1,$90,9          ; CPX #1 / BCC done
++    !byte $e0,3,$b0,5          ; CPX #3 / BCS done (carry clear for ADC)
++    !byte $69                  ; ADC #field offset
++.offset:
+--- /dev/null
++++ b/src/recordpointerparse.asm
+@@ -0,0 +1,114 @@
++; A pointer to an alias keeps the original record's field table.
++!zone parse_pointee_kind
++parse_pointee_kind:
++    jsr named_kind
++    cmp #var_record|type_byte
++    beq .record
++    cmp #type_word+1
++    bcs bad_record_pointer
++    ora #var_pointer
++    rts
++.record:
++    lda #var_record_pointer
++    rts
++
++bad_record_pointer:
++    jmp pointer_syntax
++
++!zone store_record_pointer_shape
++store_record_pointer_shape:
++    cmp #var_record_pointer
++    bne .done
++    lda array_lower
++    sta array_origin_lo,x
++    lda array_lower+1
++    sta array_origin_hi,x
++.done:
++    rts
++
++set_record_pointer_target:
++    lda array_origin_lo,x
++set_record_type_id:
++    sta record_pointer_identity
++    lda #var_record_pointer
++    sta expression_type
++    rts
++
++; Accept a matching type or infer the first owned type in a comparison.
++check_record_pointer_type:
++    lda array_origin_lo,x
++check_record_type_id:
++    ldy expression_type
++    beq set_record_type_id
++    cpy #var_record_pointer
++    bne bad_record_pointer
++    cmp record_pointer_identity
++    bne bad_record_pointer
++    rts
++record_pointer_identity: !byte 0
++
++copy_record_pointer:
++    pla
++    bne bad_record_pointer
++    sta value+1
++    jsr check_record_pointer_type
++    stx value
++    lda #term_variable
++    rts
++
++take_record_pointer:
++    ldx array_reference_id
++    jsr check_record_pointer_type
++    lda #0
++    sta record_offset
++    jsr record_term_source
++    ldx array_reference_id
++    lda #$80|array_address_signature|record_access_signature|2*4|type_byte
++    jsr array_call
++    lda #term_pointer_address
++    rts
++
++read_record_pointer_field:
++    stx array_reference_id
++    +punctuation '^'
++    jmp record_field_from_id
++
++!zone parse_record_pointer_access
++parse_record_pointer_access:
++    pha
++    jsr read_record_pointer_field
++    tay
++    pla
++    sta .mode+1
++    tya
++.mode:
++    ldy #0
++    bmi .gate
++    cpy #pointer_address_signature
++    beq .reference
++    jsr require_operand_type
++    jmp .gate
++.reference:
++    jsr match_pointer_type
++.gate:
++    ora .mode+1
++    jmp prepare_pointer_operand
++
++!zone append_pointer_handle
++append_pointer_handle:
++    cmp #max_vars
++    bcs .plain
++    tax
++    ldy var_kinds,x
++    cpy #var_record_pointer
++    bne .plain
++    ldy record_offset
++    beq .plain
++    sta value
++    tya
++    ora #record_pointer_projection
++    sta value+1
++    lda #term_variable
++    jmp append_generated_term
++.plain:
++    jmp append_variable_term
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -179,6 +179,8 @@
+ .type:
+     +punctuation ':'
+     jsr pointer_named_kind
++    cmp #var_record_pointer
++    beq .bad_name
+     tay
+     and #var_array
+     bne .bad_name
+--- a/src/stateexports.asm
++++ b/src/stateexports.asm
+@@ -232,6 +232,7 @@
+     ora variable_storage
+     ldx var_count
+     sta var_kinds,x
++    jsr store_record_pointer_shape
+     lda variable_initialized
+     beq +
+     jsr store_initializer

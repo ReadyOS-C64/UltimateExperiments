@@ -1,0 +1,149 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -362,11 +362,14 @@
+ object_string_element_address = object_frame_string_element+2
+ object_owned_string_pointer = object_string_element_address+2
+ object_record_annex = object_owned_string_pointer+2
+-object_typed_end = object_record_annex+2
++object_record_forwarded = object_record_annex+2
++object_typed_end = object_record_forwarded+2
++record_schema_imported = 1
+ schema_tool_ram = $7400
+ schema_tool_reu = $8500
+ schema_loan_pages = 11
+ schema_qualifier_reu = $7800
++schema_owners_reu = schema_qualifier_reu+$a00
+ schema_qualifier_pages = schema_loan_pages
+ schema_qualifier_stock_pages = 8
+ schema_qualifier_packed_ram = schema_tool_ram+(schema_qualifier_pages-schema_qualifier_stock_pages+1)*$100
+--- a/src/qualifiedparse.asm
++++ b/src/qualifiedparse.asm
+@@ -5,8 +5,6 @@
+     beq .qualified
+     jmp lookup_named_declaration
+ .qualified:
+-    bit schema_public_bound
+-    bmi .unknown
+     jsr qualified_tail
+     lda #>schema_qualifier_reu
+     sta schema_backing_page
+--- a/src/schemaimage.asm
++++ b/src/schemaimage.asm
+@@ -3,9 +3,9 @@
+ record_schema_zp = $02
+ record_annex_zp = record_schema_zp+12
+ schema_zp_bytes = 20
+-record_schema_work = schema_tool_ram+$83b
++record_schema_work = schema_tool_ram+$900
+ record_annex_work = record_schema_work+$88
+-schema_encoded = $7d00
++schema_encoded = object
+ 
+ record_schema_parse_count = declaration_count
+ record_schema_parse_field_extent = record_field_count
+@@ -24,7 +24,8 @@
+ !source "src/annex.asm"
+ !source "src/encode.asm"
+ !source "src/encodeannex.asm"
+-schema_saved_zp = record_annex_encode_work_end
++!source "src/schemaowner.asm"
++schema_saved_zp = schema_owner_name+record_schema_name_bytes
+ schema_extent = record_schema_other_length ; exact schema matching executes in a later phase
+ schema_length = annex_span
+ !source "src/schemaencodestage.asm"
+@@ -97,6 +98,11 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++    lda magic+2
++    cmp #object_record_forwarded
++    lda #0
++    rol
++    sta record_annex_forwarded
+     lda schema_length
+     ldx schema_length+1
+     jmp validate_record_annex
+@@ -106,4 +112,4 @@
+ 
+ schema_tool_code_end:
+ !if schema_tool_code_end > record_schema_work { !error "schema code overlaps its scratch" }
+-!if schema_saved_zp+schema_zp_bytes > schema_encoded { !error "schema scratch overlaps export staging" }
++!if schema_saved_zp+schema_zp_bytes > schema_tool_ram+schema_loan_pages*$100 { !error "schema scratch exceeds the loan" }
+--- a/src/schemaparse.asm
++++ b/src/schemaparse.asm
+@@ -19,6 +19,7 @@
+ 
+ schema_public_bound: !byte 0
+ schema_annex_size: !word 0
++schema_annex_version: !byte 0
+ 
+ ; The typed table and initializers retain their layouts. Publish the
+ ; schema directory between the descriptor footer and the initial bytes.
+@@ -31,7 +32,7 @@
+     beq .ordinary
+     pla
+     jsr normalize_array_object
+-    lda #object_record_annex
++    lda schema_annex_version
+     rts
+ .ordinary:
+     pla
+--- a/src/schemaencodestage.asm
++++ b/src/schemaencodestage.asm
+@@ -16,6 +16,8 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++    lda #object_record_annex
++    sta schema_annex_version
+     lda #$ff
+     ldx #1
+     ldy schema_public_bound
+@@ -68,34 +70,21 @@
+     lda schema_annex_size
+     ldx schema_annex_size+1
+     jsr schema_stage_transfer
++    lda schema_extent
++    sta dma_c64
++    lda put_byte+2
++    sta dma_c64+1
+     lda #$91
+     jsr dma
+-    ldx #0
+-    ldy schema_extent
+-    lda schema_annex_size+1
+-    beq .tail
+-.page:
+-    lda schema_encoded,x
+-    jsr put
+-    inx
+-    bne .page
+-    ldx #0
+-    beq .second
+-.tail:
+-    cpx schema_annex_size
+-    beq .footer
+-    lda schema_encoded,x
+-    jsr put
+-    inx
+-    bne .tail
+-.second:
+-    cpx schema_annex_size
+-    beq .footer
+-    lda schema_encoded+$100,x
+-    jsr put
+-    inx
+-    bne .second
+-.footer:
++    lda schema_extent
++    clc
++    adc schema_annex_size
++    tay
++    lda code_page
++    adc schema_annex_size+1
++    sta code_page
++    adc #>object
++    sta put_byte+2
+     lda schema_annex_size
+     jsr put
+     lda schema_annex_size+1

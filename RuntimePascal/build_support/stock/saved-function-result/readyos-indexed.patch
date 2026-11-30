@@ -1,0 +1,692 @@
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -4,6 +4,8 @@
+     jsr folded
+     jsr is_letter
+-    bcc .unknown
+-    jsr name
++    bcs +
++    sec
++    rts
+++   jsr name
+     jsr peek
+     cmp #'.'
+@@ -29,5 +31,9 @@
+     bcc .variable_found
+     jsr lookup_constant
++    bcc +
++    jsr implicit_result_type
++    bcc .saved_result_width
+     bcs .call_width
+++
+     bpl .unknown
+     lda #type_boolean
+@@ -78,6 +84,8 @@
+     jmp compile_return_type
+ }
++.saved_result_width:
++    jsr saved_result_width
+ .known:
+     clc
+     rts
+ .unknown:
+--- a/src/emitflow.asm
++++ b/src/emitflow.asm
+@@ -21,4 +21,6 @@
+     cmp #stmt_result
+     beq .result
++    cmp #stmt_saved_result
++    beq .save_result
+     cmp #stmt_return
+     beq .exit
+@@ -64,9 +66,12 @@
+ .advance:
+     inc emit_stmt
+-    bne .next
++    jmp .next
+ .done:
+     rts
+ .exit:
+     jsr emit_routine_return
++    jmp .advance
++.save_result:
++    jsr emit_saved_result_store
+     jmp .advance
+ .span:
+@@ -75,11 +80,4 @@
+     sta emit_stmt
+     jmp .next
+-
+-emit_statement_expression:
+-    ldx emit_stmt
+-    lda statement_end,x
+-    sta expr_end
+-    lda statement_first,x
+-    jmp emit_expression
+ 
+ !zone emit_condition
+--- a/src/emitlocals.asm
++++ b/src/emitlocals.asm
+@@ -22,4 +22,6 @@
+     lda #$60
+     jsr put
++    jsr declared_local_bytes
++    beq .result
+     lda body_index
+     asl
+@@ -40,9 +42,11 @@
+     inx
+     dec argument_stack
+-    beq .done
++    beq .result
+     lda body_local_initials,x
+     cmp body_local_initials-1,x
+     bne .load
+     beq .push
++.result:
++    jmp emit_result_initializer
+ .done:
+     rts
+@@ -81,19 +85,4 @@
+     jmp put
+ 
+-!zone emit_local_assignment
+-emit_local_assignment:
+-    and #local_word_tag
+-    beq .byte
+-    lda #type_word
+-    bne .width
+-.byte:
+-    lda #type_byte
+-.width:
+-    sta emit_type
+-    jsr emit_statement_expression
+-    ldx emit_stmt
+-    lda #2                         ; one PHA, then the low byte instead of high
+-    sta argument_stack
+-    lda statement_target,x
+ emit_frame_store:
+     jsr parameter_stack_offset
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -102,4 +102,5 @@
+     lda code_page
+     sta body_return_page,x
++    jsr emit_saved_result_load
+     jsr emit_routine_return
+     bit term_paging
+@@ -760,5 +761,9 @@
+ 
+ .frame:
+-    and #max_routine_locals-1
++    cmp #local_result_id
++    bne +
++    lda #1
++    bne .offset
+++   and #max_routine_locals-1
+     eor #$ff
+     sec
+@@ -767,4 +772,5 @@
+     sec
+     sbc #1
++.offset:
+     clc
+     adc argument_stack
+@@ -859,6 +865,5 @@
+ prepare_emit_frame:
+     ldx body_index
+-    lda body_local_counts,x
+-    sta emit_local_count
++    jsr prepare_result_frame
+     lda body_types,x
+     and #signature_type_mask
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -809,5 +809,5 @@
+ indexed_gateway_stage = run_provider_packed_end-$100
+ ; Place the Emit suffix between the gateway stream and the two sums.
+-indexed_gateway_emit_bytes = 61
++indexed_gateway_emit_bytes = 62
+ indexed_gateway_emit_offset = $fe-indexed_gateway_emit_bytes
+ indexed_gateway_loan_ram = $1300
+@@ -984,4 +984,55 @@
+ stmt_call = 10
+ stmt_return = 11
++stmt_saved_result = stmt_return+1
++saved_result_frame = $80
++local_result_id = local_stack_tag|$10
++find_published_record_result_row = record_parameter_main_ram+$47b
++parse_published_record_result_value = record_implicit_ram+$15d
++
++; The Build gateway returns the shell before reporting any outcome.
++; Keep its live Build entry between the two idle command ranges.
++saved_result_parse_ram = shell_command_run_named
++saved_result_emit_ram = shell_command_status
++saved_result_parse_limit = expand_parse_scanner
++saved_result_emit_limit = shell_command_build
++implicit_result_type = saved_result_parse_ram+24
++mark_saved_result = saved_result_parse_ram+68
++parse_result_tail = saved_result_parse_ram+80
++saved_result_or_constant = saved_result_parse_ram+136
++unshadowed_exit = saved_result_parse_ram+215
++parse_saved_pointer_result = saved_result_parse_ram+252
++prepare_saved_pointer = saved_result_parse_ram+189
++load_saved_result_operand = saved_result_parse_ram+166
++saved_result_record_ram = statement_code_page+$7a
++saved_result_record_limit = branch_target
++saved_result_width = saved_result_record_ram
++parse_saved_record_field = saved_result_record_ram+16
++parse_saved_record_lvalue = saved_result_record_ram+29
++saved_pointer_lvalue_finish = record_save_term
++saved_result_compare_ram = host_shell_begin
++probe_saved_pointer_equation = saved_result_compare_ram
++parse_saved_pointer_equation = saved_result_compare_ram+23
++saved_nominal_condition_width = saved_result_compare_ram+45
++match_saved_pointer_value = saved_result_parse_ram+307
++parse_saved_borrowed_value = saved_result_emit_ram+16
++saved_result_aux_ram = case_range_worker_ram+$94
++find_saved_scalar_pointer = saved_result_aux_ram
++find_saved_pointer_type = saved_result_aux_ram+48
++dispatch_saved_pointer_lvalue = saved_result_aux_ram+3
++saved_result_handle_argument = saved_result_parse_ram+289
++prepare_result_frame = saved_result_emit_ram+36
++emit_saved_result_load = saved_result_emit_ram+52
++emit_saved_result_store = saved_result_emit_ram+66
++declared_local_bytes = saved_result_emit_ram+85
++emit_result_initializer = saved_result_emit_ram+100
++emit_local_assignment = saved_result_emit_ram+124
++emit_result_slot = saved_result_emit_ram
++lookup_public_saved_pointer_type = saved_result_parse_ram
++append_saved_pointer_argument = parse_retained_scalar_argument+25
++lookup_bare_saved_pointer_type = saved_result_parse_ram+8
++parse_retained_scalar_argument = nested_record_ram+$1df
++parse_retained_record_argument = saved_result_compare_ram+56
++saved_result_borrowed_operand = saved_result_emit_ram+151
++emit_statement_expression = saved_result_emit_ram+1
+ stmt_boolean_atom = $20        ; implicit test of a Boolean operand
+ stmt_kind_mask = $1f
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -32,12 +32,8 @@
+     jsr encode_frame_pointer
+     bne .store
+ .unit:
+-    jsr lookup_unit_variable
+-!if pointer_postfix {
+-    bcs .call_target
+-} else {
+-    bcs .invalid
+-}
++    jmp dispatch_saved_pointer_lvalue
++saved_pointer_unit_lvalue = *
+ record_store_hook:
+     lda var_kinds,x
+     and #var_array|var_pointer
+@@ -69,6 +65,7 @@
+     jmp .save
+ !if pointer_postfix {
+ .call_target:
++saved_pointer_call_lvalue = *
+ !if public_pointer_var_calls {
+     jsr lookup_routine
+     bcc .declared
+@@ -218,10 +215,7 @@
+     jsr append_variable_term
+     jmp single_term_argument
+ .borrowed_argument:
+-    and #$7f
+-    tax
+-    lda #0
+-    jmp reference_parameter_argument
++    jmp saved_result_handle_argument
+ 
+ !zone encode_frame_pointer
+ encode_frame_pointer:
+@@ -429,7 +423,8 @@
+     sec
+     rts
+ .nil:
+-    jsr rewind_name
++    jsr probe_saved_pointer_equation
++    bcc .hit
+     +try_kw key_nil
+     bcs .miss
+     jsr lookup_constant
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -72,6 +72,6 @@
+     +record_patch record_formal_pointer_hook,$4c,parse_formal_pointer_value
+     +record_patch record_result_declare_hook,$20,declare_record_pointer_result
+-    +record_patch record_result_exit_hook,$20,parse_result_with_record
+-    +record_patch record_result_assignment_hook,$20,parse_result_with_record
++    +record_patch record_result_exit_hook,$20,parse_saved_pointer_result
++    +record_patch record_result_assignment_hook,$20,parse_saved_pointer_result
+     +record_patch parse_unit_pointer_value,$4c,parse_private_record_or_scalar_call
+     +record_patch record_result_comparison_hook,$20,lookup_record_or_scalar_result
+--- a/src/parseexit.asm
++++ b/src/parseexit.asm
+@@ -1,24 +1,2 @@
+-; Exit is intrinsic when a visible routine or alias does not claim the name.
+-!zone unshadowed_exit
+-unshadowed_exit:
+-    ldx #4
+--   lda ident,x
+-    cmp .name,x
+-    bne .ordinary
+-    dex
+-    bpl -
+-    jsr lookup_routine
+-    bcc .ordinary
+-    jsr lookup_external
+-    bcc .ordinary
+-    jsr lookup_used_routine
+-    bcc .ordinary
+-    clc
+-    rts
+-.ordinary:
+-    sec
+-    rts
+-.name: !text "exit",0
+-
+ !zone parse_exit
+ parse_exit:
+@@ -61,5 +39,6 @@
+     jmp .close
+ 
+-; An END without a trailing result assignment must be unreachable.
++; Traverse only paths that still need a result. Assignment or return
++; satisfies the path. A normal END must be unreachable for the others.
+ ; An unvisited statement has $ff in Emit's idle branch lane. A scheduled
+ ; statement links to the previous stack head, and retains that non-$ff
+@@ -90,4 +69,6 @@
+     lda statement_kind,x
+     cmp #stmt_return
++    beq .next
++    cmp #stmt_saved_result
+     beq .next
+     cmp #stmt_call
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -1,4 +1,3 @@
+ ; Flat statement records carry expression ranges and symbolic jump targets.
+-; Only the outer body may end with the function-result assignment.
+ 
+ ; A concatenation is a contiguous series of calls. Only its last call
+@@ -58,7 +57,9 @@
+     bcc .closed
+     jsr parse_statement
+-    cmp #stmt_result
++    cmp #stmt_saved_result
++    bne +
++    ldx nesting
+     beq .result
+-    +try_kw key_end
+++   +try_kw key_end
+     bcc .closed
+     +punctuation ';'
+@@ -72,11 +73,8 @@
+     jmp verify_function_exit
+ .result:
+-    jsr peek
+-    cmp #';'
+-    bne +
+-    jsr bump
+-+   +kw key_end
++    jmp parse_result_tail
+ .done:
+     rts
++parse_result_next = parse_statement_sequence
+ 
+ !zone parse_statement
+@@ -209,20 +207,12 @@
+     beq .target
+ .result:
++    jsr implicit_result_type
++    bcc +
++    jmp syntax
+++   sta expression_type
+     lda nesting
+     beq +
+-.bad:
+-    jmp syntax
+-+
+-    lda body_type
+-    cmp #type_procedure
+-    beq .bad
+-    jsr lookup_routine
+-    bcs .bad
+-    lda lookup_index
+-    cmp active_body
+-    bne .bad
+-    lda body_type
+-    sta expression_type
+-    lda #stmt_result
++    jsr mark_saved_result
+++   lda #stmt_saved_result
+ .target:
+ local_record_assignment_target:
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -880,8 +880,7 @@
+     jmp parameter_operand
+ .constant:
+-    jsr lookup_constant
+-    bcs .routine
+-    jmp expression_constant
++    jmp saved_result_or_constant
+ .routine:
++named_call_fallback:
+     jsr lookup_routine
+     bcs .external
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -61,6 +61,8 @@
+     bne .owned
+-    bit pointer_comparison
+-    bpl .owned
++    jmp parse_saved_pointer_equation
++saved_pointer_equation_default = *
++    bit pointer_comparison
++    bpl .plain
+     jsr lookup_public_pointer_result
+     bcs .plain
+     ldx pointer_comparison
+--- a/src/borrowingemit.asm
++++ b/src/borrowingemit.asm
+@@ -6,13 +6,13 @@
+     beq .ordinary
+-    lda term_low,x
+-    and #$f8
+-    cmp #pointer_record_parameter_tag
++    jsr saved_result_borrowed_operand
+     bne .ordinary
+     lda body_index
+     cmp m_exports
+     bcs .ordinary
+     lda expression_stack
+     sta argument_stack
+     lda term_low,x
++    bmi +
+     and #7
+++
+     jsr load_parameter
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -312,7 +312,8 @@
+     jmp reference_parameter_argument
+ .owned:
+ !if public_pointer_use {
+-    jsr lookup_public_pointer_result
++    jmp parse_retained_scalar_argument
++parse_owned_argument_resolved = *
+     bcs +
+     jmp public_pointer_argument
+ +
+--- a/src/recordactualresult.asm
++++ b/src/recordactualresult.asm
+@@ -28,4 +28,6 @@
+     rts
+ .unshadowed:
++    jmp parse_retained_record_argument
++parse_record_argument_named = *
+     jsr lookup_routine_local
+     bcc .rewind
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -39,5 +39,5 @@
+     lda #>record_parse_packet_ram
+     sta dma_c64+1
+-    jsr unpack_two_staged_blocks
++    jsr unpack_staged_block
+     ldx #0
+ .gate:
+@@ -264,6 +264,6 @@
+     cmp #.end-.pages
+     bcc .next
+-    ; The final checked page holds the packed Parse-only frame arguments.
+-    jmp unpack_staged_block
++    ; The final checked page also carries the separate Record-result worker.
++    jmp unpack_two_staged_blocks
+ .bad:
+     sec
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -910,14 +910,12 @@
+             raise ValueError("Invalid expanded Record packet")
+         blocks = bytearray()
+-        for target, data in ((symbols["nested_record_ram"], image.ljust(capacity, b"\0")),
+-                             (symbols["record_actual_result_ram"], results)):
+-            offset = len(blocks) + 2
+-            blocks.extend(struct.pack("<H", target) + pack_block(data))
+-            end = len(blocks)
+-            stage = symbols["record_parse_packet_ram"]
+-            if target < stage+capacity and target+len(data) > stage:
+-                raise ValueError("Expanded Record helper overwrites the packed input")
+-            if unpack_stream_block(blocks, offset) != (data, end):
+-                raise ValueError("Packed Record helper changes decoded bytes")
++        target = symbols["nested_record_ram"]
++        data = image.ljust(capacity, b"\0")
++        blocks.extend(struct.pack("<H", target) + pack_block(data))
++        stage = symbols["record_parse_packet_ram"]
++        if target < stage+capacity and target+len(data) > stage:
++            raise ValueError("Expanded Record helper overwrites the packed input")
++        if unpack_stream_block(blocks, 2) != (data, len(blocks)):
++            raise ValueError("Packed Record helper changes decoded bytes")
+         nested = blocks
+     nested = checked_header(nested, capacity, 0)
+@@ -945,4 +943,14 @@
+     if len(frame_arguments) > 256:
+         raise ValueError("Packed frame argument compiler exceeds its Parse page")
++    target = symbols["record_actual_result_ram"]
++    stage = symbols["nested_record_ram"]
++    if target < stage+256 and target+len(results) > stage:
++        raise ValueError("Record result helper overwrites the packed frame page")
++    offset = len(frame_arguments)
++    frame_arguments += struct.pack("<H", target) + pack_block(results)
++    if len(frame_arguments) > 256:
++        raise ValueError("Frame and Record result helpers exceed their checked Parse page")
++    if unpack_stream_block(frame_arguments, offset+2) != (results, len(frame_arguments)):
++        raise ValueError("Packed Record result helper changes decoded bytes")
+     frame_arguments = frame_arguments.ljust(256, b"\0")
+     raw_pages = (paths + parameters + gateway + selectors.ljust(256, b"\0")
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -64,4 +64,5 @@
+     !source "src/recordindexcondition.asm"
+     !source "src/recordcopyswap.asm"
++    !source "src/saved-arguments-tool.asm"
+ 
+     !if * > nested_record_ram+$200 { !error "nested record prefix exceeds two Array pages" }
+--- a/src/recordpublicparse.asm
++++ b/src/recordpublicparse.asm
+@@ -5,14 +5,10 @@
+     ldy public_record_forward
+     bne .allowed
+-    jsr require_private_record_projection
++    lda active_body
++    cmp m_exports
++    bcc .borrowed
+ .allowed:
+     jmp check_owned_comparison
++.borrowed:
++    jmp require_owner_comparison
+ 
+-!zone require_private_record_projection
+-require_private_record_projection:
+-    lda active_body
+-    cmp m_exports
+-    bcc .invalid
+-    rts
+-.invalid:
+-    jmp pointer_syntax
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -66,9 +66,5 @@
+     jsr lookup_public_pointer_result
+     bcs .plain
+-    ldx pointer_comparison
+-    cpx #$81
+-    beq .mixed
+-    ldx #$82
+-    stx pointer_comparison
++    jsr require_owner_comparison
+     jmp parse_borrowed_pointer_operand
+ .plain:
+@@ -78,5 +74,3 @@
+     jsr check_owned_comparison
+     jmp parse_owned_pointer_value
+-.mixed:
+-    jmp pointer_syntax
+ 
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -273,10 +273,5 @@
+ borrowed_comparison_operand:
+     bne .invalid                 ; cannot take the address of a parameter
+-    lda pointer_comparison
+-    bpl .invalid
+-    cmp #$81
+-    beq .invalid
+-    lda #$82
+-    sta pointer_comparison
++    jsr require_owner_comparison
+     jsr pointer_parameter_type
+     bcs .invalid
+@@ -289,4 +284,15 @@
+ .invalid:
+     jmp pointer_syntax
++
++; Keep the callee's result type in A and the formal's ordinal in X.
++borrowed_record_comparison = *
++require_owner_comparison:
++    ldy pointer_comparison
++    bpl .invalid
++    cpy #$81
++    beq .invalid
++    ldy #$82
++    sty pointer_comparison
++    rts
+ 
+ !zone pointer_call_argument
+--- a/src/recordcopypath.asm
++++ b/src/recordcopypath.asm
+@@ -124,7 +124,10 @@
+     and #$f8
+     cmp #pointer_record_parameter_tag
+     bne .ordinary
+-    jmp require_private_record_projection
++    lda active_body
++    cmp m_exports
++    bcs .ordinary
++    jmp pointer_syntax
+ .ordinary:
+     rts
+ 
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -41,5 +41,5 @@
+ }
+     bcc .result
+-    bcs .missing
++    rts                         ; the lookup already set carry
+ .qualified:
+     jsr qualified_tail
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -63,5 +63,5 @@
+     jsr mark_pointer_parameter
+     jsr implicit_pointer_operand
+-    jmp .save
++    bne .save                   ; the pointer term kind is nonzero
+ !if pointer_postfix {
+ .call_target:
+@@ -283,4 +283,5 @@
+     rts
+ .invalid:
++borrowed_pointer_syntax:
+     jmp pointer_syntax
+ 
+@@ -312,7 +313,6 @@
+     bcs .owned
+     jsr pointer_parameter_type
+-    bcc +
+-    jmp pointer_syntax
+-+   jsr match_pointer_type
++    bcs borrowed_pointer_syntax
++    jsr match_pointer_type
+     lda #0
+     jmp reference_parameter_argument
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -337,9 +337,10 @@
+     jsr parse_pointer_term
+     jsr read_relation
+-    cmp #stmt_eq
+-    beq .relation
+-    cmp #stmt_ne
+-    bne .syntax
+-.relation:
++    ; Equality and inequality precede ordered relations in the statement kinds.
++    !if stmt_eq >= stmt_lt | stmt_ne >= stmt_lt | stmt_le < stmt_lt | stmt_gt < stmt_lt | stmt_ge < stmt_lt {
++        !error "pointer equality range changed"
++    }
++    cmp #stmt_lt
++    bcs .syntax
+     ora #stmt_word
+     tay
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -22,5 +22,10 @@
+ .result:
+ !if bare_pointer_calls {
++    jsr find_published_record_result_row
++    bcc .nominal
+     jmp pointer_result_type
++.nominal:
++    lda #pointer_result_record
++    rts
+ } else {
+     jsr compile_return_type
+@@ -67,4 +72,8 @@
+     bcs .plain
+     jsr require_owner_comparison
++    cmp #pointer_result_record
++    bne .scalar
++    jmp parse_published_record_result_value
++.scalar:
+     jmp parse_borrowed_pointer_operand
+ .plain:
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -104,4 +104,5 @@
+ !zone find_record_result_row
+ find_record_result_row:
++    !if find_published_record_result_row <> * { !error "nominal result lookup moved" }
+     pha
+     cmp #typed_body_marker
+--- a/src/recordimplicit.asm
++++ b/src/recordimplicit.asm
+@@ -164,7 +164,13 @@
+     lda current_term
+     pha
+-    txa
+-    pha
+     jsr reserve_term
++    jsr parse_published_record_result_value_impl
++    ldx #0
++    jmp save_term
++
++parse_published_record_result_value_impl:
++    !if parse_published_record_result_value <> * { !error "nominal result value entry moved" }
++    txa
++    pha
+     jsr record_result_identity
+     jsr check_record_type_id
+@@ -191,6 +197,5 @@
+     sta expression_type
+     tya
+-    ldx #0
+-    jmp save_term
++    rts
+ 
+ ; This compiler packet refreshes the qualified var entry on every Parse.

@@ -1,0 +1,257 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -7,6 +7,8 @@
+ !ifndef public_array_wire { public_array_wire = 0 }
+ !ifndef public_array_native { public_array_native = 0 }
+ !ifndef public_array_callers { public_array_callers = 0 }
++!ifndef pointer_results { pointer_results = 0 }
++!if hosted & pointer_results & (public_array_callers = 0) { !error "hosted pointer results use the expanded compiler loan" }
+ !if public_array_callers & (public_array_native = 0) { !error "public-array callers require the hosted source tool" }
+ !if public_array_native & ((hosted & public_array_wire) = 0) { !error "native public arrays require the ReadyOS shape tool" }
+ public_array_state = $40
+@@ -328,6 +330,9 @@
+ type_byte = 1
+ type_word = 2
+ type_procedure = 3
++; Private header descriptors carry pointee width above the word result bits.
++private_result_byte_pointer = type_byte*4+type_word
++private_result_word_pointer = type_word*4+type_word
+ boolean_type_flag = $80
+ type_boolean = boolean_type_flag|type_byte
+ constant_boolean = boolean_type_flag
+@@ -761,7 +766,7 @@
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+-boot_load_limit = library_disk_limit+$200*public_array_wire*(1-hosted)
++boot_load_limit = library_disk_limit+($200*public_array_wire+$100*pointer_results)*(1-hosted)
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -882,6 +887,9 @@
+     !source "src/constantoperand.asm"
+     !source "src/scanexpect.asm"
+     !source "src/parsecalltypes.asm"
++    !if pointer_results & (public_array_callers = 0) {
++        !source "src/privatepointerresult.asm"
++    }
+ }
+ end_parser:
+ seed_emitter:
+@@ -1684,6 +1692,9 @@
+     !source "src/publicarraycompile.asm"
+     !if public_array_callers {
+         !source "src/publicarraycallers.asm"
++        !if pointer_results {
++            !source "src/privatepointerresult.asm"
++        }
+     }
+ }
+ end_public_array_compiler:
+--- a/src/parseexit.asm
++++ b/src/parseexit.asm
+@@ -34,7 +34,11 @@
+     jsr add_statement
+     txa
+     pha
++!if pointer_results {
++    jsr parse_result_expression
++} else {
+     jsr parse_expression
++}
+     pla
+     tax
+     jsr finish_statement_terms
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -233,7 +233,11 @@
+     txa
+     pha
+     jsr expect_assignment
++!if pointer_results {
++    jsr parse_result_expression
++} else {
+     jsr parse_expression
++}
+     jmp .save
+ .boolean:
+     pha
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -311,7 +311,15 @@
+     jsr lookup_routine_local
+     bcc .kind
+     jsr lookup_unit_variable
++!if pointer_results {
++    bcc +
++    jsr lookup_private_pointer_result
++    bcc .suffix
+     bcs .nil
+++
++} else {
++    bcs .nil
++}
+     lda var_kinds,x
+ .kind:
+     and #var_array|var_pointer
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -204,6 +204,9 @@
+ 
+ ; Y is the next export record. Return X as its routine ID.
+ add_export:
++!if pointer_results {
++    jsr require_public_result
++}
+     ldx m_exports
+     cpx #max_exports
+     bcc +
+@@ -296,7 +299,13 @@
+     sta body_start,x
+     stx active_body
+     lda declared_type
++!if pointer_results {
++    ldy header_descriptor+1
++    cpy #private_result_byte_pointer*16
++    bcs +
++}
+     and #(signature_type_mask|boolean_type_flag)
+++
+     sta body_type
+     lda statement_count
+     sta body_stmts,x
+@@ -551,6 +560,9 @@
+ 
+ !zone extern_decl
+ declare_external:
++!if pointer_results {
++    jsr require_public_result
++}
+     jsr lookup_named_declaration
+     bcc .duplicate
+     jsr lookup_variable
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -186,8 +186,13 @@
+     jmp parse_frame_pointer
+ +
+ parse_unit_pointer_value:
++!if pointer_results {
++    jmp parse_unit_pointer_or_call
++} else {
+     jsr lookup_unit_variable
+     bcs pointer_syntax
++}
++parse_resolved_unit_pointer:
+     tay
+     pla
+     sta value+1                 ; nonzero tags a symbolic address
+--- /dev/null
++++ b/src/privatepointerresult.asm
+@@ -0,0 +1,92 @@
++!zone declare_function_result
++declare_function_result:
++    jsr pointer_named_kind
++    cmp #var_pointer|type_byte
++    beq .pointer
++    cmp #var_pointer|type_word
++    beq .pointer
++    tax
++    and #var_array|var_pointer
++    bne .invalid
++    txa
++    rts
++.pointer:
++    ldx assembly_source
++    bne .invalid
++    inc header_typed
++    and #signature_type_mask
++    asl
++    asl
++    ora #type_word
++    rts
++.invalid:
++    jmp syntax_at_name
++
++require_public_result:
++    lda header_descriptor+1
++    cmp #private_result_byte_pointer*16
++    bcs .invalid
++    rts
++
++!zone parse_result_expression
++parse_result_expression:
++    lda expression_type
++    and #signature_arity_mask
++    beq .scalar
++    lsr
++    lsr
++    sta expression_type
++    jmp parse_pointer_term
++.scalar:
++    jmp parse_expression
++
++!zone lookup_private_pointer_result
++lookup_private_pointer_result:
++    jsr lookup_routine
++    bcs .miss
++    jsr compile_return_type
++    cmp #private_result_byte_pointer
++    beq .found
++    cmp #private_result_word_pointer
++    bne .miss
++.found:
++    clc
++    rts
++.miss:
++    sec
++    rts
++
++; The handle is still relative to this DLL. Use the ordinary typed call
++; and restore the surrounding pointer comparison after its actuals.
++!zone private_pointer_call
++parse_unit_pointer_or_call:
++    jsr lookup_unit_variable
++    bcs private_pointer_call
++    jmp parse_resolved_unit_pointer
++
++private_pointer_call:
++    pla                         ; the pending address-of marker
++    bne .invalid
++    jsr lookup_private_pointer_result
++    bcs .invalid
++    lsr
++    lsr
++    jsr match_pointer_type
++    asl
++    asl
++    ora #type_word
++    sta expression_type
++    lda pointer_comparison
++    pha
++    jsr named_call_term
++    tay
++    pla
++    sta pointer_comparison
++    lda expression_type
++    lsr
++    lsr
++    sta expression_type
++    tya
++    rts
++.invalid:
++    jmp pointer_syntax
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -5,7 +5,11 @@
+     lda declared_type
+     bne .signature
+     +punctuation ':'
++!if pointer_results {
++    jsr declare_function_result
++} else {
+     jsr scalar_kind
++}
+     sta declared_type
+ .signature:
+     lda declaration_arity

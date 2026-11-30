@@ -1,0 +1,81 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -48,5 +48,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMP3,S"
++.name: !text "RPCMP4,S"
+ .end_name:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -464,7 +464,8 @@
+ !if <declaration_names { !error "assembly header checksum must end at a page boundary" }
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+-asm_macro_control_loan = asm_macro_control_pages*$100+$40
++; The hosted decoder needs a short input margin beyond the decoded macro tool.
++asm_macro_control_loan = asm_macro_control_pages*$100+$40-$30*public_array_callers
+ asm_abi_token_bytes = $954+$11*hosted+intern_typed_imports
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+@@ -573,11 +574,11 @@
+ local_record_tool_ram = record_pointer_tool_ram+record_pointer_disk_bytes
+ local_record_tool_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
+ local_record_head_reu = $8e00
+-local_record_middle_reu = $6440
+-local_record_tail_reu = $6f70
++local_record_middle_reu = $6410
++local_record_tail_reu = $6f4d
+ local_record_head_bytes = $100
+-local_record_middle_bytes = $c0
+-local_record_tail_bytes = $90
++local_record_middle_bytes = asm_macro_library_reu-local_record_middle_reu
++local_record_tail_bytes = $b3
+ local_record_stock_bytes = local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_record_stock_reu+record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+@@ -1978,6 +1979,7 @@
+ !pseudopc local_record_tool_ram {
+     !source "src/recordhooks.asm"
+     !source "src/localrecordvalue.asm"
++    !source "src/framerecordcopy.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -133,7 +133,9 @@
+ .call_jump:
+     jmp .call
+ .assignment:
++frame_assignment_hook:
+     jsr select_local_assignment
++frame_assignment_ready:
+     bcs +
+     stx destination
+     sta expression_type
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -23,7 +23,7 @@
+     +record_patch record_scalar_caret_hook,$20,record_scalar_caret
+     +record_patch record_local_decl_type_hook,$20,local_declared_kind
+     +record_patch record_local_group_hook,$4c,local_aggregate_group
+-    +record_patch record_local_assign_hook,$20,lookup_local_assignment_kind
++    +record_patch frame_assignment_hook,$4c,select_frame_record_assignment
+     +record_patch record_local_select_hook,$20,select_stack_or_unit_record
+     +record_patch record_local_read_field_hook,$4c,read_stack_or_unit_record
+     +record_patch record_local_width_select_hook,$20,select_stack_or_unit_record
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -97,9 +97,9 @@
+     jmp pointer_operand
+ 
+ select_local_assignment:
+-record_local_assign_hook:
+     jsr lookup_routine_local
+     bcs .done
++select_found_local_assignment:
+     tay
+     lda local_for_controls
+     and slot_bits,x

@@ -1,0 +1,64 @@
+--- a/src/parsehelpers.asm
++++ b/src/parsehelpers.asm
+@@ -294,3 +294,5 @@
+     jsr put
+ .low:
+     jmp compare_literal_low
++!source "src/comparison-width.asm"
++
+--- a/src/scancondition.asm
++++ b/src/scancondition.asm
+@@ -29,26 +29,8 @@
+ literal_condition_left:
+     cmp #literal_quote
+     beq .character
+-    cmp #'$'
+-    beq .prefixed
+-    cmp #'%'
+-    beq .prefixed
+-    cmp #'0'
+-    bcc .try_name
+-    cmp #'9'+1
+-    bcs .try_name
+-    lda #type_word
+-    sta literal_type
+-    jsr number
+-    jmp .close
+-.prefixed:
+-    ldx #type_word
+-    stx literal_type
+-    jsr prefixed_number
+-    jmp .close
+-.character:
+-    jsr character_number
+-    jmp .close
++    jsr scan_ordinal_literal
++    bcc .close
+ .try_name:
+     jsr consume_constant_prefix
+     bcs .leading
+@@ -80,3 +62,9 @@
+     sec
+     rts
+ 
++
++.character:
++    jsr character_number
++    jmp .close
++
++!source "src/ordinal-literal.asm"
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1711,6 +1711,12 @@
+     !source "src/booleanconstants.asm"
+     !source "src/conditionwidth.asm"
+     !source "src/compilecandidate.asm"
++
++infer_case_selector_width:
++    ; Probe before choosing the type of the saved selector.
++    jsr probe_string_expression
++    lda #type_word
++    jmp infer_comparison_width
+ }
+ end_app_high:
+ seed_term_archive:

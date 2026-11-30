@@ -1,0 +1,553 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -84,6 +84,10 @@
+     bcc .helpers
+ !if hosted = 0 {
+     jsr unpack_boot_block
++    jsr unpack_boot_block
++    lda #$90
++    ldx #phase_transfer_local_records
++    jsr transfer_phase_data
+ }
+     ; Copy the staged helper pages after the last launch stream byte.
+     lda #>boot_upper_stage
+--- a/src/compilecandidate.asm
++++ b/src/compilecandidate.asm
+@@ -4,7 +4,7 @@
+ compile_loaded_candidate:
+     jsr loan_compiler_tool
+     bcs restore_compiler_tool
+-    jsr parse_loaded
++    jsr parse_with_local_record_loan
+     bcs restore_compiler_tool
+     lda #phase_emit
+     jsr overlay_call
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -67,7 +67,7 @@
+     beq .word
+     bne .unknown
+ .qualified_width:
+-    jsr select_record_field
++    jsr select_stack_or_unit_record
+     bcc .known
+     jsr qualified_tail
+     jsr peek
+--- /dev/null
++++ b/src/localrecordloan.asm
+@@ -0,0 +1,17 @@
++; Exchange only the code bytes in the idle DLL buffer. The loan remains
++; active across a paged Parse retry and is returned before either Emit.
++parse_with_local_record_loan:
++    lda #$92
++    jsr transfer_local_record_tool
++    jsr parse_loaded
++    php
++    pha
++    lda #$92
++    jsr transfer_local_record_tool
++    pla
++    plp
++    rts
++
++transfer_local_record_tool:
++    ldx #phase_transfer_local_records
++    jmp transfer_phase_data
+--- /dev/null
++++ b/src/localrecordvalue.asm
+@@ -0,0 +1,277 @@
++; Local aggregate fields each use one existing stack word. The first
++; field shares the named slot and the remaining fields have blank names.
++local_declared_kind:
++    +try_kw key_record
++    bcs +
++    jmp read_record_type
+++   jmp pointer_named_kind
++
++lookup_local_assignment_kind:
++    jsr lookup_routine_local
++    bcs +
++    cmp #local_record_kind
++    beq local_record_syntax
++    clc
+++   rts
++
++local_record_syntax:
++    jmp syntax_at_name
++
++!zone declare_local_record_group
++declare_local_record_group:
++    cpy #var_record|type_byte
++    bne local_record_syntax
++    lda array_lower
++    sta .field_start
++    lda array_lower+1
++    sta .field_end
++    sec
++    sbc array_lower
++    ldy #0
++.count_fields:
++    iny
++    sbc #record_field_size
++    bne .count_fields
++    sty .fields
++    tya
++    asl
++    sta .field_bytes
++
++    ldx local_group_first
++    txa
++.count_slots:
++    clc
++    adc .fields
++    cmp #max_routine_locals+1
++    bcc +
++    jmp limit
+++   inx
++    cpx routine_local_count
++    bne .count_slots
++    sta .last_slot
++    sta .frame_size
++    stx .name_end
++
++    lda #0
++    ldx .field_bytes
++.clear:
++    dex
++    sta .initial,x
++    bne .clear
++    jsr .read_initial
++    +punctuation ';'
++
++    ; Move from right to left so a widened group cannot overwrite a
++    ; later source name before it has been copied.
++.next_record:
++    dec .name_end
++    lda .name_end
++    asl
++    asl
++    asl
++    tax
++    lda .last_slot
++    sec
++    sbc .fields
++    sta .last_slot
++    asl
++    asl
++    asl
++    tay
++    lda #8
++    sta .name_bytes
++.move_name:
++    lda routine_local_names,x
++    sta routine_local_names,y
++    inx
++    iny
++    dec .name_bytes
++    bne .move_name
++
++    ldx .last_slot
++    lda #local_record_kind
++    sta routine_local_types,x
++    lda .field_start
++    sta routine_local_record_first,x
++    lda .field_end
++    sta routine_local_record_end,x
++    ldx .fields
++    dex
++    beq .store_initial
++.next_blank:
++    lda #0
++    sta routine_local_names,y
++    tya
++    clc
++    adc #8
++    tay
++    dex
++    bne .next_blank
++
++.store_initial:
++    lda .last_slot
++    asl
++    sta .slot_bytes
++    lda active_body
++    asl
++    asl
++    asl
++    asl
++    ora .slot_bytes
++    tay
++    ldx #0
++.copy_initial:
++    lda .initial,x
++    sta body_local_initials,y
++    iny
++    inx
++    cpx .field_bytes
++    bne .copy_initial
++
++    lda .name_end
++    cmp local_group_first
++    bne .next_record
++    lda .frame_size
++    sta routine_local_count
++    jmp finish_local_group
++
++.limit:
++    jmp limit
++
++.read_initial:
++    jsr peek
++    cmp #'='
++    bne .done
++    jsr bump
++    +punctuation '('
++    jsr peek
++    cmp #')'
++    beq .close
++    ldx .field_start
++    stx .next_field
++    lda #0
++    sta .initial_index
++.value:
++    lda record_names+8,x
++    asl
++    lda #type_byte
++    bcc +
++    asl
+++   sta literal_type
++    jsr parse_scalar_value
++    ldx .initial_index
++    lda value
++    sta .initial,x
++    lda value+1
++    sta .initial+1,x
++    inx
++    inx
++    stx .initial_index
++    jsr peek
++    cmp #','
++    bne .expect_close
++    lda .next_field
++    clc
++    adc #record_field_size
++    cmp .field_end
++    bcs .limit
++    sta .next_field
++    jsr bump
++    ldx .next_field
++    jmp .value
++.expect_close:
++    +punctuation ')'
++.done:
++    rts
++.close:
++    jmp bump
++
++.fields: !byte 0
++.field_bytes: !byte 0
++.field_start: !byte 0
++.field_end: !byte 0
++.next_field: !byte 0
++.initial_index: !byte 0
++.last_slot: !byte 0
++.frame_size: !byte 0
++.name_end: !byte 0
++.name_bytes: !byte 0
++.slot_bytes: !byte 0
++.initial: !fill 2*max_routine_locals,0
++
++lookup_frame_record:
++    jsr lookup_routine_local
++    bcs .missing
++    cmp #local_record_kind
++    bne .missing
++    txa
++    ora #local_stack_tag
++    sta array_reference_id
++    sec
++    rts
++.missing:
++    clc
++    rts
++
++!zone select_stack_or_unit_record
++select_stack_or_unit_record:
++    jsr lookup_frame_record
++    bcs resolve_stack_record_field
++    jmp select_record_field
++
++; The common field lookup leaves the matched row in scan_offset.
++; Convert its table index to the existing physical stack ordinal.
++resolve_stack_record_field:
++    jsr record_field_from_local
++    pha
++    txa
++    and #max_routine_locals-1
++    tax
++    lda scan_offset
++    sec
++    sbc routine_local_record_first,x
++.ordinal:
++    sbc #record_field_size
++    bcc .tag
++    inx
++    bne .ordinal
++.tag:
++    txa
++    ora #local_stack_tag
++    tax
++    pla
++    clc
++    rts
++
++!zone read_stack_or_unit_record
++read_stack_or_unit_record:
++    cpx #local_stack_tag
++    bcc .unit
++    jsr require_operand_type
++    jmp stack_local_term
++.unit:
++    jmp record_read_operand
++
++!zone store_stack_or_unit_record
++store_stack_or_unit_record:
++    cpx #local_stack_tag
++    bcc .unit
++    jsr encode_local_target
++    stx destination
++    sta expression_type
++    lda #stmt_assign
++    jmp local_record_assignment_target
++.unit:
++    jmp record_store_statement
++
++!zone compile_stack_or_unit_ref
++compile_stack_or_unit_ref:
++    jsr lookup_frame_record
++    bcc .unit
++    jsr resolve_stack_record_field
++    jsr match_pointer_type
++    lda #1
++    jmp reference_parameter_argument
++.unit:
++    jsr lookup_record_variable
++    jmp compile_unit_ref_after_record_lookup
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -534,6 +534,9 @@
+ buffer_code_ram = window+$220  ; lazy code in the Run phase's unused window
+ buffer_gates_ram = $4900       ; compiler and disk can reclaim these Run-only gates
+ buffer_ram = $7000
++local_record_kind = var_array
++local_record_tool_ram = buffer_ram
++local_record_tool_reu = $6800  ; bank one, between macro libraries and text
+ buffer_pages = 2
+ buffer_bytes = buffer_pages*$100
+ parse_flow_reu = buffer_backing_reu+max_modules*buffer_bytes
+@@ -795,9 +798,9 @@
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+-boot_load_limit = library_disk_limit+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use
++boot_load_limit = library_disk_limit+$100*bare_pointer_calls+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use
+ boot_flow_stage = $bc00
+-boot_flow_pages = 2+public_pointer_use
++boot_flow_pages = 2+public_pointer_use+bare_pointer_calls
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -896,12 +899,6 @@
+     !source "src/emitfailure.asm"
+ }
+ 
+-fixup_id:
+-    stx term_offset
+-fixup_read:
+-    lda object,y
+-    tax
+-    rts
+ 
+ !if hosted {
+     !source "src/readyos_library.asm"
+@@ -1794,10 +1791,26 @@
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/pointerlocaltarget.asm"
++    !source "src/localrecordloan.asm"
++fixup_id:
++    stx term_offset
++fixup_read:
++    lda object,y
++    tax
++    rts
+     !if * > cold_bootstrap_end { !error "the late cold block exceeds the spent loader" }
+ }
+ end_cold_reclaim:
+ cold_reclaim_tail = end_cold_reclaim-seed_cold_reclaim-$100
++seed_local_record_tool:
++!pseudopc local_record_tool_ram {
++    !source "src/localrecordvalue.asm"
++}
++end_local_record_tool:
++local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
++!if local_record_tool_bytes > $200 { !error "local record tool exceeds its two-page Parse loan" }
++!if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
++!if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+ !if seed_runtime > cold_reclaim_ram { !error "the bootstrap completion overlaps the reclaimed code" }
+ }
+@@ -1845,6 +1858,7 @@
+ }
+ !if hosted = 0 {
+ !word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
++!word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
+ }
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -187,9 +187,9 @@
+     lda #stmt_assign
+     beq .target
+ .qualified:
+-    jsr select_record_field
+-    bcs +
+-    jmp record_store_statement
++    jsr select_stack_or_unit_record
++    bcs +
++    jmp store_stack_or_unit_record
+ +
+     jsr qualified_tail
+     jsr peek
+@@ -229,6 +229,7 @@
+     sta expression_type
+     lda #stmt_result
+ .target:
++local_record_assignment_target:
+     ldx expression_type
+     cpx #type_boolean
+     beq .boolean
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -903,9 +903,9 @@
+     lda #term_external
+     rts
+ .qualified:
+-    jsr select_record_field
++    jsr select_stack_or_unit_record
+     bcs +
+-    jmp record_read_operand
++    jmp read_stack_or_unit_record
+ +
+     jsr qualified_tail
+     lda expression_type
+--- a/src/parsestateref.asm
++++ b/src/parsestateref.asm
+@@ -1,5 +1,6 @@
+ compile_qualified_reference:
+-    jsr lookup_record_variable
++    jmp compile_stack_or_unit_ref
++compile_unit_ref_after_record_lookup:
+     bcc +
+     jmp compile_owned_reference
+ +
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -136,6 +136,12 @@
+     +phase_transfer_bank 1
+     !word boolean_tool_size
+ 
++!if hosted = 0 {
++phase_transfer_local_records = *-phase_transfer_descriptors
++    !word local_record_tool_ram, local_record_tool_reu
++    +phase_transfer_bank 1
++    !word local_record_tool_bytes
++}
+ !if hosted {
+ phase_transfer_array_gate_packet = *-phase_transfer_descriptors
+     !word gates, array_gate_packet_reu
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -99,7 +99,7 @@
+     jmp pointer_operand
+ 
+ select_local_assignment:
+-    jsr lookup_routine_local
++    jsr lookup_local_assignment_kind
+     bcs .done
+     tay
+     lda local_for_controls
+@@ -174,10 +174,10 @@
+     jmp .name
+ .type:
+     +punctuation ':'
+-    jsr pointer_named_kind
++    jsr local_declared_kind
+     tay
+     and #var_array
+-    bne .bad_name
++    bne .aggregate
+     tya
+     sta local_group_type
+     cmp #type_boolean
+@@ -215,6 +215,7 @@
+     inx
+     cpx routine_local_count
+     bne .commit
++finish_local_group:
+     jsr declaration_separator
+     cmp #':'
+     beq .next_group
+@@ -223,3 +224,5 @@
+     jmp declare_routine_locals
+ .next_group:
+     jmp .group
++.aggregate:
++    jmp declare_local_record_group
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -292,7 +292,7 @@
+ 
+     cursor = stream
+     cpu_blocks = []
+-    cold_reclaim = b""
++    cold_reclaim = []
+     for index, (target, start, size) in enumerate(records):
+         if start != cursor or size == 0 or start + size > manifest:
+             raise ValueError("Bootstrap manifest must cover the raw images in order")
+@@ -432,8 +432,8 @@
+                                                              symbols["seed_array_gates"])):
+             continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
+-        if start == symbols.get("seed_cold_reclaim"):
+-            cold_reclaim = struct.pack("<H", target) + pack_boot_block(data)
++        if start in (symbols.get("seed_cold_reclaim"), symbols.get("seed_local_record_tool")):
++            cold_reclaim.append((end, struct.pack("<H", target) + pack_boot_block(data)))
+             continue
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))
+@@ -445,7 +445,8 @@
+         cpu_blocks.append((target, end, struct.pack("<H", target) + pack_boot_block(data)))
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
+-    packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2 + len(cold_reclaim)
++    packed_end = (origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks)
++                  + 2 + sum(len(block) for _, block in cold_reclaim))
+     if packed_end > stage:
+         raise ValueError(f"Packed bootstrap ends at ${packed_end:04x} and overlaps unpacking RAM at ${stage:04x}")
+     load_limit = symbols.get("boot_load_limit", stage)
+@@ -468,9 +469,10 @@
+         else:
+             raise ValueError("Bootstrap output overlaps unread input in every remaining block")
+     packed.extend(b"\0\0")
+-    if cold_reclaim and symbols["cold_reclaim_stage"] + 0x200 > origin + len(packed):
+-        raise ValueError("Late bootstrap staging overlaps its compressed input")
+-    packed.extend(cold_reclaim)
++    for end, block in cold_reclaim:
++        if end > origin + len(packed):
++            raise ValueError("Late bootstrap staging overlaps its compressed input")
++        packed.extend(block)
+     return packed
+ 
+ 

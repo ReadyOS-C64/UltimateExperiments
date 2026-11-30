@@ -1,0 +1,411 @@
+--- a/src/asmfixups.asm
++++ b/src/asmfixups.asm
+@@ -32,16 +32,21 @@
+ 
+ !zone asm_finish_relocations
+ asm_finish_relocations:
++    ; Discard ABI scratch before packing the canonical import table.
++    lda #0
++    ldx #<imports
++-   sta meta,x
++    inx
++    bne -
+     lda m_relocs
+     beq .done
+     asl
+     tax
+--   dex
+-    lda asm_pending_relocations,x
+-    sta reloc_work,x
+-    cpx #0
++-   lda asm_pending_relocations-1,x
++    sta reloc_work-1,x
++    dex
+     bne -
+     lda #object_image_relocation
+     jmp require_control_version
+ .done:
+     rts
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -148,6 +148,7 @@
+ 
+ ; Nil can fill a pointer slot of either width. Keep it distinct from
+ ; a scalar zero and from the two-word aggregate descriptors.
++abi_nominal_record = $a0
+ abi_nil_kind = $80
+ abi_checked_pointer = $80     ; tagged pointer signature is distinct from literal nil
+ abi_array_element = $08       ; slot flag, above the six physical parameter words
+@@ -157,7 +158,10 @@
+     cmp #abi_nil_kind
+     bne .typed
+     lda abi_call_reference
+-    and #signature_array|signature_pointer
++    cmp #abi_nominal_record
++    bcc +
++    lda #signature_pointer
+++   and #signature_array|signature_pointer
+     cmp #signature_pointer
+     rts
+ .typed:
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -4,11 +4,13 @@
+ abi_stage_typed_call:
+     lda abi_call_type
+     sta abi_call_typed
+-    jsr compile_gate_descriptor
+-    jsr abi_save_argument_kinds
++    jsr abi_stage_argument_kinds
+     txa
+     jsr compile_typed_result
+-    sta abi_call_type
++    cmp #typed_argument_limit        ; the signed registry uses nibble 12 for a record result
++    bne +
++    jmp abi_call_error
+++   sta abi_call_type
+     rts
+ 
+ abi_call_typed_direct:
+@@ -47,10 +49,28 @@
+     jmp abi_call_error
+ .entry_depth: !byte 0
+ 
+-; Share descriptor traversal across frame layout and both call forms.
++; The nominal rows are copied out of the Pascal source aperture before
++; Assembly Emit. The roots follow nominal arguments in declaration order.
++; Only local or explicitly declared call targets have those rows here.
+ !zone abi_argument_kinds
+-abi_save_argument_kinds:
++abi_stage_argument_kinds:
++    pha
++    jsr compile_gate_descriptor
+     sta .kinds
++    pla
++    sta .marker+1
++    cmp #typed_body_marker
++    bcc .kinds_high
++    lda asm_record_rows,y
++    sta .roots
++    lda asm_record_rows+max_bodies+max_imports,y
++    and #15
++    asl
++    asl
++    asl
++    asl
++    sta .last_root
++.kinds_high:
+     txa
+     asl
+     asl
+@@ -71,7 +91,33 @@
+     sta .third
+     pla
+     and #15
+-    rts
++    cmp #typed_argument_limit
++    beq .record
++    cmp #0
++    rts
++.record:
++.marker:
++    lda #0
++    cmp #typed_body_marker
++    bcc abi_unresolved_record_call
++    lda .roots
++    pha
++    lsr
++    lsr
++    lsr
++    lsr
++    ora .last_root
++    sta .roots
++    lda #0
++    sta .last_root
++    pla
++    and #15
++    ora #abi_nominal_record
++    rts
++abi_unresolved_record_call:
++    jmp abi_call_error
++.roots: !byte 0
++.last_root: !byte 0
+ .kinds: !byte 0
+ .third: !byte 0
+ 
+@@ -206,12 +252,19 @@
+ 
+ abi_load_reference_word:
+     ldx abi_source_reference
++    txa
++    and #$f0
++    cmp #abi_nominal_record
++    beq .record
+     lda abi_reference_slot
+     bmi .owned
+     cmp #abi_array_element
+     bcs abi_borrowed_element_handle
+     cpx #abi_checked_pointer|signature_pointer
+     bcs .other
++    jmp abi_load_word
++.record:
++    lda abi_reference_slot
+     jmp abi_load_word
+ .owned:
+     cpx #typed_argument_var_word
+--- a/src/asmtypedframe.asm
++++ b/src/asmtypedframe.asm
+@@ -13,8 +13,7 @@
+     lda body_argument_words,x
+     sta abi_arg_count
+     tya
+-    jsr compile_header_descriptor
+-    jsr abi_save_argument_kinds
++    jsr abi_stage_argument_kinds
+     txa
+     jsr compile_typed_result
+     sta abi_return_kind
+@@ -63,8 +62,8 @@
+ abi_typed_word_slot:
+     ; Carry marks an opaque record handle for scalar-only callers.
+     ldy abi_typed_kinds,x
+-    cpy #typed_argument_limit
+-    beq +
++    cpy #abi_nominal_record
++    bcs +
+     cpy #typed_argument_byte_pointer
+     bcc +
+ abi_bad_typed_argument:
+@@ -78,8 +77,8 @@
+     lda abi_typed_slots,x
+     sta abi_reference_slot
+     lda abi_typed_kinds,x
+-    cmp #typed_argument_limit
+-    beq abi_bad_typed_argument
++    cmp #abi_nominal_record
++    bcs .record
+     cmp #typed_argument_byte_pointer
+     bcs +
+     ldx abi_reference_slot
+@@ -88,6 +87,11 @@
+     pha
+     jsr abi_reference_words
+     pla
++    sta abi_source_reference
++    sty abi_source_reference_words
++    rts
++.record:
++    ldy #1
+     sta abi_source_reference
+     sty abi_source_reference_words
+     rts
+--- /dev/null
++++ b/src/bootmanifest.asm
+@@ -0,0 +1,54 @@
++!source "app.sym"
++* = $1000
++!word boot_stream, seed_editor, end_provider_code-seed_editor
++!word boot_stage, seed_runner, end_tail_seed-seed_runner
++!word library_disk_ram, seed_library, library_seed_size
++!word boot_high_stage, seed_compiler_high, compiler_high_size
++!word boot_high_stage+array_code_ram-compiler_high_ram, seed_array_code, end_array_code-seed_array_code
++!word boot_upper_stage+$100, seed_array_gates, end_array_gates-seed_array_gates
++!word boot_mid_stage+array_wide_ram-for_parser_ram, seed_array_wide, end_array_wide-seed_array_wide
++!word boot_mid_stage+array_image_ram-for_parser_ram, seed_array_image, end_array_image-seed_array_image
++!word boot_mid_stage+array_reference_ram-for_parser_ram, seed_array_reference, array_reference_size
++!word boot_mid_stage+for_parser_ram-for_parser_ram, seed_for_parser, for_parser_size
++!word parse_helpers_ram, seed_parse_helpers, parse_helpers_size
++!word placement_ram, seed_placement, end_placement-seed_placement
++!word module_exports_end, seed_provider_names, end_provider_names-seed_provider_names
++!word provider_ram, seed_counter_helpers, end_counter_helpers-seed_counter_helpers
++!word aggregate_declarations_ram, seed_aggregate_declarations, end_aggregate_declarations-seed_aggregate_declarations
++!word string_compare_ram, seed_string_compare, end_string_compare-seed_string_compare
++!word far_var_ram, seed_far_helpers, end_far_helpers-seed_far_helpers
++!word compiler_key_ram, seed_compiler_keys, end_compiler_keys-seed_compiler_keys
++!word boot_upper_stage, seed_record_init_helpers, record_init_helpers_size
++!if pointer_postfix {
++    !if (boot_flow_stage < compiler_high_ram) | (boot_flow_stage+boot_flow_pages*$100 > library_disk_ram) { !error "flow staging must precede the banked helper install" }
++    !if app_high_size > boot_flow_pages*$100 {
++        !word boot_flow_stage, seed_app_high, boot_flow_pages*$100
++        !word app_high_ram+boot_flow_pages*$100, seed_app_high+boot_flow_pages*$100, app_high_size-boot_flow_pages*$100
++    } else {
++        !word boot_flow_stage, seed_app_high, app_high_size
++    }
++} else {
++    !word app_high_ram, seed_app_high, app_high_size
++}
++!word term_archive_ram, seed_term_archive, end_term_archive-seed_term_archive
++!word editor_boot_stage+editor_size, seed_edit_extension, end_edit_extension-seed_edit_extension
++!word editor_seed_ram, seed_editor_installer, end_editor_installer-seed_editor_installer
++!word editor_arena_stage, seed_editor_arena, editor_arena_size
++!word asm_macro_control_packed_ram, seed_asm_macro_control, asm_macro_control_size
++!word typed_abi_packed_ram, seed_typed_abi, typed_abi_size
++!word typed_parse_ram, seed_typed_parse, end_typed_parse-seed_typed_parse
++!word parse_state_ref_ram, seed_parse_state_ref, end_parse_state_ref-seed_parse_state_ref
++!word link_validator_ram, seed_link_validator, end_link_validator-seed_link_validator
++!word asm_typed_ram, seed_asm_typed, end_asm_typed-seed_asm_typed
++!word boolean_tool_ram, seed_boolean_tool, boolean_tool_size
++!if hosted {
++!word boolean_tool_ram+boolean_tool_size, seed_compare_tool, compare_tool_size
++}
++!if hosted = 0 {
++!word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
++!word seed_signature_stock, seed_signature_boot, end_signature_boot-seed_signature_boot
++!word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
++!word record_loader_ram, seed_record_stock_loader, record_stock_loader_bytes
++!word array_image_ram, seed_record_parameter_tool, end_record_parameter_tool-seed_record_parameter_tool
++!word frame_array_var_ram, seed_frame_array_var, frame_array_var_size
++}
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -57,7 +57,7 @@
+ parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $30c
++asm_typed_token_bytes = $350
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -523,7 +523,7 @@
+ phase_token_budget = $21f4-scanner_seed_reclaim+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $568
+ asm_layout_token_bytes = $1fa
+-asm_owned_token_bytes = $1a6-13*hosted
++asm_owned_token_bytes = $1a4-11*hosted
+ asm_macro_token_bytes = $500-4*hosted
+ asm_record_seed_capacity = $dd
+ asm_pointer_seed_capacity = $fa
+@@ -574,7 +574,7 @@
+     } else {
+         disk_seed_capacity = boolean_tool_reu-disk_seed_reu
+     }
+-    asm_owned_reu = $f400
++    asm_owned_reu = $ae1c
+     asm_pointer_reu = $bd00
+     asm_validate_reu = $bf00
+     asm_record_reu = $be00
+@@ -1410,9 +1410,9 @@
+ main_seed_size = end_provider_code-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ heap_seed_offset = seed_heap_code-seed_editor-compiler_seed_delta
+ buffer_seed_offset = seed_buffer_code-seed_editor-compiler_seed_delta-heap_seed_delta
+-; Bank one has spare space between macro controls and shaped signatures.
+-run_support_reu = asm_macro_control_reu+asm_macro_control_token_bytes
+-!if run_support_reu+run_support_head_bytes > typed_shape_registry_reu { !error "Run support stock overlaps shaped signatures" }
++; Keep the Run fragments after the spent cold library in bank one.
++run_support_reu = $fcf0
++!if (run_support_tail_reu+run_support_tail_bytes > run_support_reu) | (run_support_reu+run_support_head_bytes > $10000) { !error "Run support fragments overlap or cross bank one" }
+ zero_seed_offset = buffer_zero_seed-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ 
+ ; The unused tail of the far-variable page holds the raw Run overlay.
+@@ -1749,8 +1749,8 @@
+ !if hosted = 0 {
+     !if (<body_archive_bank1_reu) | (body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride > $10000) { !error "routine archives cross standalone bank one" }
+     !if asm_abi_reu+asm_abi_token_bytes > asm_pointer_reu { !error "assembly ABI and pointer seeds overlap" }
+-    !if asm_owned_reu < body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride { !error "owned reference seed overlaps routine archives" }
+-    !if asm_owned_reu+asm_owned_token_bytes > standalone_library_reu { !error "owned reference seed overlaps the packed library" }
++    !if asm_macro_control_reu+asm_macro_control_token_bytes > asm_owned_reu { !error "macro control overlaps owned reference stock" }
++    !if asm_owned_reu+asm_owned_token_bytes > typed_shape_registry_reu { !error "owned reference stock overlaps the typed shape registry" }
+     !if asm_record_reu+asm_record_seed_capacity > asm_validate_reu { !error "record and validator seeds overlap" }
+     !if asm_validate_reu+asm_validate_token_bytes > asm_encoder_reu { !error "validator seed overlaps the encoder" }
+     !if disk_seed_reu+disk_seed_capacity > asm_initializer_reu { !error "Disk seed overlaps initializer backing" }
+@@ -1846,10 +1846,8 @@
+     asm_typed_parse_reu = parse_helpers_end-$1000-asm_typed_parse_bytes
+     asm_typed_library_reu = library_disk_limit-$1000-asm_typed_library_bytes
+ } else {
+-    asm_typed_reu = $fcf0
+-    !if standalone_library_reu+standalone_library_token_bytes > asm_typed_reu { !error "typed assembly backing overlaps the packed library" }
+-    !if run_support_tail_reu+run_support_tail_bytes > asm_typed_reu { !error "typed assembly backing overlaps Run support" }
+-    !if asm_typed_reu+asm_typed_token_bytes > $10000 { !error "typed assembly backing crosses its REU bank" }
++    asm_typed_reu = body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride
++    !if asm_typed_reu+asm_typed_token_bytes > standalone_library_reu { !error "typed assembly backing overlaps the packed library" }
+ }
+ !pseudopc asm_typed_ram {
+     !source "src/asmtypedframe.asm"
+@@ -2099,58 +2097,6 @@
+ !if frame_arena_ram < buffer_decoded_ram+end_buffer_code-seed_buffer_code { !error "frame record transfer overlaps decoded Buffer" }
+ !if frame_string_pair_reu+frame_string_pair_bytes > $10000 { !error "frame providers leave their REU bank" }
+ boot_manifest:
+-!word boot_stream, seed_editor, end_provider_code-seed_editor
+-!word boot_stage, seed_runner, end_tail_seed-seed_runner
+-!word library_disk_ram, seed_library, library_seed_size
+-!word boot_high_stage, seed_compiler_high, compiler_high_size
+-!word boot_high_stage+array_code_ram-compiler_high_ram, seed_array_code, end_array_code-seed_array_code
+-!word boot_upper_stage+$100, seed_array_gates, end_array_gates-seed_array_gates
+-!word boot_mid_stage+array_wide_ram-for_parser_ram, seed_array_wide, end_array_wide-seed_array_wide
+-!word boot_mid_stage+array_image_ram-for_parser_ram, seed_array_image, end_array_image-seed_array_image
+-!word boot_mid_stage+array_reference_ram-for_parser_ram, seed_array_reference, array_reference_size
+-!word boot_mid_stage+for_parser_ram-for_parser_ram, seed_for_parser, for_parser_size
+-!word parse_helpers_ram, seed_parse_helpers, parse_helpers_size
+-!word placement_ram, seed_placement, end_placement-seed_placement
+-!word module_exports_end, seed_provider_names, end_provider_names-seed_provider_names
+-!word provider_ram, seed_counter_helpers, end_counter_helpers-seed_counter_helpers
+-!word aggregate_declarations_ram, seed_aggregate_declarations, end_aggregate_declarations-seed_aggregate_declarations
+-!word string_compare_ram, seed_string_compare, end_string_compare-seed_string_compare
+-!word far_var_ram, seed_far_helpers, end_far_helpers-seed_far_helpers
+-!word compiler_key_ram, seed_compiler_keys, end_compiler_keys-seed_compiler_keys
+-!word boot_upper_stage, seed_record_init_helpers, record_init_helpers_size
+-!if pointer_postfix {
+-    !if (boot_flow_stage < compiler_high_ram) | (boot_flow_stage+boot_flow_pages*$100 > library_disk_ram) { !error "flow staging must precede the banked helper install" }
+-    !if app_high_size > boot_flow_pages*$100 {
+-        !word boot_flow_stage, seed_app_high, boot_flow_pages*$100
+-        !word app_high_ram+boot_flow_pages*$100, seed_app_high+boot_flow_pages*$100, app_high_size-boot_flow_pages*$100
+-    } else {
+-        !word boot_flow_stage, seed_app_high, app_high_size
+-    }
+-} else {
+-    !word app_high_ram, seed_app_high, app_high_size
+-}
+-!word term_archive_ram, seed_term_archive, end_term_archive-seed_term_archive
+-!word editor_boot_stage+editor_size, seed_edit_extension, end_edit_extension-seed_edit_extension
+-!word editor_seed_ram, seed_editor_installer, end_editor_installer-seed_editor_installer
+-!word editor_arena_stage, seed_editor_arena, editor_arena_size
+-!word asm_macro_control_packed_ram, seed_asm_macro_control, asm_macro_control_size
+-!word typed_abi_packed_ram, seed_typed_abi, typed_abi_size
+-!word typed_parse_ram, seed_typed_parse, end_typed_parse-seed_typed_parse
+-!word parse_state_ref_ram, seed_parse_state_ref, end_parse_state_ref-seed_parse_state_ref
+-!word link_validator_ram, seed_link_validator, end_link_validator-seed_link_validator
+-!word asm_typed_ram, seed_asm_typed, end_asm_typed-seed_asm_typed
+-!word boolean_tool_ram, seed_boolean_tool, boolean_tool_size
+-!if hosted {
+-!word boolean_tool_ram+boolean_tool_size, seed_compare_tool, compare_tool_size
+-}
+-!if hosted = 0 {
+-!word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
+-!word seed_signature_stock, seed_signature_boot, end_signature_boot-seed_signature_boot
+-!word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
+-!word record_loader_ram, seed_record_stock_loader, record_stock_loader_bytes
+-!word array_image_ram, seed_record_parameter_tool, end_record_parameter_tool-seed_record_parameter_tool
+-!word frame_array_var_ram, seed_frame_array_var, frame_array_var_size
+-}
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+ !if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -195,7 +195,7 @@
+ 
+ 
+ def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None, record_schema_seed=None, record_qualifier_seed=None, qualifier_cold=None,
+-              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None):
++              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None, detached_manifest=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -204,10 +204,13 @@
+     stage = symbols["boot_stage"]
+     if symbols.get("pack_boot_literal_limit", LITERAL_LIMIT) != LITERAL_LIMIT:
+         raise ValueError("Packed token limit does not match the cold bootstrap decoder")
+-    if not load < stream < manifest < manifest_end == origin + len(raw):
++    if not load < stream < manifest <= manifest_end == origin + len(raw):
+         raise ValueError("Invalid bootstrap image bounds")
+-
+-    records = list(struct.iter_unpack("<HHH", raw[manifest - origin:]))
++    if (manifest == manifest_end) != (detached_manifest is not None):
++        raise ValueError("Expected either an inline or a detached bootstrap manifest")
++
++    manifest_data = raw[manifest - origin:] if detached_manifest is None else detached_manifest
++    records = list(struct.iter_unpack("<HHH", manifest_data))
+     if len(records) < 3 or records[0][0] != stream or records[1][0] != stage:
+         raise ValueError("Expected the direct REU seed and staged tail before CPU helpers")
+ 

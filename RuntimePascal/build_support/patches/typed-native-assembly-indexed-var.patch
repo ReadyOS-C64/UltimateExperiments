@@ -1,0 +1,49 @@
+diff --git a/src/asmowned.asm b/src/asmowned.asm
+index 1ea9c6f..2d8eaf8 100644
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -29,16 +29,27 @@ abi_named_owned:
+     and #var_pointer|var_array
+     cmp #var_pointer
+     beq abi_owned_pointer_type
++    jsr asm_space
++    cmp #'['
++    beq .component
++    cmp #'.'
++    beq .component
+     jsr owned_reference_kind
+-    cmp #signature_array
+-    beq .aggregate
+-    cmp #signature_array|signature_array_word
+-    beq .aggregate
+-    cmp #signature_array|signature_string
++    tay
++    and #$0f                      ; aggregate signatures have no scalar kind
+     bne abi_bad_owned
+-.aggregate:
++    tya
+     ldy #2
+     jmp abi_record_owned
++.component:
++    ; Keep the lowering shape of @component. The source actual has the
++    ; pointee's var kind, while Emit still needs the indexed address recipe.
++    jsr abi_address_shape
++    cmp #signature_pointer|signature_pointer_word
++    lda #typed_argument_var_byte
++    bcc +
++    lda #typed_argument_var_word
+++   rts
+ 
+ abi_address_owned:
+     jsr abi_find_arg
+@@ -46,6 +57,7 @@ abi_address_owned:
+     jsr abi_find_local
+     bcc abi_bad_owned
+     jsr abi_find_owned_name
++abi_address_shape:
+     lda var_kinds,x
+     and #var_reu|var_external|var_boolean
+     bne abi_bad_owned
+diff --git a/tests/native_asm_indexed_var.py b/tests/native_asm_indexed_var.py
+new file mode 100644
+index 0000000..6e705e3

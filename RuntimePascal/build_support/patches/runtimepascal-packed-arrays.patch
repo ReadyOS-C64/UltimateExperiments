@@ -1,0 +1,940 @@
+--- a/src/arrayreference.asm
++++ b/src/arrayreference.asm
+@@ -87,7 +87,8 @@
+ .advance:
+     jmp advance_term
+ .frame:
+-    jsr emit_frame_handle
++frame_handle_emit_hook:
++    jsr emit_selected_frame_handle
+     jmp advance_term
+ 
+ ; Add a mode to X while preserving the base in A.
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -88,6 +88,7 @@
+     jsr unpack_block
+     jsr unpack_block
+     jsr unpack_block
++    jsr unpack_block             ; restore the packed resident linker
+ !if pointer_postfix {
+     jsr unpack_block
+ }
+@@ -98,6 +99,10 @@
+     jsr unpack_block
+     lda #$90
+     ldx #phase_transfer_frame_arena
++    jsr transfer_phase_data
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_packed
+     jsr transfer_phase_data
+     ; Copy the staged helper pages after the last launch stream byte.
+     lda #>boot_upper_stage
+--- a/src/compilecandidate.asm
++++ b/src/compilecandidate.asm
+@@ -6,8 +6,5 @@
+     bcs restore_compiler_tool
+     jsr parse_with_local_record_loan
+-    bcs restore_compiler_tool
+-    lda #phase_emit
+-    jsr overlay_call
+     jsr restore_asm_buffers
+ restore_compiler_tool:
+     php
+--- a/src/editcache.asm
++++ b/src/editcache.asm
+@@ -10,16 +10,20 @@
+ }
+ 
+ seed_editor_cache:
+-    ; Boot has already sent the common seed to REU. Decode Edit from
+-    ; the launch image and change only its temporary destination.
+-    lda #<boot_stream
++    ; The linker now occupies the old launch copy of the Edit packet.
++    ; Reuse its installed REU copy and decode it in disk staging.
++    ldx #phase_edit
++    jsr overlay_descriptor
++    lda #<load_stage
+     sta dma_c64
+-    lda #>boot_stream
++    lda #>load_stage
+     sta dma_c64+1
++    lda #$91
++    jsr dma
+     lda #<editor_boot_stage
+-    sta boot_stream
++    sta load_stage
+     lda #>editor_boot_stage
+-    sta boot_stream+1
++    sta load_stage+1
+     jsr unpack_staged_block
+     +patch_edit_entry edit_screen, edit_screen_banked
+     +patch_edit_entry resume_editor_run, edit_resume_banked
+--- a/src/emitflow.asm
++++ b/src/emitflow.asm
+@@ -67,7 +67,7 @@
+ .done:
+     rts
+ .exit:
+-    jsr emit_routine_return
++    jsr emit_selected_frame_return
+     jmp .advance
+ .span:
+     lda statement_target,x
+--- a/src/emitlocals.asm
++++ b/src/emitlocals.asm
+@@ -6,9 +6,11 @@
+     asl
+     sta argument_stack
+     lda #object_routine_locals
+-    jsr require_control_version
++emit_packed_enter_hook:
++    jsr emit_packed_enter
+     lda #$20                       ; JSR stack guard / BCS +1 / RTS
+     jsr put
++emit_stack_guard_kind:
+     lda #rel_stack_guard
+     jsr record_operand
+     lda #0
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -94,7 +94,7 @@
+     sta body_return,x
+     lda code_page
+     sta body_return_page,x
+-    jsr emit_routine_return
++    jsr emit_selected_frame_return
+     bit term_paging
+     bpl +
+     jsr finish_paged_body
+@@ -832,7 +832,8 @@
+ variable_saved_x = emitted_variable+1
+ emit_control_abi = variable_saved_x+1
+ emit_local_count = emit_control_abi+1
+-emitter_scratch_end = emit_local_count+1
++emit_packed_frame_bytes = emit_local_count+1
++emitter_scratch_end = emit_packed_frame_bytes+1
+ 
+ !source "src/reachability.asm"
+ !source "src/emitinitials.asm"
+@@ -869,7 +870,8 @@
+     lsr
+ .words:
+     clc
+-    adc emit_local_count
++packed_parameter_count_hook:
++    jsr packed_parameter_count
+     sta emit_arity
+     lda result_type
+     sta emit_type
+--- /dev/null
++++ b/src/framepackedseed.asm
+@@ -0,0 +1,73 @@
++!source "frame-arena.sym"
++
++* = frame_packed_ram
++    jmp indexed_frame_element
++    jmp reserve_packed_frame
++
++; Arg 1 low byte is the element count. Arg 2 is a normalized word
++; index, and arg 3 is the address of the first element's low byte.
++!zone indexed_frame_element
++indexed_frame_element:
++    ldy wide_array_base
++    beq .access
++    sta .base+1
++    ldy #12
++    jsr read_word_arg
++    cpx #0
++    bne .bounds
++    cmp wide_array_base
++    bcs .bounds
++    tay
++    lda wide_array_mode
++    lsr
++    tya
++    bcc .base
++    asl
++    bcs .bounds
++.base:
++    adc #0
++    bcs .bounds
++.access:
++    jmp access_frame_reference
++.bounds:
++    lda #err_array_range
++    jmp runtime_value_error
++
++; A is the number of packed bytes. Reserve them above the existing
++; scalar locals so their SP-relative addresses can remain unchanged.
++!zone reserve_packed_frame
++reserve_packed_frame:
++    tay
++    beq .stack
++    cmp #max_packed_frame_bytes+1
++    bcs .stack
++    clc
++    adc #$50
++    sta .threshold+1
++    tsx
++.threshold:
++    cpx #0
++    bcc .stack
++    pla                          ; move only this JSR's return above the allocation
++    sta aux
++    pla
++    sta aux+1
++    lda #0
++.clear:
++    pha
++    dey
++    bne .clear
++    lda aux+1
++    pha
++    lda aux
++    pha
++    sec
++    rts
++.stack:
++    lda #err_stack
++    jsr runtime_value_error
++    clc
++    rts
++
++!if * > frame_packed_ram+frame_packed_size { !error "packed frame code exceeds its Run extent" }
++!fill frame_packed_ram+frame_packed_size-*,0
+--- a/src/framerecordcopy.asm
++++ b/src/framerecordcopy.asm
+@@ -62,6 +62,10 @@
+     sta destination
+     jmp parse_record_copy_statement
+ .scalar:
++    tay
++    and #var_array
++    bne .bad
++    tya
+     jsr select_found_local_assignment
+ .missing:
+     jmp frame_assignment_ready
+--- a/src/linker.asm
++++ b/src/linker.asm
+@@ -371,8 +371,8 @@
+     ldx relocation_cursor
+     jmp .word_high
+ 
+-arithmetic_lo: !byte <scalar_multiply,<scalar_divide,<scalar_modulo,<check_routine_stack
+-arithmetic_hi: !byte >scalar_multiply,>scalar_divide,>scalar_modulo,>check_routine_stack
++arithmetic_lo: !byte <scalar_multiply,<scalar_divide,<scalar_modulo,<check_routine_stack,0,0,0,<allocate_packed_frame
++arithmetic_hi: !byte >scalar_multiply,>scalar_divide,>scalar_modulo,>check_routine_stack,0,0,0,>allocate_packed_frame
+ 
+ far_var_entries_lo:            ; indexed by relocation kind low nibble minus two
+     !byte <far_var_read,<far_var_write,0,0,<far_var_byte_inc,<far_var_word_inc
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -2,7 +2,7 @@
+ ; pages can hold an inactive overlay or staged parents, so save all bytes.
+ link_validator_ram = library_stage_window
+ link_validator_end = link_validator_ram+$600
+-link_validator_token_bytes = $400-8*hosted
++link_validator_token_bytes = $410-24*hosted
+ link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment-link_high_fragment-link_library_fragment
+ link_validator_packed_ram = link_validator_end-link_validator_token_bytes
+ compare_signature_right = next_operand
+@@ -18,7 +18,7 @@
+     typed_parse_extra_reu = host_parse_seed_reu+host_parse_extra_offset
+     link_validator_bank = 1
+ } else {
+-    link_validator_reu = $f600
++    link_validator_reu = $f5f0
+     link_validator_bank = 0
+ }
+ 
+--- /dev/null
++++ b/src/localarray.asm
+@@ -0,0 +1,206 @@
++begin_frame_declarations:
++    lda #0
++    sta routine_packed_bytes
++    jmp declare_routine_locals
++
++finish_frame_declarations:
++    sta body_local_counts,x
++    lda routine_packed_bytes
++    clc
++    adc #1
++    and #$fe
++    sta body_packed_frame_bytes,x
++    rts
++
++; Byte and word arrays use packed invocation storage. Their names
++; occupy the existing local descriptor slots independently of size.
++!zone declare_local_array_group
++declare_local_array_group:
++    cpy #var_array|type_byte
++    beq .array
++    cpy #var_array|type_word
++    beq .array
++    jmp declare_local_record_group
++.array:
++    sty local_group_type
++    lda array_span+1
++    bne .limit
++    lda array_span
++    cmp #max_packed_frame_bytes
++    bcs .limit
++    tax
++    inx
++    stx .elements
++    tya
++    lsr                         ; byte = 1, word = 2
++    lda #0
++    adc #0
++    eor #1
++    sta .low_bias
++    txa
++    ; The word form doubles the size. Carry from the shift detects 256.
++    ldy .low_bias
++    beq .size
++    asl
++    bcs .limit
++.size:
++    sta .size_bytes
++    lda active_body
++    asl
++    asl
++    asl
++    asl
++    sta .initial_base+1
++    ldx local_group_first
++.next:
++    lda routine_packed_bytes
++    clc
++    adc .low_bias
++    sta routine_local_packed_base,x
++    lda routine_packed_bytes
++    clc
++    adc .size_bytes
++    bcs .limit
++    cmp #max_packed_frame_bytes+1
++    bcs .limit
++    sta routine_packed_bytes
++    lda .elements
++    sta routine_local_packed_count,x
++    lda array_lower
++    sta routine_local_record_first,x
++    lda array_lower+1
++    sta routine_local_record_end,x
++    lda local_group_type
++    sta routine_local_types,x
++    txa
++    asl
++.initial_base:
++    ora #0
++    tay
++    lda #0
++    sta body_local_initials,y
++    sta body_local_initials+1,y
++    inx
++    cpx routine_local_count
++    bne .next
++    +punctuation ';'
++    jmp finish_local_group
++.limit:
++    jmp limit
++.elements: !byte 0
++.size_bytes: !byte 0
++.low_bias: !byte 0
++
++!zone local_aggregate_operand
++local_aggregate_operand:
++    tay
++    and #var_array
++    beq .ordinary
++    tya
++    and #signature_type_mask
++    beq .invalid
++    jsr require_operand_type
++    jmp parse_indexed_frame
++.ordinary:
++    tya
++!if hosted { and #var_pointer }
++    jmp ordinary_local_operand
++.invalid:
++    jmp syntax_at_name
++
++!zone select_local_array_store
++select_local_array_store:
++    jsr lookup_routine_local
++    bcc .local
++    jmp array_store_term
++.local:
++    tay
++    and #var_array
++    beq .invalid
++    tya
++    and #signature_type_mask
++    beq .invalid
++    ora #$80
++    sta .operation+1
++    lda current_term
++    pha
++    stx array_reference_id
++    jsr reserve_term
++    jsr record_term_source
++    ldx array_reference_id
++.operation:
++    lda #0
++    jsr parse_indexed_frame
++    ldx #0
++    jmp save_term
++.invalid:
++    jmp syntax_at_name
++
++; Use the existing wide Array call ABI. A carries the element width
++; and $80 for a write, X is the local declaration slot.
++!zone parse_indexed_frame
++parse_indexed_frame:
++    stx .slot
++    sta .operation
++    tay
++    lsr
++    lda #16*8
++    bcs +
++    adc #8
+++   cpy #$80
++    bcc +
++    adc #15                     ; carry from CPY supplies the sixteenth byte
+++   tay
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    lda expression_type
++    pha
++    lda subscript_promotion
++    pha
++    lda .operation
++    pha
++    jsr enter_expression
++    ldx .slot
++    lda routine_local_packed_count,x
++    sta value
++    lda .operation
++    and #$81
++    eor #array_pointer_read|array_pointer_borrowed|1
++    sta value+1
++    jsr array_literal_argument
++    ldx .slot
++    lda routine_local_packed_base,x
++    pha
++    lda routine_local_record_end,x
++    ldy routine_local_record_first,x
++    jsr parse_array_subscript_origin
++    pla
++    tax
++    lda #packed_frame_reference
++    jsr reference_parameter_argument
++    pla
++    pha
++    bpl .read
++    and #signature_type_mask
++    jsr parse_array_value
++    jmp .finish
++.read:
++    jsr record_zero_argument
++.finish:
++    pla
++    and #signature_type_mask
++    ora #4*4
++    sta actual_signature
++    pla
++    sta subscript_promotion
++    pla
++    sta expression_type
++    dec expression_depth
++    ldx current_term
++    jmp finish_pointer_gate
++.slot: !byte 0
++.operation: !byte 0
+--- /dev/null
++++ b/src/localarrayemit.asm
+@@ -0,0 +1,75 @@
++!zone packed_parameter_count
++packed_parameter_count:
++    adc emit_local_count
++    sta .regular+1
++    ldx body_index
++    lda body_packed_frame_bytes,x
++    sta emit_packed_frame_bytes
++    lsr
++.regular:
++    adc #0
++    rts
++
++!zone emit_packed_enter
++emit_packed_enter:
++    ldx #rel_stack_guard
++    lda emit_packed_frame_bytes
++    beq .ordinary
++    pha
++    lda #$a9
++    jsr put
++    pla
++    jsr put
++    ldx #rel_packed_stack_guard
++    lda #object_packed_frame
++    bne .version
++.ordinary:
++    lda #object_routine_locals
++.version:
++    stx emit_stack_guard_kind+1
++    jmp require_control_version
++
++emit_selected_frame_return:
++    lda emit_packed_frame_bytes
++    bne emit_packed_return
++    jmp emit_routine_return
++
++emit_selected_frame_handle:
++    lda term_high,x
++    cmp #packed_frame_reference
++    beq emit_packed_frame_handle
++    lda term_low,x
++    jmp emit_frame_handle
++
++!zone emit_packed_return
++emit_packed_return:
++    lda emit_local_count
++    asl
++    adc emit_packed_frame_bytes
++    sta .bytes
++    ldx #0
++.next:
++    lda .code,x
++    jsr put
++    inx
++    cpx #.end-.code
++    bne .next
++    rts
++.code:
++    !byte $a8,$8a,$85,aux       ; TAY / TXA / STA aux
++    !byte $ba,$8a,$18,$69       ; TSX / TXA / CLC / ADC #frame bytes
++.bytes:
++    !byte 0
++    !byte $aa,$9a,$a6,aux,$98,$60 ; TAX / TXS / LDX aux / TYA / RTS
++.end:
++
++emit_packed_frame_handle:
++    lda emit_local_count
++    asl
++    sec
++    adc term_low,x
++    clc
++    adc argument_stack
++    sta parameter_offset
++    jmp emit_frame_address
++
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -4,6 +4,16 @@
+     lda #$92
+     jsr transfer_local_record_tool
+     jsr parse_loaded
++    bcs .restore
++    lda assembly_source
++    beq .pascal
++    jsr .restore
++    lda #phase_emit
++    jmp overlay_call
++.pascal:
++    lda #phase_emit
++    jsr overlay_call
++.restore:
+     php
+     pha
+     lda #$92
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -1,9 +1,9 @@
+ ; Local aggregate fields each use one existing stack word. The first
+ ; field shares the named slot and the remaining fields have blank names.
+ local_declared_kind:
+-    +try_kw key_record
++    jsr read_inline_aggregate
+     bcs +
+-    jmp read_record_type
++    rts
+ +   jmp pointer_named_kind
+ 
+ local_record_syntax:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -189,6 +189,7 @@
+ rel_image_word = $8c
+ rel_image_high = $8d
+ rel_state_reference = $8e
++rel_packed_stack_guard = $8f
+ rel_second_page = $40          ; v8 operand offset bit 8
+ term_variable = 4
+ var_reu = $80
+@@ -338,7 +339,8 @@
+ object_string_expression = 89
+ object_record_copy = 91
+ object_frame_record_copy = 93
+-object_typed_end = object_frame_record_copy+2
++object_packed_frame = 95
++object_typed_end = object_packed_frame+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -561,6 +563,12 @@
+ run_provider_packed_end = $4c00
+ frame_arena_ram = $4ee8
+ frame_arena_reu = $fe00
++frame_packed_ram = run_provider_packed_end
++frame_packed_reu = $fd00
++frame_packed_size = $80
++access_frame_index = frame_packed_ram
++allocate_packed_frame = frame_packed_ram+3
++max_packed_frame_bytes = 128
+ frame_record_metadata = $90
+ frame_record_unpack = $08
+ frame_arena_size = $f8
+@@ -620,6 +628,7 @@
+ statement_first = statement_kind+max_statements
+ statement_mid = statement_first+max_statements
+ body_local_counts = statement_mid+max_statements
++body_packed_frame_bytes = body_local_counts+max_bodies
+ body_local_initials = $6480
+ ; Borrow this Run pair through Emit. Keep the preferred pair at $9500.
+ statement_workspace = $9700
+@@ -647,6 +656,10 @@
+ routine_local_types = routine_local_names+max_routine_locals*8
+ routine_local_record_first = routine_local_types+max_routine_locals
+ routine_local_record_end = routine_local_record_first+max_routine_locals
++routine_local_packed_base = routine_local_record_end+max_routine_locals
++routine_local_packed_count = routine_local_packed_base+max_routine_locals
++routine_packed_bytes = routine_local_packed_count+max_routine_locals
++packed_frame_reference = 3
+ branch_end = declaration_names
+ branch_return_tag = $f0
+ extern_keys = parse_metadata_ram+$123 ; typed aliases follow the assembly verification code
+@@ -907,9 +920,6 @@
+ !source "src/typedsource.asm"
+ !source "src/typeddeclarations.asm"
+ ; Shared Emit helpers stay below the phase window.
+-!if hosted = 0 {
+-    !source "src/emitfailure.asm"
+-}
+ 
+ 
+ !if hosted {
+@@ -928,6 +938,10 @@
+ }
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
++!if hosted = 0 {
++    boot_resident_tail = *
++    !source "src/linker.asm"
++}
+ boot_stream:
+ 
+ ; Seed binaries live in the PRG only for bootstrap. They are fetched back into
+@@ -1383,7 +1397,7 @@
+     lda qualified_statement
+     beq +
+     jmp parse_public_array_store_term
+-+   jmp array_store_term
+++   jmp select_local_array_store
+ }
+ ; The compiler bank provides the retry and extended-source paths.
+ parse_loaded:
+@@ -1566,10 +1580,10 @@
+ !if (high_run_end-app_high_ram) & $1ff { !error "high flow cache splits a Run pair" }
+ !if app_high_ram+app_high_size > app_high_end { !error "app high helpers overlap I/O" }
+ !if window+parser_size > branch_mode { !error "Parse overlaps return-flow links" }
+-!if (routine_local_record_end+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
++!if (routine_packed_bytes+1 > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
+ !if array_origin_hi+max_vars > body_local_initials { !error "arrays overlap local frame initializers" }
+ !if body_local_initials+max_bodies*2*max_routine_locals > parse_metadata_ram { !error "routine initializers overlap body metadata" }
+-!if body_local_counts+max_bodies > extended_ram { !error "frame sizes overlap first extended DLL pair" }
++!if body_packed_frame_bytes+max_bodies > extended_ram { !error "frame sizes overlap first extended DLL pair" }
+ record_init_helpers_size = end_record_init_helpers-seed_record_init_helpers
+ parse_lookup_cache_size = $100+record_init_helpers_size
+ !if record_init_helpers_ram+record_init_helpers_size > extended_end { !error "declaration helpers exceed their borrowed page" }
+@@ -1794,10 +1808,19 @@
+ ; The packer writes the main REU seed as a prefix, then a compressed stream.
+ ; The first compressed block is staged for REU before RAM installation.
+ !if hosted = 0 {
+-cold_reclaim_ram = $0900
++cold_reclaim_ram = $08e0
+ cold_reclaim_stage = module_ram
+ seed_cold_reclaim:
+ !pseudopc cold_reclaim_ram {
++    !source "src/emitfailure.asm"
++install_frame_run_tools:
++    lda #$91
++    ldx #phase_transfer_frame_arena
++    jsr transfer_phase_data
++    lda #$91
++    ldx #phase_transfer_frame_packed
++    jmp transfer_phase_data
++
+     !source "src/rewindname.asm"
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpointeremit.asm"
+@@ -1816,19 +1839,23 @@
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+     !source "src/localrecordvalue.asm"
++    !source "src/localarray.asm"
++    !source "src/localarrayemit.asm"
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+     !source "src/rowrecordcopy.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > $600 { !error "record compiler exceeds its six-page Parse loan" }
++!if local_record_tool_bytes > $800 { !error "record compiler exceeds its eight-page Parse loan" }
+ !if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "record compiler overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+ !if seed_runtime > cold_reclaim_ram { !error "the bootstrap completion overlaps the reclaimed code" }
+ }
++!if frame_packed_ram+frame_packed_size > heap_decoded_ram { !error "packed frame code overlaps decoded Heap" }
++!if frame_packed_reu+frame_packed_size > frame_arena_reu { !error "packed frame backing overlaps record transfer" }
+ !if frame_arena_ram+frame_arena_size > branch_mode { !error "frame record transfer overlaps branch workspace" }
+ !if frame_arena_ram < buffer_decoded_ram+end_buffer_code-seed_buffer_code { !error "frame record transfer overlaps decoded Buffer" }
+ !if frame_arena_reu+frame_arena_size > $10000 { !error "frame record provider leaves its bank" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -77,7 +77,7 @@
+ -   sta meta,x
+     dex
+     bpl -
+-    ldx #max_bodies-1
++    ldx #2*max_bodies-1
+ -   sta body_local_counts,x
+     dex
+     bpl -
+@@ -285,7 +285,8 @@
+     sta body_type
+     lda statement_count
+     sta body_stmts,x
+-    jsr declare_routine_locals
++begin_frame_declarations_hook:
++    jsr begin_frame_declarations
+     jsr parse_statements
+     lda #0
+     sta routine_local_count
+@@ -838,7 +839,7 @@
+     bcc .parameter
+     jsr lookup_routine_local
+     bcs +
+-    jmp routine_local_operand
++    jmp local_aggregate_operand
+ +
+     jsr lookup_variable
+     bcs .constant
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -161,3 +161,7 @@
+     !word frame_arena_ram,frame_arena_reu
+     +phase_transfer_bank 0
+     !word frame_arena_size
++phase_transfer_frame_packed = *-phase_transfer_descriptors
++    !word frame_packed_ram,frame_packed_reu
++    +phase_transfer_bank 0
++    !word frame_packed_size
+--- a/src/pointers.asm
++++ b/src/pointers.asm
+@@ -9,7 +9,7 @@
+     bvc pointer_in_owner
+     cpx #frame_reference_tag
+     bne .borrowed
+-    jmp access_frame_reference
++    jmp access_frame_index
+ .borrowed:
+     cpx #state_reference_tag
+     bcc +
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -194,9 +194,7 @@
+     ldx #phase_transfer_run_support
+     jsr load_packed_provider
+     bcs .failed
+-    lda #$91
+-    ldx #phase_transfer_frame_arena
+-    jsr transfer_phase_data
++    jsr install_frame_run_tools
+     ldx #phase_run
+     jsr overlay_descriptor
+ load_window:
+@@ -462,7 +460,7 @@
+     jmp dma_addresses
+ zero_byte: !byte 0
+ 
+-!source "src/linker.asm"
++!if hosted { !source "src/linker.asm" }
+ !source "src/providers.asm"
+ !source "src/variables.asm"
+ !source "src/scan.asm"
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -75,6 +75,7 @@
+     sec
+     rts
+ 
++ordinary_local_operand:
+ routine_local_operand:
+     cmp #var_record_pointer
+     bne +
+@@ -132,8 +133,8 @@
+     bcc .group
+     ldx active_body
+     lda routine_local_count
+-    sta body_local_counts,x
+-    rts
++finish_frame_declarations_hook:
++    jmp finish_frame_declarations
+ .bad_name:
+     jmp syntax_at_name
+ .limit:
+@@ -226,4 +227,4 @@
+ .next_group:
+     jmp .group
+ .aggregate:
+-    jmp declare_local_record_group
++    jmp declare_local_array_group
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -165,6 +165,7 @@
+ emit_frame_handle:
+     jsr parameter_stack_offset
+     inc parameter_offset
++emit_frame_address:
+     jsr emit_stack_address
+     lda #$a2                     ; LDX #frame_reference_tag
+     jsr put
+--- a/src/validate.asm
++++ b/src/validate.asm
+@@ -108,6 +108,8 @@
+     sta ptr+1
+     lda reloc_work+1,x
+     and #$ff-rel_second_page
++    cmp #rel_packed_stack_guard
++    beq +
+     cmp #rel_image_word
+     bcc +
+     jmp .image_relocation
+@@ -138,8 +140,9 @@
+     jmp .scratch
+ +
+     cmp #rel_local_call
+-    beq .call
+-    cmp #rel_jump
++    bne +
++    jmp .call
+++   cmp #rel_jump
+     bne +
+     jmp .jump
+ +
+@@ -159,6 +162,8 @@
+ +
+     cmp #rel_multiply
+     bcc .ordinary
++    cmp #rel_packed_stack_guard
++    beq .packed_stack
+     cmp #rel_stack_guard
+     beq .stack
+     cmp #rel_modulo+1
+@@ -171,6 +176,9 @@
+     bne .arithmetic
+ .multiply:
+     lda #object_multiply
++    bne .arithmetic
++.packed_stack:
++    lda #object_packed_frame
+     bne .arithmetic
+ .stack:
+     lda #object_routine_locals
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -104,7 +104,8 @@
+     for name, begin, end in (("edit", 0, parser_start), ("parse", parser_start, emitter_start),
+                              ("emit", emitter_start, disk_start)):
+         tokens, stage = pack_phase(name, [(window, data[begin:end])])
+-        if name == "edit" and start + len(tokens) > symbols["compiler_key_ram"]:
++        editor_input = symbols["load_stage"] if "boot_resident_tail" in symbols else start
++        if name == "edit" and editor_input + len(tokens) > symbols["compiler_key_ram"]:
+             raise ValueError("Packed editor boot input overlaps installed compiler helpers")
+         placements[symbols[f"phase_{name}"]] = stage, len(phases), len(tokens)
+         phases.extend(tokens)
+@@ -191,7 +192,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], support[:symbols["run_support_head_bytes"]]
+ 
+ 
+-def pack_boot(raw, symbols, *, frame_arena_seed=None):
++def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -207,7 +208,8 @@
+     if len(records) < 3 or records[0][0] != stream or records[1][0] != stage:
+         raise ValueError("Expected the direct REU seed and staged tail before CPU helpers")
+ 
+-    packed = bytearray(raw[:stream - origin])
++    resident_tail = symbols.get("boot_resident_tail", stream)
++    packed = bytearray(raw[:resident_tail - origin])
+     link_fragments = {}
+     link_seed = b""
+     for tool in ("link_validator",):
+@@ -461,11 +463,18 @@
+         cpu_blocks.append((target, end, struct.pack("<H", target) + pack_boot_block(data)))
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
++    if len(frame_packed_seed) != symbols["frame_packed_size"]:
++        raise ValueError("Packed frame seed length differs from the Run loan")
++    packed_frame = (symbols["frame_packed_ram"], frame_packed_seed)
+     late_blocks = []
+     frame = (symbols["frame_arena_ram"], frame_arena_seed)
+     if len(frame_arena_seed) != symbols["frame_arena_size"]:
+         raise ValueError("Frame copy seed length differs from the Run loan")
+-    for target, data in cold_reclaim + late_parse + late_array + late_banked + late_flow + [frame]:
++    deferred = cold_reclaim + late_parse + late_array + late_banked
++    if resident_tail < stream:
++        deferred.append((resident_tail, raw[resident_tail - origin:stream - origin]))
++    deferred.extend(late_flow + [frame, packed_frame])
++    for target, data in deferred:
+         block = struct.pack("<H", target) + pack_block(data)
+         if unpack_stream_block(block, 2) != (data, len(block)):
+             raise ValueError("Late bootstrap block changes decoded bytes")
+@@ -496,7 +505,7 @@
+     packed.extend(b"\0\0")
+     for end, block in late_blocks:
+         if end > origin + len(packed):
+-            raise ValueError("Late bootstrap staging overlaps its compressed input")
++            raise ValueError(f"Late bootstrap staging ${end:04x} overlaps its input at ${origin+len(packed):04x}")
+         packed.extend(block)
+     return packed
+ 
+@@ -507,11 +516,13 @@
+     parser.add_argument("symbols", type=Path)
+     parser.add_argument("output", type=Path)
+     parser.add_argument("--frame-arena-seed", type=Path, required=True)
++    parser.add_argument("--frame-packed-seed", type=Path, required=True)
+     args = parser.parse_args()
+     symbols = {name: int(value, 16) for name, value in re.findall(
+         r"\b(\w+)\s*=\s*\$(\w+)", args.symbols.read_text())}
+     args.output.write_bytes(pack_boot(args.raw.read_bytes(), symbols,
+-                                     frame_arena_seed=args.frame_arena_seed.read_bytes()))
++                                     frame_arena_seed=args.frame_arena_seed.read_bytes(),
++                                     frame_packed_seed=args.frame_packed_seed.read_bytes()))
+ 
+ 
+ if __name__ == "__main__":

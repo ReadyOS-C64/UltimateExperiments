@@ -1,0 +1,747 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -517,14 +517,14 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $362-9*public_pointer_var_calls
+-emit_tail_bytes = 55
++scanner_token_bytes = $363-9*public_pointer_var_calls
++emit_tail_bytes = 51
+ phase_token_budget = $21f3+2*bare_pointer_calls+13-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $575
+ asm_layout_token_bytes = $22a-2*hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-12*hosted
+-asm_macro_token_bytes = $508
+-asm_reference_token_bytes = $1ba
++asm_macro_token_bytes = $509
++asm_reference_token_bytes = $1b9
+ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ !if <declaration_names { !error "assembly header checksum must end at a page boundary" }
+ asm_macro_control_pages = 8
+@@ -794,8 +794,13 @@
+ indexed_owned_stock_reu = owned_record_implicit_backup_reu+record_implicit_pages*$100
+ indexed_owned_gateway_reu = indexed_owned_stock_reu+$200
+ indexed_owned_seed_ram = app_high_ram
+-indexed_owned_seed_bytes = $300
++; The checked comparison companion installs the gateway in both modes.
++indexed_owned_seed_bytes = $200
+ indexed_gateway_stage = run_provider_packed_end-$100
++; Place the Emit suffix between the gateway stream and the two sums.
++indexed_gateway_emit_bytes = 61
++indexed_gateway_emit_offset = $fe-indexed_gateway_emit_bytes
++indexed_gateway_loan_ram = $1300
+ indexed_gateway_ram = buffer_gate_image+run_support_size
+ ; The bankless gateway shares the retired native initializer page.
+ ; The checked companion restores it after a launcher round trip.
+@@ -1747,6 +1752,7 @@
+     !source "src/arrayoperand.asm"
+     !source "src/recordindex.asm"
+     !source "src/localfor.asm"
++    !source "src/scalarvartype.asm"
+     !if bare_pointer_calls { !source "src/pointerroutinescope.asm" }
+ }
+ end_parse_helpers:
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -14,7 +14,9 @@
+     pha
+     and #$fe                    ; expose compiler RAM, keep KERNAL and I/O
+     sta $01
+-    jsr .compile
++    jsr clear_link_diagnostic
++    sta source_diagnostic
++    jsr build_with_indexed_gateway
+     ldy #0
+     sty term_paging
+     tay
+@@ -22,9 +24,7 @@
+     sta $01
+     tya
+     rts
+-.compile:
+-    jsr clear_link_diagnostic
+-    sta source_diagnostic
++compile_current:
+     lda #phase_parse
+     jsr compile_candidate
+     bcs .failed
+@@ -230,7 +230,7 @@
+     cpx #phase_emit
+     bne +
+     ldx #dispatch_emit_tail
+-    jsr read_dispatch_data
++    jsr stage_gateway_emit_tail
+     ldx #phase_emit
+ +   jsr overlay_descriptor
+     lda overlay_staging_lo,x
+@@ -456,6 +456,16 @@
+ asm_graph_helpers_dirty: !byte 0
+         !fill $10-(*-prepare_frame_string_initializer),0
+     }
++    !source "src/bankless_gateway_loan.asm"
++; This fragment was saved with the gateway before compiler ownership changed.
++stage_gateway_emit_tail:
++    ldy #indexed_gateway_emit_bytes-1
++-   lda indexed_gateway_loan_ram+indexed_gateway_emit_offset,y
++    sta emit_packed_end-emit_tail_bytes-indexed_gateway_emit_bytes,y
++    dey
++    bpl -
++    jmp read_dispatch_data
++    !fill $3dac-*,0
+ host_resident_end:
+     ; The launcher snapshots the dirty Buffer alongside these live fields.
+ buffer_owner: !byte $ff
+@@ -473,7 +483,6 @@
+ !source "src/arithmetic.asm"
+ }
+ 
+-!source "src/emitfailure.asm"
+ fail:
+     sta last_error
+     sec
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,12 +11,12 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cf0
+-                    host_resident_tail_bytes = $cf0
++                    host_resident_head_bytes = $cf1
++                    host_resident_tail_bytes = $cf4
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+-                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+64
++                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+62
+                     !if intern_typed_imports {
+-                        host_shell_token_bytes = $368
++                        host_shell_token_bytes = $365
+                     } else {
+                         host_shell_token_bytes = $298-2*public_pointer_var_calls
+                     }
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -56,6 +56,12 @@
+     !byte 3,2,>host_banked_bytes,>host_mid_bytes
+     !byte >(parse_helpers_end-host_parse_packet_ram),>(library_disk_limit-host_library_packet_ram)
+ 
++finish_gateway_build:
++    jsr unpack_staged_block
++    pla
++    plp
++    rts
++
+ stage_array_gate_packet:
+ !if host_resident_snapshot {
+     ldx #phase_transfer_array_gate_packet
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -337,13 +337,9 @@
+     beq .ready_to_run
+     bit active_heap_providers
+     bne .ready_to_run
+-    lda indexed_gateway_page
+-    jsr source_reu_setup
+-    lda indexed_gateway_bank
+-    sta dma_reu+2
++    jsr prepare_indexed_gateway
+     lda #>indexed_gateway_stage
+     sta dma_c64+1
+-    inc dma_len+1
+     lda #$91
+     jsr dma
+     jsr unpack_checked_provider
+@@ -352,6 +348,14 @@
+ .ready_to_run:
+     clc
+ .done:
++    rts
++
++prepare_indexed_gateway:
++    lda indexed_gateway_page
++    jsr source_reu_setup
++    lda indexed_gateway_bank
++    sta dma_reu+2
++    inc dma_len+1
+     rts
+ 
+ ; These checked Run packets use string scratch before user code starts.
+--- a/src/resumeasmstock.asm
++++ b/src/resumeasmstock.asm
+@@ -2,9 +2,6 @@
+ ; Restore the two packed native seeds covered by the launcher Run mirror.
+ !zone restore_native_resume_stock
+ restore_native_resume_stock:
+-    ldx parser_helpers_bank
+-    inx
+-    bne .done
+ .next:
+     jsr $ffcf
+ .store:
+@@ -28,6 +25,9 @@
+     sta dma_c64+1
+     jsr checksum_through_page
+     bne .done
++    ldx parser_helpers_bank
++    inx
++    bne .gateway
+     lda #>(frame_suspend_ram-$1000)
+     ldy #>resume_asm_shadow_bytes
+     jsr prepare_snapshot_pages
+@@ -37,9 +37,8 @@
+     sta dma_c64+1
+     lda #$90
+     jsr dma
+-    lda #>indexed_bankless_gateway_reu
+-    ldy #1
+-    jsr prepare_snapshot_pages
++.gateway:
++    jsr prepare_indexed_gateway
+     lda #<indexed_bankless_gateway_stage
+     sta dma_c64
+     lda #>indexed_bankless_gateway_stage
+--- a/src/bodysummary.asm
++++ b/src/bodysummary.asm
+@@ -60,32 +60,3 @@
+ .return:
+     rts
+ .end: !byte 0
+-
+-; Clear values whose declarations are absent from the emitted closure.
+-!zone apply_live_initializers
+-apply_live_initializers:
+-    sta .mask
+-    ldx #0
+-.value:
+-    lsr .mask
+-    bcs .count
+-    lda #0
+-    sta initial_work,x
+-    sta initial_work+1,x
+-    sta initial_work+state_width,x
+-    sta initial_work+state_width+1,x
+-    beq .advance
+-.count:
+-    lda initial_work,x
+-    ora initial_work+1,x
+-    ora initial_work+state_width,x
+-    ora initial_work+state_width+1,x
+-    beq .advance
+-    inc has_initializer
+-.advance:
+-    inx
+-    inx
+-    cpx #state_width
+-    bne .value
+-    rts
+-.mask: !byte 0
+--- a/src/stateexports.asm
++++ b/src/stateexports.asm
+@@ -1,14 +1,5 @@
+ ; Resident helpers called from the parser and emitter overlays.
+ ; Intern the getter key or temporarily encode its setter variant.
+-!zone emit_external_variable
+-emit_external_variable:
+-    pha
+-    lda emitted_variable
+-    lsr
+-    jsr load_external_state_key
+-    pla
+-    jmp emit_external_state_key
+-
+ load_external_state_key:
+     tax
+     lda variable_source_lo,x
+@@ -461,15 +452,6 @@
+ 
+ variable_initialized: !byte 0
+ 
+-; X is the variable ID and A the scalar type on match.
+-variable_type_from_kind:
+-    and #(signature_type_mask|var_boolean)
+-    cmp #(var_boolean|type_byte)
+-    bne +
+-    lda #type_boolean
+-+
+-    rts
+-
+ ; Check before pushing a frame. Carry set permits allocation.
+ !zone check_routine_stack
+ check_routine_stack:
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -882,5 +882,9 @@
+     sta emit_type
+     rts
+ 
++    !source "src/emitliveinitials.asm"
++    !source "src/emitexternalvar.asm"
++    !source "src/emitfailure.asm"
++    jmp fail
+ emit_pascal_end:
+ !source "src/asmemit.asm"
+--- a/src/asmemit.asm
++++ b/src/asmemit.asm
+@@ -1,14 +1,4 @@
+ emit_assembly:
+-    lda var_count
+-    beq +
+-    jsr asm_load_state_layout
+-    jsr prepare_asm_state
+-+
+-    lda #>asm_encoder_ram
+-    ldy #>statement_workspace
+-    jsr park_execution_range
+-    ldx #0
+-    jsr load_asm_seed
+     jsr asm_macro_prepass
+     ldx #1
+ !if public_array_callers {
+@@ -30,51 +20,42 @@
+ ; Load compressed opcode/expressions and encoder images.
+ !zone load_asm_seed
+ load_asm_seed:
+-    lda .targets_lo,x
+-    sta dma_c64
+-    lda .targets_hi,x
+-    sta dma_c64+1
+-    lda .sources_lo,x
+-    sta dma_reu
+-    lda host_reu_page
++    txa
++    pha
++    asl
++    sta .twice+1
++    asl
+     clc
+-    adc .sources_hi,x
+-    sta dma_reu+1
+-    lda host_reu_bank
+-!if hosted = 0 {
+-    cpx #1
+-    bcc +
+-    lda #1
+-+
+-}
+-    sta dma_reu+2
+-    lda .lengths_lo,x
+-    sta dma_len
+-    lda .lengths_hi,x
+-    sta dma_len+1
+-    lda #$91
+-    jsr dma
++.twice:
++    adc #0
++    tax
++    jsr .transfer
++    pla
++    tax
+     jsr verify_asm_seed
+     bne asm_tool_unavailable
+     jmp unpack_staged_block
++.transfer:
++    lda #$91
++    pha
++    lda #<.tools
++    ldy #>.tools
++    jmp transfer_selected_descriptor
+ asm_tool_unavailable:
+     cpx #asm_seed_macro_control
+     bne +
+     jsr macro_control_restore
+ +   lda #err_reu
+     jmp abort_emit
+-.targets_lo: !byte <asm_opcode_packed_ram,<asm_encoder_packed_ram,<asm_layout_packed_ram,<asm_abi_packed_ram,<asm_macro_packed_ram,<asm_macro_map_packed_ram,<asm_validate_packed_ram
+-    !byte <asm_macro_control_packed_ram
+-.targets_hi: !byte >asm_opcode_packed_ram,>asm_encoder_packed_ram,>asm_layout_packed_ram,>asm_abi_packed_ram,>asm_macro_packed_ram,>asm_macro_map_packed_ram,>asm_validate_packed_ram
+-    !byte >asm_macro_control_packed_ram
+-.sources_lo: !byte <asm_opcode_reu,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu
+-    !byte <asm_macro_control_reu
+-.sources_hi: !byte >asm_opcode_reu,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu
+-    !byte >asm_macro_control_reu
+-.lengths_lo: !byte <asm_opcode_token_bytes,<asm_encoder_token_bytes,<asm_layout_token_bytes,<asm_abi_token_bytes,<asm_macro_token_bytes,<asm_macro_map_token_bytes,<asm_validate_token_bytes
+-    !byte <asm_macro_control_token_bytes
+-.lengths_hi: !byte >asm_opcode_token_bytes,>asm_encoder_token_bytes,>asm_layout_token_bytes,>asm_abi_token_bytes,>asm_macro_token_bytes,>asm_macro_map_token_bytes,>asm_validate_token_bytes
+-    !byte >asm_macro_control_token_bytes
++.tools:
++    !word asm_opcode_packed_ram,(readyos_tail+asm_opcode_reu)&$ffff,asm_opcode_token_bytes
++    !word asm_encoder_packed_ram,(readyos_tail+asm_encoder_reu)&$ffff,asm_encoder_token_bytes
++    !word asm_layout_packed_ram,(readyos_tail+asm_layout_reu)&$ffff,asm_layout_token_bytes
++    !word asm_abi_packed_ram,(readyos_tail+asm_abi_reu)&$ffff,asm_abi_token_bytes
++    !word asm_macro_packed_ram,(readyos_tail+asm_macro_reu)&$ffff,asm_macro_token_bytes
++    !word asm_macro_map_packed_ram,(readyos_tail+asm_macro_map_seed_reu)&$ffff,asm_macro_map_token_bytes
++    !word asm_validate_packed_ram,(readyos_tail+asm_validate_reu)&$ffff,asm_validate_token_bytes
++    !word asm_macro_control_packed_ram,(readyos_tail+asm_macro_control_reu)&$ffff,asm_macro_control_token_bytes
+ 
+ ; Layout loads on demand for relaxable branches and the typed ABI.
+ load_asm_layout:
+--- a/src/asmmacrobridge.asm
++++ b/src/asmmacrobridge.asm
+@@ -14,21 +14,28 @@
+ !zone transfer_macro_workspace
+ transfer_macro_workspace:
+     pha
+-    lda #>asm_macro_backup_reu
+-    ldy #>asm_macro_control_ram
+-    jsr macro_page_dma
+-    lda #<asm_macro_control_loan
+-    sta dma_len
+-    lda #>asm_macro_control_loan
+-    sta dma_len+1
+-    pla
+-    jmp dma
++    ldx #0
++    lda #<.backup
++    ldy #>.backup
++    jmp transfer_selected_descriptor
++.backup:
++    !word asm_macro_control_ram,asm_macro_backup_reu,asm_macro_control_loan
+ 
+ !if * > load_stage { !error "active macro helpers overlap the symbol and catalog workspace" }
+ 
+ ; Assembly calls this once, before expanding any macros or writing the
+ ; label and catalog tables. Its tail can share their uninitialized RAM.
+ asm_macro_prepass:
++    lda var_count
++    beq +
++    jsr asm_load_state_layout
++    jsr prepare_asm_state
+++
++    lda #>asm_encoder_ram
++    ldy #>statement_workspace
++    jsr park_execution_range
++    ldx #0
++    jsr load_asm_seed
+     lda #>asm_layout_ram
+     ldy #>asm_layout_end
+     jsr park_execution_range
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -405,6 +405,8 @@
+     jmp $ffd2
+ 
+ ; The registry stores names in lowercase, eight bytes per slot.
++    !source "src/scannerload.asm"
++expand_parse_scanner_end:
+ say_module_name:
+     txa
+     asl
+@@ -469,7 +471,6 @@
+     rts
+ 
+ !if hosted & public_pointer_use {
+-    !source "src/scannerload.asm"
+     !if intern_typed_imports { !source "src/shellstatusmessages.asm" }
+ host_shell_end:
+ }
+--- /dev/null
++++ b/src/scalarvartype.asm
+@@ -0,0 +1,8 @@
++; X is the variable ID and A the scalar type on match.
++variable_type_from_kind:
++    and #(signature_type_mask|var_boolean)
++    cmp #(var_boolean|type_byte)
++    bne +
++    lda #type_boolean
+++
++    rts
+--- a/src/asmmacro.asm
++++ b/src/asmmacro.asm
+@@ -30,8 +30,7 @@
+     bmi +
+     lda #0
+     sta macro_depth
+-    jsr asm_build_body_graph
+-    jmp macro_graph_finalize
++    jmp .scan_graph
+ +   lda #0
+     sta macro_count
+     sta macro_body
+@@ -51,7 +50,9 @@
+     sta macro_input_page
+ .catalog_body:
+     jsr macro_open_body
+-    lda #$ff
++    bcc +
++    jmp .catalog_complete
+++   lda #$ff
+     sta .definition
+ .catalog:
+     jsr macro_line
+@@ -71,14 +72,14 @@
+ .include:
+     lda .definition
+     bmi +
++.bad_definition:
+     jmp macro_syntax
+ +   jsr macro_library_open
+     jmp .catalog
+ .define:
+     lda .definition
+-    bmi +
+-    jmp macro_syntax
+-+   jsr macro_read_name
++    bpl .bad_definition
++    jsr macro_read_name
+     jsr macro_find_name
+     bcc .bad
+     ldx macro_count
+@@ -144,17 +145,15 @@
+     bcc +
+     jmp .catalog
+ +   inc macro_body
+-    lda macro_body
+-    cmp body_count
+-    beq +
+     jmp .catalog_body
+-+
++.catalog_complete:
+     lda #0
+     sta macro_body
+ .expand_body:
+     jsr macro_open_body
+-    ldx macro_body
+-    lda macro_output
++    bcc +
++    jmp .bodies_expanded
+++   lda macro_output
+     sta asm_body_begin_lo,x
+     lda macro_output+1
+     eor #>source
+@@ -283,11 +282,9 @@
+     eor #>source
+     sta asm_body_end_hi,x
+     inc macro_body
+-    lda macro_body
+-    cmp body_count
+-    beq +
+     jmp .expand_body
+-+   lda macro_output
++.bodies_expanded:
++    lda macro_output
+     beq +
+     jsr macro_flush
+ +   lda asm_macro_map_end
+@@ -299,6 +296,7 @@
+ -   sta relax_modes,x
+     dex
+     bpl -
++.scan_graph:
+     jsr asm_build_body_graph
+     jmp macro_graph_finalize
+ .definition: !byte 0
+@@ -338,8 +336,19 @@
+     sta macro_input+1
+     rts
+ 
++; Synthesized state accessors have no source spans. Keep their ordinals
++; for publication while cataloguing and expanding only user bodies.
+ macro_open_body:
+     ldx macro_body
++.next:
++    cpx body_count
++    bcs .done
++    lda state_bodies,x
++    beq .source
++    inx
++    bne .next
++.source:
++    stx macro_body
+     lda asm_body_begin_lo,x
+     sta macro_input
+     lda asm_body_begin_hi,x
+@@ -350,6 +359,7 @@
+     lda asm_body_end_hi,x
+     ora #>source
+     sta macro_end+1
++.done:
+     rts
+ 
+ ; A line-leading directive is recognized as a complete folded name.
+@@ -367,7 +377,6 @@
+     lda macro_input+1
+     sta macro_line_start+1
+     pla
+-    cmp #0
+     beq .done
+     cmp #'.'
+     bne .ordinary
+@@ -418,8 +427,7 @@
+ !zone macro_skip_line
+ macro_skip_line:
+     jsr macro_read
+--   cmp #0
+-    beq .done
++-   beq .done
+     cmp #13
+     beq .next
+     cmp #10
+@@ -429,13 +437,6 @@
+ .next:
+     jsr macro_step
+ .done:
+-    rts
+-
+-macro_read_name:
+-    jsr macro_space
+-    jsr macro_token
+-    lda macro_name
+-    beq macro_syntax
+     rts
+ 
+ ; End-of-token testing is shared by directive and catalog names.
+--- a/src/asmmacromap.asm
++++ b/src/asmmacromap.asm
+@@ -131,3 +131,12 @@
+     !byte >macro_map_shell_reu,>macro_map_dispatch_reu,>(macro_map_dispatch_reu+$100),>(macro_map_dispatch_reu+$200)
+     !byte >(asm_macro_map_reu+$800),>macro_map_resident_reu,>(macro_map_resident_reu+$100)
+ !if *-macro_map_physical_pages <> >(asm_macro_map_limit-asm_macro_map_reu) { !error "macro map transfer table omits logical pages" }
++
++; The map stays loaded throughout macro cataloguing and expansion.
++macro_read_name:
++    jsr macro_space
++    jsr macro_token
++    lda macro_name
++    bne +
++    jmp macro_syntax
+++   rts
+--- /dev/null
++++ b/src/emitliveinitials.asm
+@@ -0,0 +1,28 @@
++; Clear values whose declarations are absent from the emitted closure.
++!zone apply_live_initializers
++apply_live_initializers:
++    sta .mask
++    ldx #0
++.value:
++    lsr .mask
++    bcs .count
++    lda #0
++    sta initial_work,x
++    sta initial_work+1,x
++    sta initial_work+state_width,x
++    sta initial_work+state_width+1,x
++    beq .advance
++.count:
++    lda initial_work,x
++    ora initial_work+1,x
++    ora initial_work+state_width,x
++    ora initial_work+state_width+1,x
++    beq .advance
++    inc has_initializer
++.advance:
++    inx
++    inx
++    cpx #state_width
++    bne .value
++    rts
++.mask: !byte 0
+--- /dev/null
++++ b/src/emitexternalvar.asm
+@@ -0,0 +1,8 @@
++emit_external_variable:
++    pha
++    lda emitted_variable
++    lsr
++    jsr load_external_state_key
++    pla
++    jmp emit_external_state_key
++
+--- /dev/null
++++ b/src/bankless_gateway_loan.asm
+@@ -0,0 +1,33 @@
++; Build owns the initializer and qualifier backing until Link returns.
++; Both host modes borrow the idle shell messages for the packed Emit suffix.
++!zone build_with_indexed_gateway
++build_with_indexed_gateway:
++    ldx #$91
++    jsr .transfer
++    ldx #>(indexed_gateway_loan_ram+$100)
++    jsr checksum_through_page
++    beq .valid
++    jsr provider_stock_failure
++    bcs .return
++.valid:
++    jsr compile_current
++.return:
++    php
++    pha
++    ldx #$90
++    jsr .transfer
++    ; Restoring the packed shell uses part of the compiler's phase window.
++    lda #$ff
++    sta active_overlay
++    ldx #phase_transfer_shell_restore
++    jsr read_phase_data
++    jmp finish_gateway_build
++.transfer:
++    jsr prepare_indexed_gateway
++    lda #>indexed_gateway_loan_ram
++    sta dma_c64+1
++    txa
++    jmp dma
++!if <indexed_gateway_loan_ram | indexed_gateway_loan_ram < host_shell_begin | expand_parse_scanner_end > indexed_gateway_loan_ram {
++    !error "indexed gateway loan crosses the resident scanner or shell backing"
++}
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -35,7 +35,7 @@
+ 
+ 
+ def pack_main_seed(data, start, symbols, macro_control, typed_abi, link_fragments, compare_tail,
+-                   resume_seeds=None, qualifier_recovery=b""):
++                   resume_seeds=None, qualifier_recovery=b"", indexed_emit_tail=b""):
+     disk_start = symbols["seed_disk"] - start
+     disk_end = symbols["end_disk"] - start
+     header_start = symbols["seed_asm_header"] - start
+@@ -111,10 +111,13 @@
+             raise ValueError("Packed editor boot input overlaps installed compiler helpers")
+         if name == "emit" and symbols.get("emit_tail_bytes"):
+             length = symbols["emit_tail_bytes"]
+-            if not 0 < length < len(tokens):
++            extra = len(indexed_emit_tail)
++            if not 0 < length < len(tokens) - extra:
+                 raise ValueError("Emit tail must be a proper suffix of the overlay")
+             emit_tail = tokens[-length:]
+-            tokens = tokens[:-length]
++            if extra and tokens[-length-extra:-length] != indexed_emit_tail:
++                raise ValueError("Indexed checkout contains a stale Emit suffix")
++            tokens = tokens[:-length-extra]
+         placements[symbols[f"phase_{name}"]] = stage, len(phases), len(tokens)
+         phases.extend(tokens)
+     budget = symbols["phase_token_budget"]
+@@ -475,10 +478,18 @@
+                     compare_head = compare_seed[:head_bytes]
+                     compare_tail = compare_seed[head_bytes:]
+                 resident_compare_tail = symbols.get("pointer_postfix", 0)
++                indexed_emit_tail = b""
++                if extra := symbols.get("indexed_gateway_emit_bytes"):
++                    if indexed_owned_seed is None or len(indexed_owned_seed) != 768:
++                        raise ValueError("Emit suffix requires the indexed checkout packet")
++                    offset = 512 + symbols["indexed_gateway_emit_offset"]
++                    indexed_emit_tail = indexed_owned_seed[offset:offset+extra]
++                    if len(indexed_emit_tail) != extra:
++                        raise ValueError("Indexed checkout has an incomplete Emit suffix")
+                 seeds, placements, run_support_tail, typed_tail, emit_tail = pack_main_seed(
+                     data, start, symbols, raw[control_start:control_end], raw[typed_start:typed_end],
+                     link_fragments, b"" if resident_compare_tail else compare_tail,
+-                    resume_seeds, qualifier_recovery)
++                    resume_seeds, qualifier_recovery, indexed_emit_tail)
+                 if typed_tail:
+                     emit_start = symbols["seed_emit_finalize"] - origin
+                     emit_end = symbols["end_emit_finalize"] - origin
+@@ -688,10 +699,11 @@
+     if "indexed_owned_seed_ram" in symbols:
+         target = symbols["indexed_owned_seed_ram"]
+         size = symbols["indexed_owned_seed_bytes"]
+-        if indexed_owned_seed is None or len(indexed_owned_seed) != size:
++        if indexed_owned_seed is None or len(indexed_owned_seed) != 768 or size != 512:
+             raise ValueError("Indexed owned Run stock has the wrong seed size")
+-        wire = struct.pack("<H", target) + pack_block(indexed_owned_seed)
+-        if unpack_stream_block(wire, 2) != (indexed_owned_seed, len(wire)):
++        cold_worker = indexed_owned_seed[:size]
++        wire = struct.pack("<H", target) + pack_block(cold_worker)
++        if unpack_stream_block(wire, 2) != (cold_worker, len(wire)):
+             raise ValueError("Indexed owned Run seed changes decoded bytes")
+         packed.extend(wire)
+     packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2

@@ -1,0 +1,358 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -156,6 +156,7 @@
+     sbc #typed_argument_byte_array-type_byte
+     beq .bad                     ; Boolean has no open-array counterpart
+     ora #array_address_signature|2*4
++parse_array_element_argument:
+     sta actual_signature
+     jsr mark_pointer_parameter
+     lda current_term
+@@ -240,7 +241,8 @@
+     sta value+1
+ .append_shape:
+     jsr array_literal_argument
+-    jmp .subscript
++    jsr parse_array_subscript
++    jmp .index_complete
+ .record_shape:
+     jsr record_field_shape
+     jmp .index_complete
+@@ -252,9 +254,12 @@
+     jmp .index_complete
+ +
+ }
+-    jsr array_parameter_shape
+-.subscript:
+-    jsr parse_array_subscript
++array_parameter_shape_hook:
++!if hosted {
++    jsr parse_borrowed_array_subscript
++} else {
++    jsr select_frame_argument_subscript
++}
+ .index_complete:
+     lda #0
+     sta subscript_promotion
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPL,S"
++.name: !text "RPCMPM,S"
+ .end_name:
+--- a/src/framearrayarguments.asm
++++ b/src/framearrayarguments.asm
+@@ -1,5 +1,7 @@
+ !zone parse_frame_string_actual
+ parse_frame_string_actual:
++    cpy #frame_element_context
++    beq parse_frame_element_argument
+     sty .expected
+     jsr lookup_routine_local
+     bcs .bad
+@@ -9,15 +11,14 @@
+     beq .byte
+     cmp #var_array|type_word
+     bne .bad
+-    lda #packed_frame_word_array
+-    ldy #signature_array|signature_array_word
++    lda #signature_array|signature_array_word
+     bne .array
+ .byte:
+-    lda #packed_frame_byte_array
+-    ldy #signature_array
++    lda #signature_array
+ .array:
+-    cpy .expected
++    cmp .expected
+     bne .bad
++    ora #packed_frame_array_tag
+     ldy #frame_array_bound
+     jmp append_packed_shape
+ .string:
+@@ -28,17 +29,6 @@
+     ldy #frame_string_bound
+     jmp append_frame_string
+ .bad:
++frame_array_argument_syntax:
+     jmp syntax_at_name
+ .expected: !byte 0
+-
+-!zone emit_packed_array_shape
+-emit_packed_array_shape:
+-    cmp #packed_frame_word_array
+-    lda #array_reference
+-    bcc +
+-    ora #$40
+-+   pha
+-    lda #object_frame_array_var
+-    jsr require_control_version
+-    pla
+-    jmp emit_frame_shape
+--- /dev/null
++++ b/src/frameelementargument.asm
+@@ -0,0 +1,32 @@
++; Reuse the open-array address operation for an indexed frame actual.
++; The callee receives an invocation handle to the checked element.
++!zone parse_frame_element_argument
++parse_frame_element_argument:
++    eor #var_array
++    cmp expression_type
++    bne frame_array_argument_syntax
++    tay
++    txa
++    ora #packed_frame_array_actual
++    tax
++    tya
++    ora #array_address_signature|2*4
++    jmp parse_array_element_argument
++
++select_frame_argument_subscript:
++    cpx #packed_frame_array_actual
++    bcc .borrowed
++    lda actual_signature
++    lsr
++    lda #packed_frame_byte_array
++    bcs +
++    lda #packed_frame_word_array
+++   ldy #frame_array_bound|array_element_bound
++    jmp parse_frame_argument_subscript
++.borrowed:
++!if hosted {
++    jmp parse_borrowed_array_subscript
++} else {
++    jsr array_parameter_shape
++    jmp parse_array_subscript
++}
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -248,6 +248,16 @@
+ 
+ ; A carries the element width and the write bit.
+ ; X is the local declaration slot.
++parse_frame_argument_subscript:
++    jsr append_packed_shape
++    lda array_reference_id
++    and #max_routine_locals-1
++    tax
++parse_frame_subscript:
++    lda routine_local_record_end,x
++    ldy routine_local_record_first,x
++    jmp parse_array_subscript_origin
++
+ !zone parse_indexed_frame
+ parse_indexed_frame:
+     stx .slot
+@@ -292,9 +302,7 @@
+     ldx .slot
+     lda routine_local_packed_base,x
+     pha
+-    lda routine_local_record_end,x
+-    ldy routine_local_record_first,x
+-    jsr parse_array_subscript_origin
++    jsr parse_frame_subscript
+     pla
+     tax
+     lda #packed_frame_reference
+--- a/src/localarrayemit.asm
++++ b/src/localarrayemit.asm
+@@ -48,16 +48,18 @@
+     cmp #packed_frame_reference
+     beq emit_packed_frame_handle
+     cmp #array_reference|1
+-    bcs .string
+-    cmp #packed_frame_byte_array
+-    bcc .scalar
+-    jmp emit_packed_array_shape
+-.scalar:
++    bcs .shape
+     lda term_low,x
+     jmp emit_frame_handle
+-.string:
+-    and #$fe
+-emit_frame_shape:
++.shape:
++    pha
++    and #packed_frame_array_flag
++    beq .wire
++    lda #object_frame_array_var
++    jsr require_control_version
++.wire:
++    pla
++    and #$ff-packed_frame_array_tag
+     pha
+     jsr packed_frame_offset
+     jsr emit_stack_address
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -583,11 +583,11 @@
+ comparison_app_parse_capacity = $273
+ comparison_stock_bytes = $500
+ comparison_disk_stage = window
+-comparison_disk_bytes = $1100
++comparison_disk_bytes = $1200
+ record_pointer_tool_reu = $a500
+ owned_record_stock_reu = $9c00 ; relocated archives vacated this owned-bank extent
+ record_pointer_disk_stage = comparison_disk_stage+$440
+-record_pointer_disk_bytes = $d4
++record_pointer_disk_bytes = $da
+ record_pointer_stock_bytes = record_pointer_disk_bytes
+ owned_local_record_reu = owned_record_stock_reu+record_pointer_stock_bytes
+ record_pointer_tool_ram = $b000
+@@ -637,10 +637,12 @@
+ local_record_app_gap_bytes = $33
+ local_record_app_shell_reu = $04e0
+ local_record_app_shell_bytes = $20
++local_record_app_resident_reu = $2db0
++local_record_app_resident_bytes = $2b
+ ; The live filename is in CPU RAM. Launcher return reinstalls stock.
+ local_record_app_filename_reu = $4fa8
+ local_record_app_filename_bytes = $11
+-local_record_stock_bytes = local_record_app_shell_bytes+local_record_app_gap_bytes+local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes+local_record_app_tail_bytes+local_record_app_front_bytes+local_record_app_filename_bytes
++local_record_stock_bytes = local_record_app_resident_bytes+local_record_app_shell_bytes+local_record_app_gap_bytes+local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes+local_record_app_tail_bytes+local_record_app_front_bytes+local_record_app_filename_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_local_record_reu+local_record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_packed_disk_delta = local_record_stock_ram-local_record_stock_disk_stage
+@@ -793,8 +795,14 @@
+ routine_packed_bytes = routine_local_packed_count+max_routine_locals
+ packed_frame_reference = 3
+ packed_frame_length_term = 5
+-packed_frame_byte_array = 7
+-packed_frame_word_array = 9
++; Shape term bit three selects the packed array Run ABI. Bit six is width.
++packed_frame_array_tag = 9
++packed_frame_array_flag = packed_frame_array_tag-1
++!if ((array_record_copy|array_reference|array_string_reference_copy|array_string_reference_compare)&packed_frame_array_flag) { !error "packed array term flag conflicts with frame shapes" }
++packed_frame_byte_array = signature_array|packed_frame_array_tag
++packed_frame_word_array = signature_array|signature_array_word|packed_frame_array_tag
++packed_frame_array_actual = $c0 ; internal Parse array ID, followed by the local ordinal
++frame_element_context = $ff    ; dispatch through the permanent aggregate-argument hook
+ branch_end = declaration_names
+ branch_return_tag = $f0
+ extern_keys = parse_metadata_ram+$123 ; typed aliases follow the assembly verification code
+@@ -836,7 +844,7 @@
+ term_paging = body_variables+max_bodies ; bit 7 pages, bit 6 learns for the editor, bit 0 signals table overflow
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+-typed_parse_bytes = $15d-pointer_postfix-2*public_pointer_use
++typed_parse_bytes = $15d-pointer_postfix-2*public_pointer_use-2*hosted*public_pointer_use
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+@@ -1636,6 +1644,9 @@
+     !source "src/checksumseedloop.asm"
+     !source "src/swaprecordstock.asm"
+     !source "src/framestock.asm"
++parse_borrowed_array_subscript:
++    jsr array_parameter_shape
++    jmp parse_array_subscript
+ }
+ end_app_high:
+ seed_term_archive:
+@@ -2041,6 +2052,7 @@
+ !if local_record_array_ram <> near_vars | local_record_array_ram+local_record_array_bytes > module_names { !error "record array loan overlaps the DLL directory" }
+ local_record_app_tail_reu = gates-$1000+array_gate_packet_bytes
+ !if local_record_app_tail_reu < gates-$1000+array_gate_packet_bytes | local_record_app_tail_reu+local_record_app_tail_bytes > host_resident_begin-$1000 { !error "record stock exceeds the idle gate shadow" }
++!if local_record_app_resident_reu < host_resident_end-$1000 | local_record_app_resident_reu+local_record_app_resident_bytes > macro_map_resident_reu { !error "record compiler stock overlaps the resident or its adjacent macro scratch" }
+ !if local_record_app_shell_reu < host_shell_end-$1000 | local_record_app_shell_reu+local_record_app_shell_bytes > macro_map_shell_reu { !error "record compiler stock overlaps shell or macro scratch" }
+ !if local_record_app_gap_reu < macro_map_shell_reu+$100 | local_record_app_gap_reu+local_record_app_gap_bytes > host_dispatch_begin-$1000 { !error "record compiler stock overlaps macro scratch or dispatcher" }
+ !if local_record_frame_backup_reu+local_record_frame_bytes > local_record_array_backup_reu+$100 { !error "record loans exceed the idle macro map page" }
+--- a/src/parseexit.asm
++++ b/src/parseexit.asm
+@@ -47,18 +47,17 @@
+     jsr parse_boolean_assignment
+ .close:
+     +punctuation ')'
+-    jmp .return
++.return:
++    lda #stmt_return
++    jsr add_statement
++    lda #stmt_assign
++    rts
+ .procedure:
+     jsr peek
+     cmp #'('
+     bne .return
+     jsr bump
+-    +punctuation ')'
+-.return:
+-    lda #stmt_return
+-    jsr add_statement
+-    lda #stmt_assign
+-    rts
++    jmp .close
+ 
+ ; An END without a trailing result assignment must be unreachable.
+ ; An unvisited statement has $ff in Emit's idle branch lane. A scheduled
+@@ -94,17 +93,14 @@
+     beq .fallthrough
+     cmp #stmt_jump
+     bcc .fallthrough
++    ldy statement_target,x
+     cmp #stmt_eq
+-    bcc .jump
+-    ldy statement_target,x
++    bcc .schedule_next
+     jsr .schedule
+ .fallthrough:
+     txa
+     tay
+     iny
+-    jmp .schedule_next
+-.jump:
+-    ldy statement_target,x
+ .schedule_next:
+     jsr .schedule
+     bne .next                    ; a queued index plus one is nonzero
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -96,6 +96,7 @@
+     +record_chunk local_record_app_filename_reu,local_record_app_filename_bytes
+     +record_chunk local_record_app_gap_reu,local_record_app_gap_bytes
+     +record_chunk local_record_app_shell_reu,local_record_app_shell_bytes
++    +record_chunk local_record_app_resident_reu,local_record_app_resident_bytes
+ record_packed_app_end = *-record_packed_descriptors
+     !word local_record_stock_ram,owned_local_record_reu,local_record_stock_bytes
+ record_staged_descriptors = record_pointer_disk_stage+record_packed_descriptors-record_pointer_tool_ram
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -92,6 +92,7 @@
+     +record_patch frame_string_length_hook,$20,parse_frame_or_regular_length
+     +record_patch frame_string_lookup_hook,$4c,lookup_local_or_owned_string
+     +record_patch frame_string_argument_hook,$4c,parse_frame_string_actual
++    +record_patch array_parameter_shape_hook,$20,select_frame_argument_subscript
+     +record_patch local_array_store_hook,$20,select_local_array_store
+     +record_patch routine_local_operand,$4c,local_aggregate_operand
+     +record_patch record_local_decl_type_hook,$20,local_declared_kind
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -47,6 +47,7 @@
+ seed_local_frame_arguments:
+ !pseudopc local_record_frame_ram {
+     !source "src/framearrayarguments.asm"
++    !source "src/frameelementargument.asm"
+ }
+ end_local_frame_arguments:
+ !if end_local_frame_arguments-seed_local_frame_arguments > local_record_frame_bytes { !error "frame arguments exceed the idle Far provider prefix" }
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -166,7 +166,15 @@
+     jmp compile_alias_reference
+ .local:
+     cmp expression_type
+-    bne .bad
++    beq .scalar_local
++frame_element_argument_hook:
++!if hosted {
++    ldy #frame_element_context
++    jmp frame_string_argument_hook
++} else {
++    jmp parse_frame_element_argument
++}
++.scalar_local:
+     lda local_for_controls
+     and slot_bits,x
+     bne .bad

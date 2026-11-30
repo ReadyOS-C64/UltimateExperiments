@@ -1,0 +1,62 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1015,6 +1015,7 @@
+     !source "src/bootstrap_unpack.asm"
+     !source "src/bootstrap.asm"
+-    ; Keep the reclaimed interval after shortening the boot tables.
+-    !fill 14,0
++    ; The reclaimed cold block ends before these permanent drive shims.
++    !fill 10,0
++    !source "src/standalone-drive.asm"
+ cold_bootstrap_end:
+ standalone_comparison_ram:
+@@ -1028,4 +1029,5 @@
+     !source "src/arraywordcopy.asm"
+     !source "src/schemaswap.asm"
++    !source "src/standalone-claim.asm"
+     !if * > $1000 { !error "standalone bootstrap and comparison code overlap the resident entry" }
+ }
+@@ -2096,4 +2098,5 @@
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
++!if (host_source_drive < cold_reclaim_ram+$100+cold_reclaim_tail) | (standalone_claim < cold_reclaim_ram+$100+cold_reclaim_tail) { !error "standalone host shims overlap the cold reclaim" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+ !if seed_runtime > cold_reclaim_ram { !error "the bootstrap completion overlaps the reclaimed code" }
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -534,16 +534,3 @@
+ !if hosted {
+     !source "src/readyos.asm"
+-} else {
+-    host_reu_claim = standalone_claim
+-standalone_claim:
+-    lda #0
+-    sta host_reu_page
+-    sta host_reu_bank
+-    clc
+-    rts
+-host_source_drive:
+-    ldx #8
+-    rts
+-host_leave:
+-    rts
+-}
++}
+--- /dev/null
++++ b/src/standalone-claim.asm
+@@ -0,0 +1,7 @@
++host_reu_claim = standalone_claim
++standalone_claim:
++    lda #0
++    sta host_reu_page
++    sta host_reu_bank
++    clc
++    rts
+--- /dev/null
++++ b/src/standalone-drive.asm
+@@ -0,0 +1,5 @@
++host_source_drive:
++    ldx #8
++    rts
++host_leave:
++    rts

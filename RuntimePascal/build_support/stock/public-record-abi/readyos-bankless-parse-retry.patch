@@ -1,0 +1,64 @@
+--- a/src/compilecomparison.asm
++++ b/src/compilecomparison.asm
+@@ -20,6 +20,7 @@
+     jsr swap_parse_arena
+     pla
+     plp
++.done:
+     rts
+ 
+ parse_with_retry:
+@@ -30,9 +31,13 @@
+     bit term_paging
+     bmi .done
+     beq .done
++!if hosted {
++    ; The eighth fixed Buffer owns the archive entry page on bankless ReadyOS.
++    ldx parser_helpers_bank
++    inx
++    beq .done
++}
+     jmp paged_parse
+-.done:
+-    rts
+ 
+ try_compound_string_comparison:
+     jsr probe_string_expression
+--- a/src/stringexpressionprobe.asm
++++ b/src/stringexpressionprobe.asm
+@@ -58,7 +58,6 @@
+     lda #0
+     sta .groups
+     sta .marks
+-    sta .literals
+ .leaf:
+     jsr peek
+     cmp #'('
+@@ -99,13 +98,12 @@
+     jsr count_string_literal
+     cmp #1
+     bne .string
+-    lda .marks
+-    ora #4
+-    sta .marks
+-    inc .literals
+-    lda .literals
+-    cmp #2
+-    bcc .operator
++    lda #4                       ; a second character makes a string chain
++    bit .marks
++    bne .string
++    ora .marks
++    sta .marks
++    bne .operator
+ .string:
+     lda .marks
+     ora #$80
+@@ -206,7 +204,6 @@
+ 
+ .groups: !byte 0
+ .marks: !byte 0
+-.literals: !byte 0
+ string_expression_left_kind: !byte 0
+ string_expression_right_kind: !byte 0
+ 

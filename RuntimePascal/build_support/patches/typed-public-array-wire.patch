@@ -1,0 +1,548 @@
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -30,7 +30,7 @@
+     lda magic+2
+     sec
+     sbc #object_typed_signature
+-    cmp #object_string_mixed_compare+2-object_typed_signature
++    cmp #object_typed_end-object_typed_signature
+     bcc validate_typed_at
+     ldy #<validate_code_at_overlay
+     bne .start
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1,5 +1,7 @@
+ !cpu 6510
+ !ifndef hosted { hosted = 0 }
++!ifndef public_array_wire { public_array_wire = 0 }
++!if hosted & public_array_wire { !error "the experimental shape tool requires standalone backing" }
+ !source "src/usedlookup.asm"
+ window_pages = $10
+ max_modules = 8
+@@ -303,6 +305,9 @@
+ object_typed_signature = 79
+ object_state_reference = 81
+ object_string_mixed_compare = 83
++object_public_array = 85
++object_typed_end = object_string_mixed_compare+2+2*public_array_wire
++max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+     lda magic+2
+@@ -434,7 +439,12 @@
+ } else {
+     ; Keep Encoder and Disk together in standalone bank one.
+     disk_seed_reu = $c000+asm_encoder_token_bytes
+-    disk_seed_capacity = boolean_tool_reu-disk_seed_reu
++    !if public_array_wire {
++        public_array_wire_reu = $ca20
++        disk_seed_capacity = public_array_wire_reu-disk_seed_reu
++    } else {
++        disk_seed_capacity = boolean_tool_reu-disk_seed_reu
++    }
+     asm_owned_reu = $f400
+     asm_pointer_reu = $bd00
+     asm_validate_reu = $bf00
+@@ -450,12 +460,20 @@
+     asm_abi_reu = asm_layout_reu+asm_layout_token_bytes
+ }
+ asm_encoder_reu = (disk_seed_reu-asm_encoder_token_bytes) & $ffff
+-typed_abi_reu = asm_macro_control_reu+asm_macro_control_token_bytes
+-typed_abi_token_bytes = $1a0
++!if public_array_wire {
++    typed_abi_reu = public_array_wire_reu
++    typed_abi_token_bytes = $2a0
++    typed_abi_end = cache_move_stage+$200
++    typed_shape_registry_reu = $afc0
++} else {
++    typed_abi_reu = asm_macro_control_reu+asm_macro_control_token_bytes
++    typed_abi_token_bytes = $1a0
++    typed_abi_end = cache_move_stage
++}
+ typed_registry_reu = typed_abi_reu+typed_abi_token_bytes
+ typed_registry_bytes = max_modules*max_exports*2
+ typed_abi_ram = load_stage
+-typed_abi_packed_ram = cache_move_stage-typed_abi_token_bytes
++typed_abi_packed_ram = typed_abi_end-typed_abi_token_bytes
+ buffer_code_ram = window+$220  ; lazy code in the Run phase's unused window
+ buffer_gates_ram = $4900       ; compiler and disk can reclaim these Run-only gates
+ buffer_ram = $7000
+@@ -658,6 +676,13 @@
+ asm_macro_text = $a000
+ asm_macro_text_bytes = $1000
+ asm_macro_text_reu = $7000
++!if public_array_wire {
++    ; Link may nest the legacy validator. Use a separate backup after Emit
++    ; has released the macro expansion text so the two loans are independent.
++    typed_abi_backup_reu = asm_macro_text_reu
++} else {
++    typed_abi_backup_reu = asm_macro_backup_reu
++}
+ !if hosted {
+     ; The live array arena is in CPU RAM during macro expansion. Its
+     ; snapshot offsets are free until the launcher saves the app again.
+@@ -710,7 +735,7 @@
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+-boot_load_limit = library_disk_limit
++boot_load_limit = library_disk_limit+$200*public_array_wire
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -1517,7 +1542,14 @@
+ } else {
+     !if asm_macro_backup_reu+asm_macro_control_loan > asm_macro_library_reu { !error "macro workspace backup overlaps libraries" }
+     !if asm_macro_map_seed_reu+asm_macro_map_token_bytes > asm_macro_control_reu { !error "macro map overlaps control seed" }
+-    !if typed_registry_reu+typed_registry_bytes > asm_layout_reu { !error "typed ABI backing overlaps assembly Layout" }
++    !if public_array_wire {
++        !if typed_registry_reu+typed_registry_bytes > boolean_tool_reu { !error "shape tool backing overlaps comparison stock" }
++        !if asm_macro_control_reu+asm_macro_control_token_bytes > typed_shape_registry_reu { !error "public array registry overlaps macro control" }
++        !if typed_shape_registry_reu+typed_registry_bytes > asm_layout_reu { !error "public array registry overlaps assembly Layout" }
++        !if typed_abi_backup_reu+typed_abi_end-typed_abi_ram > asm_macro_text_reu+asm_macro_text_bytes { !error "shape tool backup exceeds the inactive macro extent" }
++    } else {
++        !if typed_registry_reu+typed_registry_bytes > asm_layout_reu { !error "typed ABI backing overlaps assembly Layout" }
++    }
+ }
+ seed_typed_abi:
+ !pseudopc typed_abi_ram {
+@@ -1526,7 +1558,7 @@
+ }
+ end_typed_abi:
+ typed_abi_size = end_typed_abi-seed_typed_abi
+-!if typed_abi_ram+typed_abi_size > cache_move_stage { !error "typed ABI tool overlaps cache move staging" }
++!if typed_abi_ram+typed_abi_size > typed_abi_end { !error "typed ABI exceeds its execution loan" }
+ !if typed_abi_packed_ram < typed_abi_ram { !error "typed ABI packed input precedes the tool workspace" }
+ 
+ typed_parse_ram = variable_imports+max_vars*17
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -7,9 +7,9 @@
+ }
+ phase_transfer_descriptors:
+ phase_transfer_typed_backup = *-phase_transfer_descriptors
+-    !word typed_abi_ram, asm_macro_backup_reu
++    !word typed_abi_ram, typed_abi_backup_reu
+     +phase_transfer_bank 1
+-    !word cache_move_stage-typed_abi_ram
++    !word typed_abi_end-typed_abi_ram
+ phase_transfer_typed_tool = *-phase_transfer_descriptors
+     !word typed_abi_packed_ram
+ !if hosted {
+--- a/src/typedabi.asm
++++ b/src/typedabi.asm
+@@ -85,6 +85,7 @@
+     bcc .bad
+     cpy #max_exports+max_imports+1
+     bcs .bad
++typed_table_subtract = *
+     pha
+     tya
+     asl
+@@ -131,14 +132,30 @@
+     sec
+     rts
+ .header_ok:
++!if public_array_wire {
++    jsr .prepare_shapes
++    bcs .bad_header
++}
+     lda #4
+     sta .next_marker
+     ldx m_exports
++!if public_array_wire {
++    ldy #<(exports+8)
++} else {
+     ldy #8
++}
+ .exports:
++!if public_array_wire {
++    lda meta,y
++} else {
+     lda exports,y
++}
+     jsr .marker
+-    bcs .bad
++!if public_array_wire {
++    bcs .bad_header
++} else {
++    bcs .bad
++}
+     tya
+     adc #10
+     tay
+@@ -159,6 +176,16 @@
+     tay
+     bne .imports
+ .extent:
++!if public_array_wire {
++    lda .shape_end_marker
++    beq .ordinary_extent
++    cmp .next_marker
++    bne .bad
++    lda .shape_seen
++    beq .bad
++    bne .return_table
++.ordinary_extent:
++}
+     lda .next_marker
+     lsr
+     lsr
+@@ -192,6 +219,7 @@
+     sta .check_marker
+     cmp .next_marker
+     bne .check
++.return_table:
+     lda .table_low
+     ldx .table_high
+     clc
+@@ -206,6 +234,15 @@
+     pla
+     cmp .next_marker
+     bne .bad
++!if public_array_wire {
++    pha
++    lda .shape_end_marker
++    beq .ordinary_marker
++    pla
++    jmp .shape_marker
++.ordinary_marker:
++    pla
++}
+     adc #3                      ; carry set by equality, cannot wrap
+     sta .next_marker
+     rts
+@@ -220,6 +257,9 @@
+ .table_high: !byte 0
+ .next_marker: !byte 0
+ .check_marker: !byte 0
++!if public_array_wire {
++    !source "src/typedshapes.asm"
++}
+ 
+ ; Y is a marker already checked by typed_signature_layout. Preserve
+ ; X, the offset of the current export record, and return its result type.
+@@ -234,6 +274,12 @@
+     lsr
+     lsr
+     lsr
++!if public_array_wire {
++    cmp #typed_result_limit
++    bcc +
++    lda #type_word              ; the hidden getter returns an owner-bound shape
+++
++}
+     cmp #typed_result_boolean
+     bne +
+     lda #type_boolean
+--- a/src/typedlink.asm
++++ b/src/typedlink.asm
+@@ -17,7 +17,12 @@
+     lda #$91
+     ldx #phase_transfer_typed_tool
+     jsr transfer_phase_data
++!if public_array_wire {
++    ldx #>typed_abi_end
++    jsr checksum_through_page
++} else {
+     jsr checksum_staged_seed
++}
+     bne .bad
+     jsr unpack_staged_block
+     lda object_code_page
+@@ -84,6 +89,10 @@
+     bne .mismatch
+     cmp compare_signature_right
+     bne .mismatch
++!if public_array_wire {
++    cpx #$50
++    bcs .shape
++}
+     clc
+ .gate:
+     ldx #0
+@@ -97,6 +106,23 @@
+ .mismatch:
+     sec
+     bcs .gate
++!if public_array_wire {
++.shape:
++    jsr candidate_shape_lower
++    sta .expected_low+1
++    stx .expected_high+1
++    ldx .gate+1
++    jsr typed_shape_registry_read
++    bcs .mismatch
++.expected_high:
++    cpx #0
++    bne .mismatch
++.expected_low:
++    cmp #0
++    bne .mismatch
++    clc
++    bcc .gate
++}
+ 
+ ; A is an ordinal marker already validated in this candidate. Its two
+ ; descriptor bytes start at last_rts+1+marker/2, even on a moved page.
+@@ -114,3 +140,14 @@
+     dey
+     lda (ptr),y
+     rts
++
++!if public_array_wire {
++; The shape's second word follows the descriptor just read.
++candidate_shape_lower:
++    ldy #3
++    lda (ptr),y
++    tax
++    dey
++    lda (ptr),y
++    rts
++}
+--- a/src/typedpublish.asm
++++ b/src/typedpublish.asm
+@@ -3,8 +3,14 @@
+ !zone write_typed_exports
+ write_typed_exports:
+     lda #0
++!if public_array_wire {
++    sta .shapes
++}
+     ldx #max_exports*2-1
+ -   sta typed_registry_slot,x
++!if public_array_wire {
++    sta typed_shape_registry_row,x
++}
+     dex
+     bpl -
+     ldy #0
+@@ -16,6 +22,18 @@
+     sty .ordinal+1
+     lda meta+8,x
+     jsr candidate_signature
++!if public_array_wire {
++    cpx #$50
++    bcc +
++    pha
++    txa
++    pha
++    jsr .lower
++    pla
++    tax
++    pla
+++
++}
+     pha
+     txa
+     pha
+@@ -33,4 +51,29 @@
+     cpy m_exports
+     bcc .next
+     ldx pending_slot
++!if public_array_wire {
++    lda .shapes
++    beq +
++    jsr typed_shape_registry_write_slot
++    ldx pending_slot
+++
++}
+     jmp typed_registry_write_slot
++!if public_array_wire {
++.lower:
++    inc .shapes
++    jsr candidate_shape_lower
++    pha
++    txa
++    pha
++    lda .ordinal+1
++    asl
++    tax
++    pla
++    sta typed_shape_registry_row+1,x
++    pla
++    sta typed_shape_registry_row,x
++    rts
++.shapes: !byte 0
++typed_shape_registry_row: !fill max_exports*2,0
++}
+--- a/src/typedregistry.asm
++++ b/src/typedregistry.asm
+@@ -7,6 +7,9 @@
+ }
+ typed_registry_slot = next_operand
+ typed_registry_cell = compare_signature_right
++!if public_array_wire {
++    !if <typed_shape_registry_reu <> $c0 { !error "public array rows must share the typed registry alignment" }
++}
+ !if max_modules*max_exports <> 32 { !error "typed registry requires 32 cells" }
+ !ifdef typed_registry_physical {
+     !if <typed_registry_physical <> $c0 { !error "typed registry must occupy the final 64 bytes of one REU page" }
+@@ -30,6 +33,41 @@
+     lda typed_registry_cell
+ .done:
+     rts
++
++!if public_array_wire {
++; Shape lookups use the same gate ordinal in a second plane. Ordinary
++; routine signatures keep their existing two-byte transfer.
++typed_shape_registry_read:
++    cpx #max_modules*max_exports
++    bcs .done
++    txa
++    asl
++    ldx #<typed_registry_cell
++    ldy #2
++    jsr .address
++    lda #>typed_shape_registry_reu
++    sta dma_reu+1
++    lda #$91
++    jsr dma
++    ldx typed_registry_cell+1
++    lda typed_registry_cell
++    rts
++
++typed_shape_registry_write_slot:
++    txa
++    asl
++    asl
++    asl
++    ldx #<typed_shape_registry_row
++    ldy #8
++    jsr .address
++    lda #>typed_shape_registry_row
++    sta dma_c64+1
++    lda #>typed_shape_registry_reu
++    sta dma_reu+1
++    lda #$90
++    jmp dma
++}
+ 
+ ; X selects a DLL slot. The caller supplies all cells in its row.
+ typed_registry_write_slot:
+--- a/src/typedrun.asm
++++ b/src/typedrun.asm
+@@ -18,6 +18,10 @@
+     lsr
+     lsr
+     lsr
++!if public_array_wire {
++    cmp #typed_result_limit
++    bcs .arguments              ; a public array is not an executable shell entry
++}
+     cmp #typed_result_boolean
+     bne +
+     lda #type_byte
+--- /dev/null
++++ b/src/typedshapes.asm
+@@ -0,0 +1,110 @@
++; Version 85/86 counts descriptor words in one byte before the
++; aggregate initializer image. Markers continue to index words.
++.prepare_shapes:
++    lda #0
++    sta .shape_end_marker
++    sta .shape_seen
++    lda magic+2
++    cmp #object_public_array
++    bcc .shapes_ready
++    lda .initializer_low
++    sec
++    sbc #1
++    sta .footer_low
++    sta ptr
++    lda .initializer_high
++    sbc #0
++    bcc .shape_invalid
++    sta .footer_high
++    clc
++    adc object_code_page
++    sta ptr+1
++    ldy #0
++    lda (ptr),y
++    cmp #2
++    bcc .shape_invalid
++    cmp #max_shape_words+1
++    bcs .shape_invalid
++    tay
++    asl
++    asl
++    adc #4
++    sta .shape_end_marker
++    lda .footer_low
++    ldx .footer_high
++    jsr typed_table_subtract
++    bcs .shape_invalid
++    sta .table_low
++    stx .table_high
++    jsr .table_address
++.shapes_ready:
++    clc
++    rts
++.shape_invalid:
++    sec
++    rts
++
++; A selects a word in the table. Preserve the metadata cursor and count.
++.shape_marker:
++    cmp .shape_end_marker
++    bcs .shape_invalid
++    sty .shape_field
++    stx .shape_records
++    clc
++    adc #4
++    sta .next_marker
++    sec
++    sbc #4
++    jsr typed_signature_read
++    cpx #$50
++    bcs .shape
++    jsr typed_signature_check
++    jmp .shape_restore
++.shape:
++    sta .span_low
++    cpx #$50
++    beq .byte_bound
++    cpx #$51
++    beq .byte_bound
++    cpx #$60
++    bne .bad_shape
++.byte_bound:
++    txa
++    and #1
++    sta .span_high
++    lda .next_marker
++    cmp .shape_end_marker
++    bcs .bad_shape
++    adc #4
++    sta .next_marker
++    iny
++    lda (ptr),y                 ; the source's unsigned lower bound
++    clc
++    adc .span_low
++    iny
++    lda (ptr),y
++    adc .span_high
++    bcs .bad_shape
++    ldy .shape_field
++    lda meta-8,y                ; synthetic aggregate getter
++    bpl .bad_shape
++    lda meta-7,y
++    bmi .bad_shape              ; scalar setters occupy this namespace
++    inc .shape_seen
++    clc
++    bcc .shape_restore
++.bad_shape:
++    sec
++.shape_restore:
++    ldy .shape_field
++    ldx .shape_records
++    rts
++
++.shape_end_marker: !byte 0
++.shape_seen: !byte 0
++.footer_low: !byte 0
++.footer_high: !byte 0
++.shape_field: !byte 0
++.shape_records: !byte 0
++.span_low: !byte 0
++.span_high: !byte 0

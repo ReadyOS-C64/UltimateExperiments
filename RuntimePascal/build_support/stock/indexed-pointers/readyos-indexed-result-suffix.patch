@@ -1,0 +1,20 @@
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -74,7 +74,6 @@
+     lda term_count
+     pha
+     jsr .child
+-    +punctuation '^'
+     pla
+     tax
+     pla
+--- a/src/pointerpostfixprobe.asm
++++ b/src/pointerpostfixprobe.asm
+@@ -25,6 +25,3 @@
+ .suffix:
+-    cmp #'^'
+-    beq .miss
+-    clc
+-    rts
++    jmp indexed_parse_call_compare
+ .open:

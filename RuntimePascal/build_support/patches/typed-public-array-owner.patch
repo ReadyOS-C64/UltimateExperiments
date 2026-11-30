@@ -1,0 +1,263 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -7,6 +7,7 @@
+ array_origin_hi = array_origin_lo+max_vars
+ array_init_present = array_origin_hi+max_vars
+ 
++!if public_array_wire = 0 {
+ !zone declare_array
+ declare_named_aggregate:
+     tay
+@@ -19,6 +20,7 @@
+     jmp allocate_aggregate
+ .bad_storage:
+     jmp syntax
++}
+ 
+ read_fixed_array_type:
+     +punctuation '['
+--- a/src/emitinitials.asm
++++ b/src/emitinitials.asm
+@@ -12,7 +12,7 @@
+     beq .next
+     lda state_bodies,y
+     beq .routine
+-    and #$7f
++    and #($7f-public_array_wire*$40)
+     tax
+     lda slot_bits-1,x
+     bne .merge
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -735,7 +735,7 @@
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+-boot_load_limit = library_disk_limit+$200*public_array_wire
++boot_load_limit = library_disk_limit+$300*public_array_wire
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -832,6 +832,9 @@
+ 
+ !source "src/linkstate.asm"
+ !source "src/scannerload.asm"
++!if public_array_wire {
++    !source "src/publicarrayemit.asm"
++}
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+ !source "src/bootstrap_unpack.asm"
+--- /dev/null
++++ b/src/publicarrayemit.asm
+@@ -0,0 +1,133 @@
++public_array_state = $40
++
++!zone declare_named_aggregate
++declare_named_aggregate:
++    tay
++    lda variable_storage
++    bne .bad
++    lda public_variable
++    beq .kind
++    lda assembly_source
++    bne .bad
++    cpy #var_array|type_byte
++    beq .kind
++    cpy #var_array|type_word
++    bne .bad
++.kind:
++    tya
++    and #signature_type_mask|var_string|var_pointer
++    sta declared_type
++    jsr allocate_aggregate
++    lda public_variable
++    bne declare_public_arrays
++    rts
++.bad:
++    jmp syntax
++
++; A fixed array publishes one hidden getter. Capture the ordinary
++; owner-bearing shape that already travels through an open-array call.
++!zone declare_public_arrays
++declare_public_arrays:
++    ldx variable_first
++.next:
++    stx .variable
++    txa
++    asl
++    asl
++    asl
++    tay
++    ldx #0
++.name:
++    lda var_names,y
++    sta ident,x
++    iny
++    inx
++    cpx #8
++    bne .name
++    lda ident
++    ora #$80
++    sta ident
++    jsr lookup_export
++    lda #type_word
++    sta declared_type
++    jsr add_export
++
++    stx active_body
++    txa
++    asl
++    asl
++    adc #typed_body_marker
++    sta exports,y
++    lda #type_word
++    sta body_types,x
++    lda #0
++    sta body_argument_words,x
++    sta body_stmts,x
++    sta body_stmt_end,x
++    lda term_count
++    sta body_start,x
++    ldy .variable
++    tya
++    adc #1
++    ora #public_array_state
++    sta state_bodies,x
++    lda array_span_by_var,y
++    sta header_low,x
++    lda var_kinds,y
++    and #signature_type_mask
++    cmp #type_word
++    lda #$50
++    bcc +
++    lda #$60
+++   ora array_span_hi,y
++    sta header_high,x
++    sty array_reference_id
++    jsr capture_array_term
++    ldx active_body
++    lda term_count
++    sta body_end,x
++    jsr finish_body_records
++    ldx .variable
++    inx
++    cpx var_count
++    beq +
++    jmp .next
+++   rts
++.variable: !byte 0
++
++emit_public_array_getter:
++    lda #object_public_array
++    jsr require_control_version
++    ldx body_index
++    bit term_paging
++    bpl +
++    jsr restore_body_records
+++
++    lda body_end,x
++    sta expr_end
++    lda body_start,x
++    jmp emit_expression
++
++; The first word is already emitted. Recover the source lower bound
++; from the owner's stored negated origin and append it as a word.
++emit_public_array_lower:
++    lsr
++    lsr
++    sec
++    sbc #typed_body_marker/4
++    tax
++    lda state_bodies,x
++    and #$7f-public_array_state
++    tax
++    dex
++    lda #0
++    sec
++    sbc array_origin_lo,x
++    pha
++    lda #0
++    sbc array_origin_hi,x
++    tax
++    pla
++    jsr put
++    txa
++    jmp put
+--- a/src/stateexports.asm
++++ b/src/stateexports.asm
+@@ -75,6 +75,15 @@
+ external_state_key = decoded_call_key
+ 
+ emit_state_export:
++!if public_array_wire {
++    pha
++    and #public_array_state
++    beq .scalar
++    pla
++    jmp emit_public_array_getter
++.scalar:
++    pla
++}
+     bmi .setter
+     sec
+     sbc #1
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -183,6 +183,18 @@
+     jsr .records
+ .finish:
+     ldy .cursor+1
++!if public_array_wire {
++    lda magic+2
++    cmp #object_public_array
++    bcc +
++    lda .ordinal+1
++    lsr
++    lsr
++    sec
++    sbc #1
++    jsr put                     ; footer counts 16-bit descriptor words
+++
++}
+     lda magic+2
+ .arrays:
+     cmp #object_array_initial
+@@ -199,6 +211,12 @@
+     txa
+     pha
+     lda meta,x
++!if public_array_wire {
++    sta .marker+1
++    lda #4
++    sta .stride+1
++    lda .marker+1
++}
+     jsr compile_gate_descriptor
+     stx .high+1
+ .cursor:
+@@ -207,6 +225,16 @@
+ .high:
+     lda #0
+     jsr put
++!if public_array_wire {
++    cmp #$50
++    bcc +
++    lda #8
++    sta .stride+1
++.marker:
++    lda #0
++    jsr emit_public_array_lower
+++
++}
+     sty .cursor+1
+     pla
+     tax
+@@ -214,6 +242,7 @@
+     lda #4
+     sta meta,x
+     clc
++.stride:
+     adc #4
+     sta .ordinal+1
+ .advance:

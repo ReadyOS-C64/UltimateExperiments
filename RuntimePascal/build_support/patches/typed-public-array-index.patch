@@ -1,0 +1,319 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -244,6 +244,13 @@
+     jsr record_field_shape
+     jmp .index_complete
+ .parameter_shape:
++!if public_array_wire {
++    cpx #public_array_index
++    bne +
++    jsr public_array_provider_arguments
++    jmp .index_complete
+++
++}
+     jsr array_parameter_shape
+ .subscript:
+     jsr parse_array_subscript
+@@ -295,6 +302,9 @@
+     lda array_origin_hi,x
+     ldy array_origin_lo,x
+ .origin:
++!if public_array_wire {
++parse_array_subscript_origin:
++}
+     pha
+     tya
+     pha
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1222,6 +1222,9 @@
+     !source "src/arrayparse.asm"
+     !source "src/subscripts.asm"
+     !source "src/recordlookup.asm"
++    !if public_array_wire {
++        !source "src/scanexpectword.asm"
++    }
+ ; A state variable's reader and writer share one declaration location.
+ record_export_source:
+     lda interface_offset
+@@ -1280,6 +1283,13 @@
+ seed_for_parser:
+ !pseudopc for_parser_ram {
+     !source "src/parsefor.asm"
++!if public_array_wire {
++array_store_named_term:
++    lda qualified_statement
++    beq +
++    jmp parse_public_array_store_term
+++   jmp array_store_term
++}
+ ; The compiler bank provides the retry and extended-source paths.
+ parse_loaded:
+ !if hosted {
+@@ -1309,6 +1319,9 @@
+     !source "src/arrayoperand.asm"
+     !source "src/recordindex.asm"
+     !source "src/localfor.asm"
++    !if public_array_wire {
++        !source "src/publicarrayindex.asm"
++    }
+ }
+ end_parse_helpers:
+ ; These destinations overlap the launch image. Decode them after the
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -191,6 +191,10 @@
+     cmp #':'
+     beq .qualified_store
+     inc qualified_statement
++!if public_array_wire {
++    cmp #'['
++    beq .indirect_jump
++}
+     bne .call
+ .qualified_store:
+     jsr qualified_variable_type
+@@ -260,7 +264,11 @@
+     beq .pointer_store
+     cpy #'['
+     bne .procedure
++!if public_array_wire {
++    jsr array_store_named_term
++} else {
+     jsr array_store_term
++}
+     jmp .save
+ .pointer_store:
+     jsr pointer_store_term
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -910,6 +910,12 @@
+     cmp #type_procedure
+     beq +
+     jsr peek
++!if public_array_wire {
++    cmp #'['
++    bne .scalar_state
++    jmp parse_public_array_read
++.scalar_state:
++}
+     cmp #'('
+     beq +
+     jsr qualified_variable_type
+--- a/src/publicarrayemit.asm
++++ b/src/publicarrayemit.asm
+@@ -189,3 +189,26 @@
+     lda #>decoded_call_key
+     sta import_read+2
+     rts
++
++parse_public_array_subscript:
++    lda public_array_marker
++    lsr
++    lsr
++    tax
++    dex
++    jsr typed_shape_registry_read
++    eor #$ff
++    clc
++    adc #1
++    tay
++    txa
++    eor #$ff
++    adc #0
++    jmp parse_array_subscript_origin
++
++parse_public_array_read:
++    jsr prepare_public_array
++    jsr require_operand_type
++    ora #2*4
++    ldx #public_array_index
++    jmp array_call
+--- /dev/null
++++ b/src/publicarrayindex.asm
+@@ -0,0 +1,13 @@
++; Add the write bit to the owner handle only for stores.
++; The provider always receives a span and a normalized subscript.
++public_array_provider_arguments:
++    lda actual_signature
++    and #4
++    pha
++    jsr public_array_getter_term
++    jsr single_term_argument
++    pla
++    beq +
++    jsr public_array_write_flag
+++   jsr public_array_span_argument
++    jmp parse_public_array_subscript
+--- a/src/publicarrayparse.asm
++++ b/src/publicarrayparse.asm
+@@ -1,65 +1,104 @@
+-; A qualified fixed array lends its live owner handle and exact span.
+-; The current call has already accounted for both physical words.
+-!zone parse_public_array_argument
++public_array_index = $ff
++
++; The typed caller has already accounted for the two physical words.
++!zone public_array_parse
+ check_public_array_actual:
+     sta .expected
+     jsr name
+     jsr peek
+     cmp #'.'
+-    beq parse_public_array_argument
++    beq +
+     jmp parse_unqualified_array_argument
+-parse_public_array_argument:
+-    jsr qualified_tail
+++   jsr qualified_tail
++    jsr prepare_public_array
++    cmp #type_word
++    lda #signature_array
++    bcc +
++    ora #signature_array_word
+++   cmp .expected
++    bne .bad
++    jsr public_array_getter_term
++    jsr single_term_argument
++    jmp public_array_span_argument
++
++parse_public_array_store_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr prepare_public_array
++    ldx #public_array_index
++    jmp array_store_resolved
++
++prepare_public_array:
+     lda ident
+     ora #$80
+     sta ident
+     jsr qualified_signature
+     bcs .bad
+-    sta .marker
++    tax
+     and #signature_type_mask
+     bne .bad
+-    lda .marker
++    stx public_array_marker
++    txa
+     jsr compile_gate_descriptor
+     sta .span
+-    cpx #$60
+-    beq .word
+-    cpx #$50
+-    beq .byte
+-    cpx #$51
+-    bne .bad
+-.byte:
+-    lda #signature_array
+-    bne .match
+-.word:
+-    lda #signature_array|signature_array_word
+-.match:
+-    cmp .expected
+-    bne .bad
+     txa
+     and #1
+     sta .span+1
+-    jsr .getter_term
+-    jsr single_term_argument
++    txa
++    and #$fe
++    cmp #$50
++    beq .byte
++    cpx #$60
++    bne .bad
++    lda #type_word
++    bne .key
++.byte:
++    lda #type_byte
++.key:
++    pha
++    jsr reserve_call_key
++    sta .getter_key
++    sty .getter_key+1
++    pla
++    rts
++.bad:
++    jmp syntax_at_name
++
++public_array_span_argument:
+     lda .span
+     sta value
+     lda .span+1
+     sta value+1
+     jmp array_literal_argument
+-.getter_term:
++
++public_array_getter_term:
+     lda current_term
+     pha
+     jsr reserve_term
+     jsr record_term_source
+-    jsr reserve_call_key
++    lda .getter_key
++    ldy .getter_key+1
+     sta value
+     sty value+1
+-    lda .marker
++    lda public_array_marker
+     sta actual_signature
+     jsr seal_reserved_call
+     ldx #0
+     jmp save_term
+-.bad:
+-    jmp syntax_at_name
+ .expected: !byte 0
+-.marker: !byte 0
++public_array_marker: !byte 0
+ .span: !word 0
++.getter_key: !word 0
++
++public_array_write_flag:
++    lda #$80
++    sta value+1
++    asl
++    sta value
++    jsr array_literal
++    ldx term_count
++    dex
++    dex
++    jmp end_argument_at_x
+--- a/src/recordinitrows.asm
++++ b/src/recordinitrows.asm
+@@ -65,6 +65,7 @@
+ single_term_argument:
+     ldx term_count
+     dex
++end_argument_at_x:
+     lda term_count
+     sta argument_end,x
+     rts
+--- a/src/scanexpect.asm
++++ b/src/scanexpect.asm
+@@ -9,11 +9,9 @@
+     jmp syntax
+ +   jmp bump
+ 
+-expect_word:
+-    jsr match_word
+-    bcc +
+-    jmp syntax
+-+   rts
++!if public_array_wire = 0 {
++    !source "src/scanexpectword.asm"
++}
+ 
+ ; A failed constant lookup restores the two saved source coordinates.
+ rewind_constant_name:
+--- /dev/null
++++ b/src/scanexpectword.asm
+@@ -0,0 +1,5 @@
++expect_word:
++    jsr match_word
++    bcc +
++    jmp syntax
+++   rts

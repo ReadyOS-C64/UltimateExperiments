@@ -1,0 +1,22 @@
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -58,7 +58,7 @@
+ .tagged:
+     sta array_reference_id
+     pla
+-    jmp prepare_pointer_operand
++    jmp indexed_parse_result
+ 
+ !zone parse_pointer_handle_call
+ parse_pointer_handle_call:
+--- a/src/publicpointercall.asm
++++ b/src/publicpointercall.asm
+@@ -62,7 +62,7 @@
+ .prepare:
+     ldx #pointer_external_call_tag
+     stx array_reference_id
+-    jmp prepare_pointer_operand
++    jmp indexed_parse_result
+ .ordinary:
+     txa
+ .known:

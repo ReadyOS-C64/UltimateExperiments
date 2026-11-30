@@ -1,0 +1,406 @@
+--- /dev/null
++++ b/src/framearenaseed.asm
+@@ -0,0 +1,10 @@
++!source "frame-arena.sym"
++
++; This seed has its own assembler output so the host's uncompressed
++; build image can stay within ACME's 64 KiB address range.
++* = frame_arena_ram
++    jmp copy_frame_record_impl
++    jmp copy_arena_record_impl
++!source "src/framearenarun.asm"
++!if * > frame_arena_ram+frame_arena_size { !error "Frame copy seed exceeds its Run loan" }
++!fill frame_arena_ram+frame_arena_size-*,0
+--- /dev/null
++++ b/src/framearenarun.asm
+@@ -0,0 +1,138 @@
++; The fourth word holds a field width bitmap and a tagged slot count.
++; Its bit 3 selects unpacking from the arena into the frame.
++!zone copy_frame_record
++copy_frame_record_impl:
++    sta aux
++    ldy last_error
++    bne .fail
++    txa
++    and #frame_record_unpack
++    sta .direction
++    txa
++    and #7
++    sta aux+1
++    tay
++    ldx #0
++    lda aux
++.width:
++    lsr
++    bcc +
++    inx
+++   dey
++    bpl .width
++    tay
++    beq .valid_width
++.fail:
++    jmp string_range_error
++.valid_width:
++    txa
++    clc
++    adc aux+1
++    sta wide_array_bound
++    ldy #10
++    jsr read_word_arg
++    ldy .direction
++    bne .frame_destination
++    cpx #frame_reference_tag
++    bne .fail
++    sta .frame
++    ldx wide_array_mode
++    cpx #array_record_copy
++    beq .arena
++    cpx #array_record_copy+1
++    bne .fail
++.arena:
++    txa
++    and #1
++    tax
++    lda wide_array_base
++    jmp .resolve
++.frame_destination:
++    ldy wide_array_mode
++    cpy #array_record_copy
++    bne .fail
++    ldy wide_array_base
++    sty .frame
++.resolve:
++    ldy #0
++    sty string_pair_bound_marker
++    ldy wide_array_bound
++    jsr resolve_string_address
++    bcs .invalid
++    sta ptr
++    stx ptr+1
++    txa
++    and #7
++    ora #>array_upper_ram
++    sta .upper+1
++
++    lda .frame
++    cmp run_stack
++    bcc .depth
++    bne .invalid
++.depth:
++    lda aux+1
++    asl                          ; slot count is below eight, leaving carry clear
++    adc word_arg_sp
++    bcs .invalid
++    adc #17
++    bcs .invalid
++    cmp .frame
++    bcc .valid_frame
++    bne .invalid
++.valid_frame:
++    ldx .frame
++    ldy #0
++.field:
++    lda .direction
++    bne .unpack
++.pack:
++    lda $0100,x
++    jsr .write
++    lsr aux
++    bcc .next
++    lda $00ff,x
++    jsr .write
++    jmp .next
++.unpack:
++    jsr .read
++    sta $0100,x
++    lda #0
++    lsr aux
++    bcc +
++    jsr .read
+++   sta $00ff,x
++.next:
++    dex
++    dex
++    dec aux+1
++    bpl .field
++    rts
++
++.read:
++    lda (ptr),y
++    jmp .advance
++.write:
++    sta (ptr),y
++.advance:
++    inc ptr
++    bne +
++.upper:
++    ldy #0
++    sty ptr+1
++    ldy #0
+++   rts
++.invalid:
++    jmp string_range_error
++
++.direction: !byte 0
++.frame: !byte 0
++
++; The packed-to-packed path uses the same checked extent contract.
++copy_arena_record_impl:
++    ldy last_error
++    bne .invalid
++    lda string_right_capacity
++    cmp string_left_capacity
++    bne .invalid
++    jmp packed_record_copy_count
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -22,14 +22,22 @@
+     jmp record_array_access
+ .whole:
+ parse_packed_record_copy:
++    lda #local_record_kind
++    cpx #local_stack_tag
++    bcs parse_record_pointer_destination
+     lda var_kinds,x
+ parse_record_pointer_destination:
+     jsr .arguments
++.copy_term:
+     lda #term_record_copy
+     rts
+ .arguments:
+     stx destination
+     sta .destination_kind
++    ldy #term_record_copy
++    sty .copy_term+1
++    cmp #local_record_kind
++    beq .frame
+     cmp #var_record_pointer
+     beq .pointer
+     cmp #var_record_array|type_byte
+@@ -53,6 +61,15 @@
+     lda declaration_shapes+2,y
+     sta .last
+     lda declaration_shapes,y
++    jmp .identity
++.frame:
++    lda #term_frame_record_copy
++    sta .copy_term+1
++    stx .frame_destination_id
++    txa
++    and #max_routine_locals-1
++    tax
++    lda routine_local_record_first,x
+ .identity:
+     jsr set_record_type_id
+     ldy #18*8                    ; Array.WriteXB
+@@ -65,11 +82,23 @@
+ 
+     ldx destination
+     lda .destination_kind
++    cmp #local_record_kind
++    beq .frame_destination
+     cmp #var_record|type_byte
+     beq .unit_destination
+     sta .operand_kind
+     lda #array_record_copy-1
+     jsr .shape
++    jmp .source
++.frame_destination:
++    lda term_count
++    pha
++    jsr .append_frame_address
++    pla
++    tax
++    lda #array_record_copy-frame_reference_tag
++    jsr .bias_argument
++    jsr record_zero_argument
+     jmp .source
+ .unit_destination:
+     lda #array_record_copy
+@@ -81,6 +110,8 @@
+     bcc .bad
+     jsr lookup_routine_local
+     bcs .unit_source
++    cmp #local_record_kind
++    beq .frame_source
+     cmp #var_record_pointer
+     bne .bad
+     jsr mark_frame_pointer
+@@ -102,6 +133,21 @@
+     lda #0
+     jsr append_owned_aggregate_shape
+     jmp finish_string_arguments
++.frame_source:
++    lda routine_local_record_first,x
++    jsr check_record_type_id
++    lda #term_frame_record_copy
++    sta .copy_term+1
++    txa
++    ora #local_stack_tag
++    tax
++    stx .frame_source_id
++    lda #1
++    jsr reference_parameter_argument
++    ldx .frame_source_id
++    lda #frame_record_metadata-1
++    jsr .frame_metadata
++    jmp finish_string_arguments
+ .pointer_source:
+     stx array_reference_id
+     +punctuation '^'
+@@ -125,11 +171,47 @@
+     tax
+     pla
+     jsr .bias_argument
++    lda .destination_kind
++    cmp #local_record_kind
++    beq .frame_destination_metadata
+     lda .last
+     sta value
+     lda #0
+     sta value+1
+     jmp array_literal_argument
++.frame_destination_metadata:
++    ldx .frame_destination_id
++    lda #frame_record_metadata+frame_record_unpack-1
++.frame_metadata:
++    sta value+1
++    txa
++    and #max_routine_locals-1
++    tax
++    lda routine_local_record_first,x
++    sta .first_field+1
++    ldy routine_local_record_end,x
++    lda #0
++    sta value
++.field:
++    lda record_names-1,y
++    cmp #$80
++    rol value
++    tya
++    sec
++    sbc #record_field_size
++    tay
++    inc value+1
++.first_field:
++    cpy #0
++    bne .field
++    jmp array_literal_argument
++
++.append_frame_address:
++    stx value
++    lda #1
++    sta value+1
++    jmp reference_parameter_term
++
+ .bias_argument:
+     sta value+1
+     lda #0
+@@ -227,6 +309,8 @@
+ .operand_kind: !byte 0
+ .last: !byte 0
+ .index_term: !byte 0
++.frame_destination_id: !byte 0
++.frame_source_id: !byte 0
+ 
+ !zone parse_record_pointer_store
+ parse_record_pointer_store:
+--- a/src/framerecordcopy.asm
++++ b/src/framerecordcopy.asm
+@@ -3,16 +3,22 @@
+ !zone select_frame_record_assignment
+ select_frame_record_assignment:
+     jsr lookup_routine_local
+-    bcs .missing
++    bcc +
++    jmp .missing
+++
+     cmp #local_record_kind
+     bne .scalar
+     stx .target
++    lda cursor
++    sta .start
++    lda source_read+2
++    sta .page
+     jsr expect_assignment
+     jsr name
+     jsr lookup_routine_local
+-    bcs .bad
++    bcs .mixed
+     cmp #local_record_kind
+-    bne .bad
++    bne .mixed
+     ldy .target
+     lda routine_local_record_first,x
+     cmp routine_local_record_first,y
+@@ -46,6 +52,15 @@
+     bne .field
+     lda #stmt_assign
+     rts
++.mixed:
++    lda .page
++    sta source_read+2
++    lda .start
++    sta cursor
++    lda .target
++    ora #local_stack_tag
++    sta destination
++    jmp parse_record_copy_statement
+ .scalar:
+     jsr select_found_local_assignment
+ .missing:
+@@ -54,3 +69,5 @@
+     jmp syntax_at_name
+ .target: !byte 0
+ .source: !byte 0
++.start: !byte 0
++.page: !byte 0
+--- a/src/unitrecordcopy.asm
++++ b/src/unitrecordcopy.asm
+@@ -10,7 +10,9 @@
+     cmp #var_record
+     beq +
+     jmp syntax
+-+   lda #stmt_call
+++
++parse_record_copy_statement:
++    lda #stmt_call
+     jsr add_statement
+     txa
+     pha
+--- a/src/stringcopy.asm
++++ b/src/stringcopy.asm
+@@ -4,7 +4,13 @@
+ operate_string_pair:
+     ldy #8
+     jsr read_word_arg
+-    jsr prepare_string_source
++    cpx #frame_record_metadata
++    bcc +
++    cpx #frame_record_metadata+$10
++    bcs .check_source
++    jmp copy_frame_record
+++   jsr prepare_string_source
++.check_source:
+     bcs .range
+     sta .read+1
+     stx .read+2
+@@ -97,12 +103,7 @@
+ .done:
+     rts
+ .record_copy:
+-    ldy last_error
+-    bne .range
+-    lda .source_capacity
+-    cmp .destination_capacity
+-    bne .range
+-    beq .copy_count
++    jmp copy_arena_record
+ 
+ .source_capacity: !byte 0
+ .destination_capacity: !byte 0
+@@ -115,3 +116,4 @@
+ string_range_error = .range
+ copy_string_bytes = .read
+ 
++packed_record_copy_count = .copy_count

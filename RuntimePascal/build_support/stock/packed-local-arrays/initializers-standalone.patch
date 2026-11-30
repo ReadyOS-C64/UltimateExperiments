@@ -1,0 +1,434 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -15,7 +15,8 @@
+     boot_asm_typed_seed = boot_extra_seed+1
+     boot_boolean_seed = boot_asm_typed_seed+1
+     boot_run_support_head = boot_boolean_seed+1
+-    boot_direct_seeds = boot_run_support_head+1
++    boot_record_stock = boot_run_support_head+1
++    boot_direct_seeds = boot_record_stock+1
+ }
+ !if hosted = 0 {
+ ; The trailing block decodes in idle DLL RAM before the staged copies.
+@@ -96,10 +97,9 @@
+     ldx #boot_direct_seeds
+     jsr .transfer
+ .helpers:
+-    jsr unpack_boot_block
++    jsr unpack_block
+     bcc .helpers
+ !if hosted = 0 {
+-    jsr unpack_block
+     jsr unpack_block
+     jsr unpack_block
+     jsr unpack_block
+@@ -108,9 +108,6 @@
+ !if pointer_postfix {
+     jsr unpack_block
+ }
+-    lda #$90
+-    ldx #phase_transfer_local_records
+-    jsr transfer_phase_data
+ }
+     jsr unpack_block
+     lda #$90
+@@ -124,7 +121,7 @@
+     lda #$90
+     ldx #phase_transfer_frame_strings
+     jsr transfer_phase_data
+-    ; Copy the staged helper pages after the last launch stream byte.
++    ; Install the staged helper pages before the final record decode.
+     lda #>boot_upper_stage
+     ldy #>record_init_helpers_ram
+     ldx #2-hosted
+@@ -179,11 +176,18 @@
+ }
+     jsr seed_parser_helpers
+ !if hosted = 0 {
++    ; The expanded record compiler shares the spent editor installer.
++    ; Its packed input has already been parked in the compiler bank.
++    ldx #boot_record_stock
++    jsr .expand_seed
++    lda #$90
++    ldx #phase_transfer_local_records
++    jsr transfer_phase_data
+     jmp finish_cold_seed
+ } else {
+     jmp restore_seed_context
+ }
+-!if pointer_results {
++!if pointer_results | (hosted = 0) {
+ .expand_seed:
+     lda #<load_stage
+     sta dma_c64
+@@ -225,6 +229,8 @@
+     beq .bank1
+     cpx #boot_run_support_head
+     beq .bank1
++    cpx #boot_record_stock
++    beq .bank1
+     cpx #boot_boolean_seed
+     beq .bank1
+     cpx #boot_typed_seed+1
+@@ -262,7 +268,7 @@
+     !byte <(boolean_tool_reu-readyos_tail)
+     !byte <(array_gate_packet_reu-readyos_tail),<(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte <boolean_tool_reu,<run_support_reu
++    !byte <boolean_tool_reu,<run_support_reu,<local_record_tool_reu
+ }
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+@@ -282,7 +288,7 @@
+     !byte >(boolean_tool_reu-readyos_tail)
+     !byte >(array_gate_packet_reu-readyos_tail),>(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte >boolean_tool_reu,>run_support_reu
++    !byte >boolean_tool_reu,>run_support_reu,>local_record_tool_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- a/src/framestringpair.asm
++++ b/src/framestringpair.asm
+@@ -22,11 +22,9 @@
+     tax
+     pla
+     cpx #array_string_concat_first
+-    beq .append
+-    cpx #array_string_concat_next
+-    beq .append
+-    cpx #array_string_concat_last
+-    bne .invalid
++    bcc .invalid
++    cpx #array_string_concat_last+1
++    bcs .invalid
+ .append:
+     stx string_pair_operation
+     pha
+@@ -92,7 +90,14 @@
+     rts
+ .frame:
+     cpx #array_reference
++    beq .live_frame
++    ; The raw copy mode derives an unpaged left shape from its mode byte.
++    cpx #0
+     bne .bad_frame
++    ldy wide_array_mode
++    cpy #array_record_copy
++    bne .bad_frame
++.live_frame:
+     ldy .capacity
+     jmp validate_frame_string_address
+ .capacity: !byte 0
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -101,12 +101,17 @@
+ .low_bias: !byte 0
+ 
+ .maybe_initializer:
+-    lda local_group_type
+-    cmp #var_array|var_string|type_byte
+-    bne .end
+     jsr peek
+     cmp #'='
+     bne .end
++    lda local_group_type
++    and #var_string
++    bne .string
++    jsr prepare_local_array_initializer
++    bcs .end
++    ldx local_group_first
++    bcc .initialize
++.string:
+     jsr bump
+     jsr parse_string_operand_literal
+     lda #array_string_copy
+@@ -121,7 +126,14 @@
+     jsr add_statement
+     txa
+     pha
++    lda local_group_type
++    and #var_string
++    beq .array_initializer
+     jsr parse_string_initializer_term
++    jmp .commit_initializer
++.array_initializer:
++    jsr parse_local_array_initializer_term
++.commit_initializer:
+     pla
+     tax
+     jsr finish_statement_terms
+--- /dev/null
++++ b/src/localarrayinitializer.asm
+@@ -0,0 +1,103 @@
++; The aggregate work arena is the same pool already serialized into a DLL
++; for unit and string initializers. Only provided elements occupy pool bytes.
++!zone prepare_local_array_initializer
++prepare_local_array_initializer:
++    jsr bump
++    +punctuation '('
++    jsr peek
++    cmp #')'
++    bne +
++    jsr bump
++    sec
++    rts
+++   jsr prepare_array_initializer
++    lda local_group_type
++    and #signature_type_mask
++    sta declared_type
++    lda array_next
++    sta string_operand_shape
++    sta array_initializer_cursor
++    lda array_next+1
++    cmp #2
++    bcs .limit
++    sta string_operand_shape+1
++    sta array_initializer_cursor+1
++    tay
++    beq .read
++    lda array_next
++    beq .read
++    eor #$ff
++    ldy declared_type
++    dey
++    beq .fit
++    tax
++    beq .limit
++    dex
++    txa
++    lsr
++.fit:
++    cmp array_span
++    bcs .read
++    sta array_span
++.read:
++    jsr parse_initializer_list
++    lda array_initializer_cursor+1
++    sta array_next+1
++    lda array_initializer_cursor
++    sta array_next
++    lda declared_type
++    lsr
++    bcs +
++    jsr order_local_array_words
+++   lda array_next
++    sec
++    sbc string_operand_shape
++    tax
++    dex
++    stx string_operand_shape+2
++    clc
++    rts
++.limit:
++    jmp limit
++
++; Give each local one bounded copy, independent of the element count.
++!zone parse_local_array_initializer_term
++parse_local_array_initializer_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr .arguments
++    lda #term_frame_array_copy
++    ldx #0
++    jmp save_term
++.arguments:
++    ldy #18*8
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    lda destination
++    and #max_routine_locals-1
++    tay
++    ldx routine_local_packed_base,y
++    lda local_group_type
++    lsr
++    bcs +
++    dex
+++   lda #array_record_copy|1
++    jsr reference_parameter_argument
++    ldy #frame_string_bound
++    jsr .bound
++    lda #0
++    jsr append_string_operand_base
++    ldy #0
++    jsr .bound
++    jmp finish_string_arguments
++.bound:
++    sty value+1
++    lda string_operand_shape+2
++    sta value
++    jmp array_literal_argument
+--- /dev/null
++++ b/src/localarraywords.asm
+@@ -0,0 +1,24 @@
++; Packed frame words store their high byte one address below their low byte.
++; Reorder the pooled words in place after syntax and capacity checks.
++!zone order_local_array_words
++order_local_array_words:
++    lda string_operand_shape
++    sta array_initializer_cursor
++    lda string_operand_shape+1
++    sta array_initializer_cursor+1
++.next:
++    ldx array_initializer_cursor
++    ldy array_initializer_cursor+1
++    jsr array_work_read
++    pha
++    inx
++    bne +
++    iny
+++   jsr array_work_read
++    jsr array_initializer_put
++    pla
++    jsr array_initializer_put
++    lda array_initializer_cursor
++    cmp array_next
++    bne .next
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -239,6 +239,7 @@
+ term_string_expression = 21
+ term_record_copy = 22
+ term_frame_record_copy = 23
++term_frame_array_copy = 26
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+@@ -343,7 +344,8 @@
+ object_frame_record_copy = 93
+ object_packed_frame = 95
+ object_frame_string = object_packed_frame+2
+-object_typed_end = object_frame_string+2
++object_frame_array_copy = object_frame_string+2
++object_typed_end = object_frame_array_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -546,7 +548,7 @@
+ buffer_ram = $7000
+ local_record_kind = var_array
+ local_record_tool_ram = buffer_ram
+-local_record_tool_reu = $6700  ; bank one, between macro libraries and text
++local_record_tool_reu = $6600  ; bank one, between macro libraries and text
+ buffer_pages = 2
+ buffer_bytes = buffer_pages*$100
+ parse_flow_reu = buffer_backing_reu+max_modules*buffer_bytes
+@@ -577,9 +579,9 @@
+ frame_arena_size = $118
+ frame_string_pair_reu = frame_arena_reu+frame_arena_size
+ validate_frame_string_address = $4fe0 ; Run owns the compiler's branch scratch
+-frame_string_pair_ram = string_character_buffer+$28
+-frame_string_pair_bytes = $d8
+-access_captured_frame_string = frame_string_pair_ram+$90
++frame_string_pair_ram = string_character_buffer+$26
++frame_string_pair_bytes = $da
++access_captured_frame_string = frame_string_pair_ram+$96
+ prepare_string_destination = frame_string_pair_ram+3
+ resolve_string_address = frame_string_pair_ram
+ copy_frame_record = frame_arena_ram
+@@ -1605,6 +1607,7 @@
+ !if end_placement-seed_placement > $ff { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
++!if object_typed_pointer+2*(term_frame_array_copy-term_pointer_read) <> object_frame_array_copy { !error "frame array copy version is out of order" }
+ !if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+@@ -1856,6 +1859,8 @@
+ !pseudopc local_record_tool_ram {
+     !source "src/localrecordvalue.asm"
+     !source "src/localarray.asm"
++    !source "src/localarrayinitializer.asm"
++    !source "src/localarraywords.asm"
+     !source "src/localarrayemit.asm"
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+@@ -1863,7 +1868,7 @@
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > $900 { !error "record compiler exceeds its nine-page Parse loan" }
++!if local_record_tool_bytes > $a00 { !error "record compiler exceeds its ten-page Parse loan" }
+ !if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "record compiler overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+--- a/src/stringcompiler.asm
++++ b/src/stringcompiler.asm
+@@ -46,11 +46,7 @@
+     cpx #frame_string_slot
+     bcs .frame
+     bmi append_string_parameter
+-    ora string_operand_shape+1
+-    sta value+1
+-    lda string_operand_shape
+-    sta value
+-    jsr array_literal_argument
++    jsr append_string_operand_base
+     lda string_operand_shape+2
+     sta value
+     lda #0
+@@ -102,3 +98,11 @@
+     sta value+1
+     jmp array_literal_argument
+ 
++
++; Add an arena address while the caller supplies the capacity word.
++append_string_operand_base:
++    ora string_operand_shape+1
++    sta value+1
++    lda string_operand_shape
++    sta value
++    jmp array_literal_argument
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -404,6 +404,17 @@
+                 else:
+                     seeds += (boolean_tool,)
+                 seeds += (run_support_head,)
++                if "boot_record_stock" in symbols:
++                    begin = symbols["seed_local_record_tool"] - origin
++                    end = symbols["end_local_record_tool"] - origin
++                    record = raw[begin:end]
++                    target = symbols["local_record_tool_ram"]
++                    tokens = struct.pack("<H", target) + pack_block(record)
++                    if (len(seeds) != symbols["boot_record_stock"] or len(tokens) > len(record)
++                            or symbols["load_stage"] + len(tokens) > target
++                            or unpack_stream_block(tokens, 2) != (record, len(tokens))):
++                        raise ValueError("Packed record compiler exceeds its cold storage or changes bytes")
++                    seeds += (tokens,)
+                 if hosted:
+                     begin = symbols["seed_array_gates"] - origin
+                     end = symbols["end_array_gates"] - origin
+@@ -450,7 +461,9 @@
+         if not hosted and start == symbols.get("seed_array_reference"):
+             late_array.append((target, data))
+             continue
+-        if start in (symbols.get("seed_cold_reclaim"), symbols.get("seed_local_record_tool")):
++        if start == symbols.get("seed_local_record_tool"):
++            continue
++        if start == symbols.get("seed_cold_reclaim"):
+             cold_reclaim.append((target, data))
+             continue
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+@@ -460,7 +473,13 @@
+         # The second block is copied to REU before the CPU images install.
+         if any(target < upper and lower < end for lower, upper, _ in cpu_blocks[1:]):
+             raise ValueError("Bootstrap CPU destinations overlap")
+-        cpu_blocks.append((target, end, struct.pack("<H", target) + pack_boot_block(data)))
++        if target == stage:
++            wire = struct.pack("<H", target) + pack_boot_block(data)
++        else:
++            wire = struct.pack("<H", target) + pack_block(data)
++            if unpack_stream_block(wire, 2) != (data, len(wire)):
++                raise ValueError("Cold CPU block changes decoded bytes")
++        cpu_blocks.append((target, end, wire))
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
+     if len(frame_packed_seed) != symbols["frame_packed_size"]:

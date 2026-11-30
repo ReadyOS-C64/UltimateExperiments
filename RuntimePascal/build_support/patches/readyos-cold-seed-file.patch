@@ -1,0 +1,300 @@
+--- /dev/null
++++ b/src/bootseedfile.asm
+@@ -0,0 +1,110 @@
++; One immutable compiler packet comes from the same disk as the ReadyOS
++; package. It uses the normal REU destination and can be discarded after
++; cold initialization. The remaining launch stream stays in RAM.
++boot_file_seed = boot_mid_snapshot_seed
++boot_file_buffer = app_high_ram
++boot_file_logical = 2
++!if <host_mid_bytes | (host_mid_bytes < $100) { !error "disk seed is a whole number of pages" }
++!if <host_mid_reu | (host_mid_reu+host_mid_bytes > $10000) { !error "disk seed must occupy whole pages in one bank" }
++!if <boot_file_buffer | (boot_file_buffer+$100 > boot_stage) { !error "disk seed staging overlaps the cold Run page" }
++
++seed_file_init:
++    jsr seed_runtime
++    bcc .ready
++    ldx #<.message
++    ldy #>.message
++    jsr say
++    lda #err_source_io
++    jsr fail
++boot_file_rejected:
++    rts
++.ready:
++    jmp runtime_init_seeded
++.message: !text 13,"RPTOOLS FILE ERROR",13,0
++
++; dma_reu already names the fixed destination. The reader accepts
++; exactly the expected number of bytes and checks EOI and the two sums.
++!zone load_boot_seed_file
++load_boot_seed_file:
++    lda #.end_name-.name
++    ldx #<.name
++    ldy #>.name
++    jsr $ffbd                    ; SETNAM
++    jsr host_source_drive
++    lda #boot_file_logical
++    ldy #2
++    jsr $ffba                    ; SETLFS
++    jsr $ffc0                    ; OPEN
++    bcs .failed
++    ldx #boot_file_logical
++    jsr $ffc6                    ; CHKIN
++    bcs .failed
++    lda #0
++    sta .cursor
++    sta .sum
++    sta .rolling
++    sta dma_c64
++    sta dma_len
++    lda #>boot_file_buffer
++    sta dma_c64+1
++    lda #1
++    sta dma_len+1
++    lda #>host_mid_bytes
++    sta .pages
++.next:
++    jsr $ffcf                    ; CHRIN
++    ldx .cursor
++    sta boot_file_buffer,x
++    clc
++    adc .sum
++    sta .sum
++    clc
++    adc .rolling
++    sta .rolling
++    jsr $ffb7                    ; READST
++    inc .cursor
++    beq .page
++    cmp #0
++    beq .next
++    bne .failed
++.page:
++    ldx .pages
++    cpx #1
++    beq .last
++    cmp #0
++    bne .failed
++    jsr .transfer
++    inc dma_reu+1
++    dec .pages
++    bne .next
++.last:
++    cmp #$40                     ; EOI belongs to the exact last byte
++    bne .failed
++    lda .sum
++    cmp boot_file_checksum
++    bne .failed
++    lda .rolling
++    cmp boot_file_checksum+1
++    bne .failed
++    jsr .transfer
++    clc
++    bcc .finish
++.failed:
++    sec
++.finish:
++    php
++    jsr $ffcc                    ; CLRCHN
++    lda #boot_file_logical
++    jsr $ffc3                    ; CLOSE
++    plp
++    rts
++.transfer:
++    lda #$90
++    jmp dma
++.name: !text "RPTOOLS,S,R"
++.end_name:
++.pages: !byte 0
++.cursor: !byte 0
++.sum: !byte 0
++.rolling: !byte 0
++boot_file_checksum: !word 0
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -15,6 +15,9 @@
+     boot_asm_typed_seed = boot_extra_seed+1
+     boot_boolean_seed = boot_asm_typed_seed+1
+     boot_direct_seeds = boot_boolean_seed+1
++}
++!if host_seed_file {
++    !source "src/bootseedfile.asm"
+ }
+ !zone seed_runtime
+ seed_runtime:
+@@ -31,11 +34,24 @@
+     ; helpers that can reuse their launch addresses.
+     ldx #0
+ .seed:
++!if host_seed_file {
++    cpx #boot_file_seed
++    bne .inline
++    jsr .descriptor
++    jsr load_boot_seed_file
++    bcc .file_ready
++    jmp .file_failed
++.file_ready:
++    ldx #boot_file_seed
++    bne .next_seed
++.inline:
++}
+     lda boot_seed_source_lo,x
+     sta dma_c64
+     lda boot_seed_source_hi,x
+     sta dma_c64+1
+     jsr .transfer
++.next_seed:
+     inx
+     cpx #boot_direct_seeds
+     bne .seed
+@@ -91,7 +107,13 @@
+     jsr unpack_staged_block
+ }
+     jsr seed_parser_helpers
+-
++!if host_seed_file {
++    ldy #0
++    beq .restore_port
++.file_failed:
++    ldy #1
++.restore_port:
++}
+     ldx #0
+ -   pla
+     sta ptr,x
+@@ -100,6 +122,10 @@
+     bne -
+     pla
+     sta $01
++!if host_seed_file {
++    tya
++    lsr
++}
+     rts
+ .copy_pages:
+     sta ptr+1
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1,5 +1,7 @@
+ !cpu 6510
+ !ifndef hosted { hosted = 0 }
++!ifndef host_seed_file { host_seed_file = 0 }
++!if host_seed_file & (hosted = 0) { !error "the cold seed file uses the ReadyOS launch disk" }
+ !source "src/usedlookup.asm"
+ window_pages = $10
+ max_modules = 8
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -370,7 +370,12 @@
+     lda standalone_seeded
+     bne .seeded
+ }
++!if host_seed_file {
++    jmp seed_file_init
++runtime_init_seeded:
++} else {
+     jsr seed_runtime
++}
+ !if hosted = 0 {
+     inc standalone_seeded
+ .seeded:
+--- a/src/shellmessages.asm
++++ b/src/shellmessages.asm
+@@ -24,7 +24,11 @@
+ !if *-message_fragments > $80 { !error "shell message fragments exceed seven-bit offsets" }
+ 
+ banner: !text msg_clear,msg_runtime,13,0
++!if host_seed_file {
++no_reu: !text 13,msg_runtime," START FAILED",13,0
++} else {
+ no_reu: !text 13,msg_runtime," NEEDS AN REU",13,0
++}
+ published: !text 13,"PUBLISH",msg_ed,0
+ selected: !text 13,msg_unit," ",0
+ source_status: !text 13,msg_source," ",0
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -191,7 +191,10 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:]
+ 
+ 
+-def pack_boot(raw, symbols):
++def pack_boot(raw, symbols, *, seed_file=None):
++    file_index = symbols.get("boot_file_seed")
++    if (seed_file is None) != (file_index is None):
++        raise ValueError("Seed file output must match the bootstrap configuration")
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -404,7 +407,14 @@
+                 for seed_index, seed in enumerate(seeds):
+                     patch_word("boot_seed_source", seed_index, origin + len(packed))
+                     patch_word("boot_seed_length", seed_index, len(seed))
+-                    packed.extend(seed)
++                    if seed_index == file_index:
++                        if len(seed) != symbols["host_mid_bytes"]:
++                            raise ValueError("Disk packet length differs from the cold reader")
++                        at = symbols["boot_file_checksum"] - origin
++                        packed[at:at + 2] = bytes(rolling_sum(seed))
++                        seed_file.extend(seed)
++                    else:
++                        packed.extend(seed)
+                 patch_word("boot_seed_source", len(seeds), origin + len(packed))
+             else:
+                 packed.extend(data)
+@@ -463,10 +473,15 @@
+     parser.add_argument("raw", type=Path)
+     parser.add_argument("symbols", type=Path)
+     parser.add_argument("output", type=Path)
++    parser.add_argument("--seed-output", type=Path)
+     args = parser.parse_args()
+     symbols = {name: int(value, 16) for name, value in re.findall(
+         r"\b(\w+)\s*=\s*\$(\w+)", args.symbols.read_text())}
+-    args.output.write_bytes(pack_boot(args.raw.read_bytes(), symbols))
++    seed_file = None if args.seed_output is None else bytearray()
++    packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file)
++    if args.seed_output is not None:
++        args.seed_output.write_bytes(seed_file)
++    args.output.write_bytes(packed)
+ 
+ 
+ if __name__ == "__main__":
+--- a/tools/readyos_disk.py
++++ b/tools/readyos_disk.py
+@@ -24,11 +24,15 @@
+         "precog-d81" / "readyos-v0.5-d81.d81")
+ 
+ 
+-def package(base, output, app, standalone=None):
++def package(base, output, app, standalone=None, seed_file=None):
+     base, output, app = (path.resolve() for path in (base, output, app))
+     if standalone is not None:
+         standalone = standalone.resolve()
+-    if output in (base, app, standalone):
++    if seed_file is not None:
++        seed_file = seed_file.resolve()
++        if not seed_file.is_file() or seed_file.stat().st_size != 2048:
++            raise ValueError("Expected the 2,048-byte ReadyOS cold seed file")
++    if output in (base, app, standalone, seed_file):
+         raise ValueError("Output must differ from the input disk and PRGs")
+     if not base.is_file() or app.read_bytes()[:2] != b"\x00\x10":
+         raise ValueError("Expected a Precog D81 and a PRG that loads at $1000")
+@@ -65,6 +69,8 @@
+             source.write_bytes((ROOT / "examples" / filename).read_bytes().replace(b"\n", b"\r"))
+             drive(image, "-write", source, filename + ",s")
+         drive(image, "-write", app, "rtpascal")
++        if seed_file is not None:
++            drive(image, "-write", seed_file, "rptools,s")
+         if standalone is not None:
+             drive(image, "-write", standalone, "rpstand")
+         image.replace(output)
+@@ -76,6 +82,7 @@
+     parser.add_argument("--app", type=Path, default=ROOT / "build/runtimepascal-readyos.prg")
+     parser.add_argument("--output", type=Path, default=ROOT / "build/runtimepascal-readyos.d81")
+     parser.add_argument("--standalone", type=Path)
++    parser.add_argument("--seed-file", type=Path)
+     args = parser.parse_args()
+-    package(args.base, args.output, args.app, args.standalone)
++    package(args.base, args.output, args.app, args.standalone, args.seed_file)
+     print(args.output)

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Build and release · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Build and release"><link rel="stylesheet" href="../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../supereditor/index.html">Overview and downloads</a></li><li><a href="../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../supereditor/BUILD.html">Build and package</a></li><li><a href="../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../readyfs/index.html">Overview and downloads</a></li><li><a href="../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../dos64/index.html">Overview and downloads</a></li><li><a href="../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../dos64/BUILD.html">Build and tests</a></li><li><a href="../dos64/STATUS.html">Current status and limits</a></li><li><a href="../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../dos64/examples/index.html">Example applications</a></li><li><a href="../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../reusql/index.html">Overview and downloads</a></li><li><a href="../reusql/performance.html">Performance and staged queries</a></li><li><a href="../reusql/shell.html">Interactive shell</a></li><li><a href="../reusql/sql-language.html">SQL language</a></li><li><a href="../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../reusql/architecture.html">Architecture</a></li><li><a href="../reusql/memory-map.html">Memory map</a></li><li><a href="../reusql/public-api.html">Public API</a></li><li><a href="../reusql/storage-format.html">Storage format</a></li><li><a href="../reusql/export-format.html">Export format</a></li><li><a href="../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../c77/index.html">Overview and downloads</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="index.html">Overview and downloads</a></li><li><a href="guide.html">Developer overview</a></li><li><a href="tutorial/README.html">Tutorial book</a></li><li><a href="reference/README.html">Language and editor reference</a></li><li><a href="architecture/README.html">Architecture and ABI</a></li><li><a href="build.html" aria-current="page">Build and release</a></li><li><a href="gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../tiny21/index.html">Overview and downloads</a></li><li><a href="../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#pick-a-build">Pick a build</a></li><li><a href="#rebuild-the-signed-disk">Rebuild the signed disk</a></li><li><a href="#release-disks">Release disks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="build.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="build-and-release">Build and release</h1>
+<p><a href="index.html">Runtime Pascal overview</a> · <a href="guide.html">Developer tour</a></p>
+<h2 id="pick-a-build">Pick a build</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Outputs</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>make</code></td>
+<td><code>build/runtimepascal.prg</code> and <code>build/runtimepascal-readyos.prg</code></td>
+<td>Base assembly and boot packer development</td>
+</tr>
+<tr>
+<td><code>make combined</code></td>
+<td>Both combined PRGs and their symbols under <code>build/combined/</code></td>
+<td>Develop the common Pascal and native assembly features</td>
+</tr>
+<tr>
+<td><code>make -j2 release</code></td>
+<td>Signed PRGs, checked companion files and <code>build/release/runtimepascal.d81</code></td>
+<td>Reproduce the full feature set documented in the book</td>
+</tr>
+</tbody></table>
+<p>Build on a host with GNU Make, ACME, Python 3.10 or newer, <code>patch</code>, and VICE&#39;s <code>c1541</code>. The packaged smoke tests also use VICE&#39;s <code>x64sc</code>. Build on the host to regenerate the compiler and its checked support programs. Edit, compile and run <em>user units</em> inside the C64 application.</p>
+<p>The signed build applies assembler and packing changes to disposable host-specific source trees. The reviewed production build inputs live in <code>build_support/</code>. Each profile generates the canonical program and companions for that host, then the D81 packer assembles one disk. Here signed refers to checked stock seals and the typed object ABI. SHA-256 identifies the published downloads independently.</p>
+<h2 id="rebuild-the-signed-disk">Rebuild the signed disk</h2>
+<p>Supply the <a href="https://github.com/ReadyOS-C64/ReadyOs/blob/4902239d63f5713163ba990d8327b7450178eb92/Releases/0.5/precog-d81/readyos-v0.5-d81.d81">ReadyOS Precog 0.5 D81</a> for the four launcher boot files. Pass its path explicitly, or place the disk at <code>local/readyos-v0.5-d81.d81</code> in the Runtime Pascal folder.</p>
+<pre><code class="language-sh">make -j2 release READYOS_BASE=/path/to/readyos-v0.5-d81.d81
+make test-codec
+make test-release
+</code></pre>
+<p><code>make test-release</code> uses copies of the built disk. Its PAL and NTSC runs cover the editor and the A–D library session through standalone and both ReadyOS memory profiles. It expects the <code>build/release/</code> outputs from <code>make release</code>, including symbol files for the emulator monitor. The two suites are also directly runnable as <code>python3 tests/editor_session_vice.py build/release</code> and <code>python3 tests/runtime_session_vice.py build/release</code>.</p>
+<p>To record the five live and cold-load screens on a fresh local run, use <code>python3 tests/runtime_session_vice.py --profile standalone --standard pal --screens build/session-screens</code>.</p>
+<p>Start VICE with a 1581 at device 8 and attach the generated disk. The stable entry points are <code>LOAD&quot;RPSTAND&quot;,8</code> then <code>RUN</code>, or <code>LOAD&quot;PREBOOT&quot;,8</code> then <code>RUN</code> for ReadyOS. See the <a href="guide.html#boot-and-find-your-bearings">setup sheet</a> for REU profiles.</p>
+<h2 id="release-disks">Release disks</h2>
+<table>
+<thead>
+<tr>
+<th>Disk</th>
+<th>Contents</th>
+<th>SHA-256</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="../downloads/runtimepascal.d81">Clean signed D81</a></td>
+<td>Both launchers, compiler stock, Pascal and assembly examples</td>
+<td><code>75ee01091e49c24ee0ac9f7eea68138b68772def8450d8ec39c4d869a4b5b137</code></td>
+</tr>
+<tr>
+<td><a href="../downloads/runtimepascal-module-session.d81">Module session D81</a></td>
+<td>Clean signed disk plus five saved DLLs for the live and cold-load lab</td>
+<td><code>ebb227266c8bfae20ec7c548c8e1de19d75a1d6d8a96bdcdbeac8bbfc145f5da</code></td>
+</tr>
+</tbody></table>
+<p>The demo saves <code>A.RPD</code>, <code>B.RPD</code>, <code>C.RPD</code>, <code>D.RPD</code>, and <code>CHECKD.RPD</code>. In a clean session, Ctrl-L on <code>CHECKD.RPD</code> resolves the graph, and F3 displays <code>$42</code>. <code>D.RPD</code> contains the compatible replacement and <code>D.PAS</code> contains the original source. Follow the <a href="guide.html#build-against-libraries-already-in-memory">live guide</a> to recreate both results yourself.</p>
+<p>The releases were exercised in PAL and NTSC VICE on standalone, ReadyOS at 128 KiB, and ReadyOS at 1 MiB. The two hosted profiles ran the standalone-built demo DLLs after a fresh boot. Keep any separate production deployment within the <a href="architecture/README.html">documented memory and ABI limits</a>.</p>
+<p>The boot subset is redistributed under the <a href="third_party/ReadyOS.txt">ReadyOS MIT notice</a>. Build output, local disk copies, user configuration, and emulator run output belong under ignored build or local paths. <code>make clean</code> removes <code>build/</code>.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../README.html">Build and publishing</a></footer></body></html>

@@ -1,0 +1,1313 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPQ,S"
++.name: !text "RPCMPR,S"
+ .end_name:
+--- a/src/framerecordcopy.asm
++++ b/src/framerecordcopy.asm
+@@ -1,82 +1,21 @@
+-; A group declares a nominal field layout once. Each field occupies
+-; one complete frame word, so copying the slots also copies byte fields.
+ !zone select_frame_record_assignment
+ select_frame_record_assignment:
+     jsr lookup_routine_local
+-    bcc +
+-    jmp .missing
+-+
++    bcs .missing
+     cmp #var_array|var_string|type_byte
+-    bne +
++    bne .scalar
+     txa
+     ora #frame_string_slot
+     sta destination
+     jmp parse_string_assignment
+-+   cmp #local_record_kind
+-    bne .scalar
+-    stx .target
+-    lda cursor
+-    sta .start
+-    lda source_read+2
+-    sta .page
+-    jsr expect_assignment
+-    jsr name
+-    jsr lookup_routine_local
+-    bcs .mixed
+-    cmp #local_record_kind
+-    bne .mixed
+-    ldy .target
+-    lda routine_local_record_first,x
+-    cmp routine_local_record_first,y
+-    bne .bad
+-    lda routine_local_record_slots,x
+-    sta .fields
+-    txa
+-    ora #local_stack_tag
+-    sta .source
+-    tya
+-    ora #local_stack_tag|local_word_tag
+-    sta .target
+-.field:
+-    lda .target
+-    jsr begin_generated_assignment
+-    txa
+-    pha
+-    lda .source
+-    jsr append_variable_term
+-    pla
+-    tax
+-    jsr finish_statement_terms
+-    inc .source
+-    inc .target
+-    dec .fields
+-    bne .field
+-    lda #stmt_assign
+-    rts
+-.mixed:
+-    lda .page
+-    sta source_read+2
+-    lda .start
+-    sta cursor
+-    lda .target
+-    ora #local_stack_tag
+-    sta destination
+-    jmp parse_record_copy_statement
+ .scalar:
+     tay
+     and #var_array
+-    bne .array
++    beq .ordinary
++    tya
++    jmp parse_local_array_assignment
++.ordinary:
+     tya
+     jsr select_found_local_assignment
+ .missing:
+     jmp frame_assignment_ready
+-.array:
+-    tya
+-    jmp parse_local_array_assignment
+-.bad:
+-    jmp syntax_at_name
+-.target: !byte 0
+-.source: !byte 0
+-.start: !byte 0
+-.page: !byte 0
+-.fields: !byte 0
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -8,6 +8,11 @@
+     jsr dma
+     lda nested_record_cached
+     beq .miss
++    jsr project_stock_stage
++    lda #$91
++    jsr dma
++    jsr check_copy_path_stock
++    bcs .miss
+     lda #>nested_record_cache_reu
+     jsr nested_record_transfer
+     lda #$91
+@@ -91,6 +96,38 @@
+     ldx #2
+     jsr $ffc6
+     bcs .finish
++    ldx #>(nested_record_ram+record_copy_packet_pages*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    tya
++    bne .bad
++    jsr project_stock_stage
++    jsr check_copy_path_stock
++    bcs .finish
++    lda #$90
++    jsr dma
++    ldx #>(nested_record_ram+nested_record_pages*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    cpy #$40
++    bne .bad
++    clc
++    bcc .finish
++.bad:
++    sec
++.finish:
++    php
++    jsr $ffcc
++    lda #2
++    jsr $ffc3
++    plp
++    rts
++.name: !text "RPNESTR,S"
++.end_name:
++
++!zone read_nested_record_pages
++read_nested_record_pages:
++    stx .end_page+1
+     lda #>nested_record_ram
+     sta .store+2
+     lda #0
+@@ -106,29 +143,17 @@
+     bne .continue
+     inc .store+2
+     ldx .store+2
+-    cpx #>(nested_record_ram+nested_record_pages*$100)
++.end_page:
++    cpx #0
+     beq .last
+ .continue:
+     tya
+     beq .next
+-    bne .bad
++    sec
++    rts
+ .last:
+-    cpy #$40
+-    beq .checked
+-.bad:
+-    sec
+-    bcs .finish
+-.checked:
+-    clc
+-.finish:
+-    php
+-    jsr $ffcc
+-    lda #2
+-    jsr $ffc3
+-    plp
+-    rts
+-.name: !text "RPNESTQ,S"
+-.end_name:
++    clc
++    rts
+ .offset: !byte 0
+ 
+ 
+@@ -145,6 +170,7 @@
+     cmp #0
+     bne .bad
+     ldx #>(nested_record_ram+nested_record_pages*$100)
++check_record_packet:
+     jsr checksum_through_page
+     bne .bad
+     clc
+@@ -152,3 +178,26 @@
+ .bad:
+     sec
+     rts
++
++
++project_stock_stage:
++    lda #>record_copy_cache_reu
++    ldx #>nested_record_ram
++    ldy #record_copy_packet_pages
++    jmp nested_record_select
++
++!zone check_copy_path_stock
++check_copy_path_stock:
++    lda nested_record_ram+record_copy_packet_pages*$100-2
++copy_path_file_sum = *+1
++    cmp #0
++    bne .bad
++    lda nested_record_ram+record_copy_packet_pages*$100-1
++copy_path_file_rolling = *+1
++    cmp #0
++    bne .bad
++    ldx #>(nested_record_ram+record_copy_packet_pages*$100)
++    jmp check_record_packet
++.bad:
++    sec
++    rts
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -1,4 +1,5 @@
+ begin_frame_declarations:
++    jsr restore_copy_path
+     lda #0
+     sta routine_packed_bytes
+     sta routine_has_frame_strings
+@@ -14,7 +15,7 @@
+     and #$fe
+     ora routine_has_frame_strings ; the even frame size leaves bit zero free
+     sta body_packed_frame_bytes,x
+-    rts
++    jmp swap_copy_path
+ 
+ ; Byte and word arrays use packed invocation storage. Their names
+ ; occupy the existing local descriptor slots independently of size.
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -155,6 +155,8 @@
+ .name_end: !byte 0
+ .initial: !fill 2*max_routine_locals,0
+ frame_initial_values = .initial
++
++record_copy_path_loan_end:
+ 
+ !zone store_stack_or_unit_record
+ store_stack_or_unit_record:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -101,8 +101,8 @@
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+     host_high_stage = $5738
+-    host_high_token_bytes = $4cf
+-    link_high_fragment = $f9
++    host_high_token_bytes = $4d7
++    link_high_fragment = $f1
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $6a0
+@@ -618,6 +618,8 @@
+ nested_record_cache_reu = asm_macro_map_reu
+ nested_record_backup_reu = macro_map_dispatch_reu
+ nested_record_gate_backup_reu = macro_map_shell_reu
++record_copy_cache_reu = macro_map_resident_reu
++record_copy_packet_pages = 2
+ record_workspace_reu = $7000  ; idle native expansion backing
+ record_workspace_head = host_parse_reu-record_workspace_reu
+ ; A bankless comparison build uses the first three macro backup pages.
+--- a/src/nestedrecord.asm
++++ b/src/nestedrecord.asm
+@@ -70,42 +70,6 @@
+ .limit:
+     jmp limit
+ .word: !byte 0
+-
+-; Resolve each selector against its own record and accumulate byte offsets.
+-!zone resolve_nested_record_field
+-resolve_nested_record_field:
+-    lda #0
+-    sta record_offset
+-.next:
+-    jsr find_record_field
+-    bcs .unknown
+-    lda record_names,x
+-    and #$7f
+-    clc
+-    adc record_offset
+-    sta record_offset
+-    ldy record_names+1,x
+-    bne .nested
+-    lda record_names,x
+-    asl
+-    lda #type_byte
+-    bcc +
+-    asl
+-+   ldx array_reference_id
+-    clc
+-    rts
+-.nested:
+-    lda declaration_shapes,y
+-    sta array_lower+1
+-    lda declaration_shapes-1,y
+-    pha
+-    +punctuation '.'
+-    jsr name
+-    pla
+-    tax
+-    jmp .next
+-.unknown:
+-    jmp syntax_at_name
+ 
+ ; X is the exclusive field-row end. Keep the pointer's nominal ID in Y.
+ !zone packed_record_last_byte
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -119,8 +119,12 @@
+     lda #0
+     sta qualified_statement
+     jsr name
++record_copy_statement_hook:
+     jsr peek
+-    cmp #'.'
++    cmp #stmt_call
++    bne +
++    rts
+++   cmp #'.'
+     beq .qualified
+     cmp #':'
+     beq .assignment
+--- /dev/null
++++ b/src/recordcopypath.asm
+@@ -0,0 +1,137 @@
++; Resolve one record-valued lvalue. Carry reports a miss. Z marks a
++; miss that left the original identifier and delimiter available.
++!zone read_copy_path
++read_copy_path:
++    jsr lookup_parameter
++    bcc .miss
++    jsr lookup_routine_local
++    bcs .unit
++    cmp #local_record_kind
++    beq .frame
++    cmp #var_record_pointer
++    bne .miss
++    ldy #record_copy_pointer
++    bne .local
++.frame:
++    ldy #record_copy_frame
++.local:
++    sty copy_path_kind
++    txa
++    ora #local_stack_tag
++    sta copy_path_owner
++    ldy routine_local_record_end,x
++    lda routine_local_record_first,x
++    jmp .shape
++.unit:
++    jsr lookup_unit_variable
++    bcs .miss
++    stx copy_path_owner
++    lda var_kinds,x
++    cmp #var_record_array|type_byte
++    beq .row
++    ldy #record_copy_pointer
++    cmp #var_record_pointer
++    beq .direct
++    ldy #record_copy_unit
++    cmp #var_record|type_byte
++    bne .miss
++.direct:
++    sty copy_path_kind
++    ldy array_origin_hi,x
++    lda array_origin_lo,x
++    jmp .shape
++.miss:
++    lda #0
++.not_record:
++    sec
++    rts
++.row:
++    jsr peek
++    cmp #'['
++    bne .miss
++    ldx copy_side
++    lda cursor
++    sta copy_index,x
++    lda source_read+2
++    sta copy_index_page,x
++    jsr scan_record_subscript
++    ldx copy_path_owner
++    jsr record_array_layout_index
++    lda declaration_shapes,y
++    pha
++    lda declaration_shapes+1,y
++    tay
++    lda #record_copy_row
++    sta copy_path_kind
++    pla
++.shape:
++    sta copy_path_first
++    sty array_lower+1
++    lda #0
++    sta record_offset
++    jsr peek
++    ldx copy_path_kind
++    cpx #record_copy_pointer
++    bne .select
++    cmp #'^'
++    bne .miss
++    jsr bump
++    jsr peek
++.select:
++    cmp #'.'
++    bne .whole
++    jsr bump
++    jsr name
++    ldx copy_path_first
++    jsr resolve_record_path
++    cmp #var_record|type_byte
++    bne .not_record
++    lda declaration_shapes-1,y
++    sta copy_path_first
++.whole:
++    ldx copy_side
++    lda copy_path_first
++    sta copy_type,x
++    sta array_lower
++    lda copy_path_owner
++    sta copy_owner,x
++    lda record_offset
++    sta copy_offset,x
++    lda copy_path_kind
++    sta copy_kind,x
++    beq .frame_shape
++    ldx array_lower+1
++    jsr packed_record_last_byte
++    ldx copy_side
++    sta copy_bound,x
++    clc
++    rts
++.frame_shape:
++    jsr describe_frame_record
++    ldy copy_side
++    sta copy_bound,y
++    txa
++    sta copy_widths,y
++    lda copy_owner,y
++    tax
++    lda routine_local_record_widths-local_stack_tag,x
++    ldy record_offset
++    jsr frame_record_ordinal
++    txa
++    ldy copy_side
++    clc
++    adc copy_owner,y
++    sta copy_owner,y
++    clc
++    rts
++
++bias_copy_argument:
++    sta value+1
++    lda #0
++    sta value
++    txa
++    pha
++    jsr array_literal
++    pla
++    tax
++    jmp end_argument_at_x
+--- /dev/null
++++ b/src/recordcopyswap.asm
+@@ -0,0 +1,28 @@
++; A routine's declarations and named statements use the same code space.
++; Restore it after Parse returns, including an unwound syntax error.
++restore_copy_path:
++    php
++    pha
++    lda record_copy_path_active
++    beq +
++    jsr swap_copy_path
+++   pla
++    plp
++    rts
++
++; Select the declaration or statement packet within the current loan.
++swap_copy_path:
++    lda record_copy_path_active
++    eor #1
++    sta record_copy_path_active
++    lda #>record_copy_cache_reu
++    ldx #>local_declared_kind
++    ldy #>record_copy_path_bytes
++    jsr nested_record_select
++    lda #<local_declared_kind
++    sta dma_c64
++    lda #<record_copy_path_bytes
++    sta dma_len
++    lda #$92
++    jmp dma
++record_copy_path_active: !byte 0
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -11,6 +11,7 @@
+     ldx #0
+     jsr swap_record_hooks
+     jsr parse_loaded
++    jsr restore_copy_path
+     jsr restore_nested_record_tool
+     php
+     pha
+@@ -77,6 +78,7 @@
+     !word .route
+ }
+ record_parse_hooks:
++    +record_patch record_copy_statement_hook,$20,try_record_copy_statement
+     +record_patch record_group_layout_hook,$20,read_record_field_type
+     +record_patch record_field_lookup_hook,$4c,resolve_nested_record_field
+     +record_patch record_initializer_hook,$20,parse_record_initializer_dispatch
+--- /dev/null
++++ b/src/recordindexcondition.asm
+@@ -0,0 +1,12 @@
++; A Boolean argument in a row index can start another pointer comparison.
++parse_record_subscript:
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    jsr parse_array_subscript
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    rts
+--- /dev/null
++++ b/src/recordpathselect.asm
+@@ -0,0 +1,51 @@
++; Resolve each selector against its own record and accumulate byte offsets.
++!zone resolve_nested_record_field
++resolve_nested_record_field:
++    jsr resolve_record_path
++    cmp #var_record|type_byte
++    beq .unknown
++    clc
++    rts
++
++resolve_record_path:
++    lda #0
++    sta record_offset
++.next:
++    jsr find_record_field
++    bcs .unknown
++    lda record_names,x
++    and #$7f
++    clc
++    adc record_offset
++    sta record_offset
++    ldy record_names+1,x
++    bne .nested
++    lda record_names,x
++    asl
++    lda #type_byte
++    bcc +
++    asl
+++   ldx array_reference_id
++    clc
++    rts
++.nested:
++    lda declaration_shapes,y
++    sta array_lower+1
++    tya
++    pha
++    jsr peek
++    cmp #'.'
++    bne .aggregate
++    jsr bump
++    jsr name
++    pla
++    tay
++    ldx declaration_shapes-1,y
++    jmp .next
++.aggregate:
++    pla
++    tay
++    lda #var_record|type_byte
++    rts
++.unknown:
++    jmp syntax_at_name
+--- a/src/recordpointerrow.asm
++++ b/src/recordpointerrow.asm
+@@ -3,6 +3,15 @@
+ !zone record_pointer_array_field
+ record_pointer_array_field:
+     lda record_row_mode
++    cmp #copy_row_address_mode
++    bne .normal
++    lda #array_element_address
++    sta record_row_mode
++    lda record_copy_row_offset
++    sta record_offset
++    lda #var_record_pointer
++    rts
++.normal:
+     cmp #array_element_address
+     bne .field
+     jsr peek
+@@ -24,15 +33,4 @@
+     jmp match_pointer_type
+ +   rts
+ 
+-; A Boolean argument in a row index can start another pointer comparison.
+-parse_record_subscript:
+-    lda record_pointer_identity
+-    pha
+-    lda pointer_comparison
+-    pha
+-    jsr parse_array_subscript
+-    pla
+-    sta pointer_comparison
+-    pla
+-    sta record_pointer_identity
+-    rts
++record_copy_row_offset: !byte 0
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -22,6 +22,7 @@
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+     !source "src/rowrecordcopy.asm"
++    !source "src/recordpathselect.asm"
+     !source "src/packedcomparisonparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/recordpointerparse.asm"
+@@ -53,6 +54,8 @@
+     !source "src/nestedrecord.asm"
+     !source "src/conditionrecordwidth.asm"
+     !source "src/localrecordwidth.asm"
++    !source "src/recordindexcondition.asm"
++    !source "src/recordcopyswap.asm"
+     !if * > nested_record_ram+$200 { !error "nested record prefix exceeds two Array pages" }
+     !fill nested_record_ram+$200-*,0
+ }
+@@ -71,3 +74,12 @@
+ }
+ end_install_record_stock:
+ !if record_stock_install_ram+end_install_record_stock-seed_install_record_stock > record_pointer_disk_stage { !error "record installer overlaps compiler stock" }
++
++seed_record_copy_path:
++!pseudopc local_declared_kind {
++    !source "src/recordcopypath.asm"
++    !if * > record_copy_path_loan_end { !error "record path scan exceeds inactive declaration code" }
++}
++end_record_copy_path:
++record_copy_path_bytes = end_record_copy_path-seed_record_copy_path
++!if record_copy_path_bytes > record_copy_packet_pages*$100-2 { !error "record selector exceeds its checked packet" }
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -1,241 +1,249 @@
+-; A normal dotted store keeps the existing field route.
+-!zone select_record_array_store
+-select_record_array_store:
+-    txa
+-    pha
++copy_row_address_mode = $20|array_element_address
++
++; Collect both operands before emitting either address. A row subscript
++; is scanned here and lowered once after both nominal shapes match.
++record_copy_frame = 0
++record_copy_unit = 1
++record_copy_row = 2
++record_copy_pointer = 3
++
++!zone try_record_copy_statement
++try_record_copy_statement:
++    jsr peek
++    cmp #':'
++    beq .inspect
++    cmp #'.'
++    beq .inspect
++    cmp #'['
++    beq .inspect
++    cmp #'^'
++    bne .ordinary
++.inspect:
++    lda name_source
++    pha
++    lda name_source+1
++    pha
++    lda #0
++    sta copy_side
++    jsr read_copy_path
++    bcc .destination
++    beq .unchanged
++    pla
++    eor #>source
++    sta source_read+2
++    pla
++    sta cursor
++    jsr name
++    jmp .delimiter
++.unchanged:
++    pla
++    pla
++.delimiter:
++    jsr peek
++.ordinary:
++    rts
++.destination:
++    pla
++    pla
++    jsr expect_assignment
++    jsr name
++    inc copy_side
++    jsr read_copy_path
++    bcs .bad
++    lda copy_type
++    cmp copy_type+1
++    bne .bad
++    lda copy_kind
++    ora copy_kind+1
++    bne .bulk
++    jsr copy_frame_slots
++    bpl .built
++.bulk:
++    jsr emit_record_assignment
++.built:
++    lda #stmt_call
++    rts
++.bad:
++    jmp syntax_at_name
++
++; Acyclic shapes make two matching frame endpoints disjoint or identical.
++!zone copy_frame_slots
++copy_frame_slots:
++    lda copy_owner
++    ora #local_word_tag
++    sta copy_owner
++.next:
++    lda copy_owner
++    jsr begin_generated_assignment
++    txa
++    pha
++    lda copy_owner+1
++    jsr append_variable_term
++    pla
++    tax
++    jsr finish_statement_terms
++    inc copy_owner
++    inc copy_owner+1
++    dec copy_bound
++    bne .next
++    rts
++
++!zone emit_record_assignment
++emit_record_assignment:
+     lda cursor
+-    pha
++    sta .resume
+     lda source_read+2
+-    pha
+-    jsr scan_record_subscript
+-    jsr peek
+-    tay
+-    pla
++    sta .resume+1
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr .term
++    lda .resume
++    sta cursor
++    lda .resume+1
+     sta source_read+2
+     pla
+-    sta cursor
+-    pla
+-    tax
+-    cpy #'.'
+-    bne .whole
+-    lda #$80
+-    jmp record_array_access
+-.whole:
+-parse_packed_record_copy:
+-    lda #local_record_kind
+-    cpx #local_stack_tag
+-    bcs parse_record_pointer_destination
+-    lda var_kinds,x
+-parse_record_pointer_destination:
++    tax
++    jmp finish_statement_terms
++.term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
+     jsr .arguments
+-.copy_term:
++    lda copy_kind
++    beq .frame
++    lda copy_kind+1
++    beq .frame
+     lda #term_record_copy
+-    rts
+-.arguments:
+-    stx destination
+-    sta .destination_kind
+-    ldy #term_record_copy
+-    sty .copy_term+1
+-    cmp #local_record_kind
+-    beq .frame
+-    cmp #var_record_pointer
+-    beq .pointer
+-    cmp #var_record_array|type_byte
+-    beq .row
+-    lda array_span_by_var,x
+-    sta .last
+-    lda array_origin_lo,x
+-    jmp .identity
+-.pointer:
+-    jsr .pointer_shape
+-    tax
+-    jsr packed_record_last_byte
+-    sta .last
+-    tya
+-    jmp .identity
+-.row:
+-    jsr record_array_layout_index
+-    lda declaration_shapes+2,y
+-    sta .last
+-    lda declaration_shapes,y
+-    jmp .identity
++    bne .save
+ .frame:
+     lda #term_frame_record_copy
+-    sta .copy_term+1
+-    stx .frame_destination_id
+-    txa
+-    and #max_routine_locals-1
+-    tax
+-    lda routine_local_record_first,x
+-.identity:
+-    jsr set_record_type_id
+-    ldy #18*8                    ; Array.WriteXB
+-    jsr reserve_array_key
+-    tax
+-    tya
+-    pha
+-    txa
+-    pha
+-
+-    ldx destination
+-    lda .destination_kind
+-    cmp #local_record_kind
+-    beq .frame_destination
+-    cmp #var_record|type_byte
+-    beq .unit_destination
+-    sta .operand_kind
+-    lda #array_record_copy-1
+-    jsr .shape
+-    jmp .source
+-.frame_destination:
+-    lda term_count
+-    pha
+-    jsr .append_frame_address
+-    pla
+-    tax
+-    lda #array_record_copy-frame_reference_tag
+-    jsr .bias_argument
+-    jsr record_zero_argument
+-    jmp .source
+-.unit_destination:
+-    lda #array_record_copy
+-    jsr append_owned_aggregate_shape
+-.source:
+-    jsr expect_assignment
+-    jsr name
+-    jsr lookup_parameter
+-    bcc .bad
+-    jsr lookup_routine_local
+-    bcs .unit_source
+-    cmp #local_record_kind
+-    beq .frame_source
+-    cmp #var_record_pointer
+-    bne .bad
+-    jsr mark_frame_pointer
+-    bne .pointer_source
+-.unit_source:
+-    jsr lookup_unit_variable
+-    bcs .bad
+-    lda var_kinds,x
+-    cmp #var_record_pointer
+-    beq .pointer_source
+-    cmp #var_record_array|type_byte
+-    beq .checked_source
+-    cmp #var_record|type_byte
+-    bne .bad
+-    ldy .destination_kind
+-    cpy #var_record|type_byte
+-    bne .checked_source
+-    jsr check_record_pointer_type
+-    lda #0
+-    jsr append_owned_aggregate_shape
+-    jmp finish_string_arguments
+-.frame_source:
+-    lda routine_local_record_first,x
+-    jsr check_record_type_id
+-    lda #term_frame_record_copy
+-    sta .copy_term+1
+-    txa
+-    ora #local_stack_tag
+-    tax
+-    stx .frame_source_id
+-    lda #1
+-    jsr reference_parameter_argument
+-    ldx .frame_source_id
+-    lda #frame_record_metadata-1
+-    jsr .frame_metadata
+-    jmp finish_string_arguments
+-.pointer_source:
+-    stx array_reference_id
+-    +punctuation '^'
+-    ldx array_reference_id
+-    lda #var_record_pointer
+-.checked_source:
+-    sta .operand_kind
+-    lda #$ff                    ; remove the handle's one-based page
+-    jsr .shape
+-    jmp finish_string_arguments
+-.bad:
+-    jmp syntax_at_name
+-; A checked source address returns zero after either operand fails.
+-; Its adjusted page $ff fails the copy before destination lookup.
+-.shape:
+-    pha
+-    lda term_count
+-    pha
+-    jsr .address
+-    pla
+-    tax
+-    pla
+-    jsr .bias_argument
+-    lda .destination_kind
+-    cmp #local_record_kind
+-    beq .frame_destination_metadata
+-    lda .last
+-    sta value
+-    lda #0
+-    sta value+1
+-    jmp array_literal_argument
+-.frame_destination_metadata:
+-    ldx .frame_destination_id
+-    lda #frame_record_metadata+frame_record_unpack-1
+-.frame_metadata:
+-    sta value+1
+-    lda routine_local_record_widths-local_stack_tag,x
+-    sta value
+-    lda routine_local_record_slots-local_stack_tag,x
+-    clc
+-    adc value+1
+-    sta value+1
+-    jmp array_literal_argument
+-
+-.append_frame_address:
+-    stx value
+-    lda #1
+-    sta value+1
+-    jmp reference_parameter_term
+-
+-.bias_argument:
+-    sta value+1
+-    lda #0
+-    sta value
+-    txa
+-    pha
+-    jsr array_literal
+-    pla
+-    tax
+-    jmp end_argument_at_x
+-
+-.address:
+-    lda current_term
+-    pha
+-    jsr reserve_term
+-    lda .operand_kind
+-    lsr                          ; pointers are words, arena records use byte storage
+-    bcc .pointer_address
+-    and #var_string/2
+-    bne .row_address
+-    stx array_reference_id
+-    jsr take_record_pointer
+-    bne .save
+-.row_address:
+-    jsr record_array_pointer_operand
+-    bne .save
+-.pointer_address:
+-    jsr .pointer_gate
+-    lda #term_pointer_read
+ .save:
+     ldx #0
+     jmp save_term
+-
+-; ReadXW checks the private handle as an index into the 512-byte arena.
+-; Returning a checked address also propagates an earlier operand failure.
++.arguments:
++    ldy #18*8                   ; Array.WriteXB
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    lda #0
++    sta copy_side
++    jsr .operand
++    inc copy_side
++    jsr .operand
++    jmp finish_string_arguments
++.operand:
++    ldy #0
++    ldx copy_side
++    bne +
++    ldy #array_record_copy
+++   sty aux
++    lda copy_kind,x
++    beq .frame_base
++    cmp #record_copy_unit
++    bne .checked
++    ldy copy_owner,x
++    lda array_base_by_var,y
++    clc
++    adc copy_offset,x
++    sta value
++    lda array_base_hi,y
++    and #1
++    adc aux
++    sta value+1
++    jsr array_literal_argument
++    jmp .bound
++.frame_base:
++    lda copy_owner,x
++    tax
++    lda copy_side
++    beq .frame_destination
++    lda #1
++    jsr reference_parameter_argument
++    ldx #1
++    lda #frame_record_metadata-1
++    bne .frame_metadata
++.frame_destination:
++    lda term_count
++    pha
++    stx value
++    lda #1
++    sta value+1
++    jsr reference_parameter_term
++    pla
++    tax
++    lda #array_record_copy-frame_reference_tag
++    jsr bias_copy_argument
++    jmp record_zero_argument
++.checked:
++    lda aux
++    sbc #1                     ; remove the handle's one-based page
++    pha
++    lda term_count
++    pha
++    jsr .address
++    pla
++    tax
++    pla
++    jsr bias_copy_argument
++.bound:
++    ldx copy_side
++    beq .extent
++    lda copy_kind
++    beq .unpack
++.extent:
++    lda copy_bound,x
++    sta value
++    lda #0
++    sta value+1
++    jmp array_literal_argument
++.unpack:
++    ldx #0
++    lda #frame_record_metadata+frame_record_unpack-1
++.frame_metadata:
++    clc
++    adc copy_bound,x
++    sta value+1
++    lda copy_widths,x
++    sta value
++    jmp array_literal_argument
++
++.address:
++    lda current_term
++    pha
++    jsr reserve_term
++    ldx copy_side
++    lda copy_kind,x
++    cmp #record_copy_row
++    bne .pointer
++    lda copy_index,x
++    sta cursor
++    lda copy_index_page,x
++    sta source_read+2
++    lda copy_offset,x
++    sta record_copy_row_offset
++    jsr record_term_source
++    ldx copy_side
++    lda copy_owner,x
++    tax
++    lda #copy_row_address_mode
++    jsr record_array_access
++    lda #term_strided_pointer
++    bne .address_done
++.pointer:
++    jsr .pointer_gate
++    lda #term_pointer_read
++.address_done:
++    ldx #0
++    jmp save_term
++
++; Validate the handle before doing either side of the bulk copy.
+ .pointer_gate:
+-    jsr .pointer_shape
+-    tya
+-    jsr check_record_type_id
+-    txa
+-    pha
+     lda #array_element_address
+     sta value+1
+     lda #0
+@@ -246,18 +254,19 @@
+     lda #1
+     sta value+1
+     jsr array_literal_argument
+-    pla
+-    ldx term_count
+-    stx .index_term
+-    cmp #pointer_frame_tag
+-    bcc +
+-    eor #pointer_frame_tag|local_stack_tag
+-+   jsr append_variable_term
+-    ldx .index_term
++    lda term_count
++    pha
++    ldx copy_side
++    lda copy_offset,x
++    sta record_offset
++    lda copy_owner,x
++    jsr append_pointer_handle
++    pla
++    tax
+     lda #$ff
+-    jsr .bias_argument
++    jsr bias_copy_argument
+     jsr record_zero_argument
+-    ldy #17*8                    ; Array.ReadXW
++    ldy #17*8                   ; Array.ReadXW
+     jsr reserve_array_key
+     tax
+     tya
+@@ -268,47 +277,22 @@
+     sta actual_signature
+     ldx current_term
+     jmp finish_pointer_gate
+-
+-; The last field descriptor supplies the packed size, including a word's
+-; high byte. Keep tagged frame IDs intact for subsequent term emission.
+-.pointer_shape:
+-    cpx #pointer_frame_tag
+-    bcc .unit_shape
+-    txa
+-    and #max_routine_locals-1
+-    tay
+-    lda routine_local_record_end,y
+-    pha
+-    lda routine_local_record_first,y
+-    tay
+-    pla
+-    rts
+-.unit_shape:
+-    ldy array_origin_lo,x
+-    lda array_origin_hi,x
+-    rts
+-
+-.destination_kind: !byte 0
+-.operand_kind: !byte 0
+-.last: !byte 0
+-.index_term: !byte 0
+-.frame_destination_id: !byte 0
+-.frame_source_id: !byte 0
+-
+-!zone parse_record_pointer_store
+-parse_record_pointer_store:
+-    bpl .original
+-    stx array_reference_id
+-    +punctuation '^'
+-    jsr peek
+-    ldx array_reference_id
+-    cmp #'.'
+-    beq .field
+-    lda #var_record_pointer
+-    jmp parse_record_pointer_destination
+-.field:
+-    lda #$80
+-    jmp parse_record_pointer_after_caret
+-.original:
+-    jmp parse_record_pointer_access
+-
++.resume: !word 0
++
++copy_side: !byte 0
++copy_kind: !word 0
++copy_owner: !word 0
++copy_type: !word 0
++copy_offset: !word 0
++copy_bound: !word 0
++copy_widths: !word 0
++copy_index: !word 0
++copy_index_page: !word 0
++
++parse_record_pointer_store = parse_record_pointer_access
++select_record_array_store = record_array_access
++
++; The swapped scanner image stays byte-identical for warm verification.
++copy_path_kind: !byte 0
++copy_path_owner: !byte 0
++copy_path_first: !byte 0
+--- a/src/unitrecordcopy.asm
++++ b/src/unitrecordcopy.asm
+@@ -1,36 +1,9 @@
+-; Unit records use packed storage. Lower a checked copy to one wide
+-; Array call so the emitted code does not grow with the field count.
+-!zone parse_unit_record_assignment
+-!if hosted {
++!zone select_unit_record_assignment
+ select_unit_record_assignment:
+     lda var_kinds,x
+     and #var_record_array
+-}
+-parse_unit_record_assignment:
+     cmp #var_array
+-    bne +
++    bne .bad
+     jmp parse_unit_array_assignment
+-+   cmp #var_record
+-    beq +
++.bad:
+     jmp syntax
+-+
+-parse_record_copy_statement:
+-    lda #stmt_call
+-    jsr add_statement
+-    txa
+-    pha
+-    jsr .term
+-    pla
+-    tax
+-    jsr finish_statement_terms
+-    lda #stmt_call
+-    rts
+-.term:
+-    lda current_term
+-    pha
+-    jsr reserve_term
+-    jsr record_term_source
+-    ldx destination
+-    jsr parse_packed_record_copy
+-    ldx #0
+-    jmp save_term
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -727,7 +727,8 @@
+     sections = []
+     offset = 0
+     for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
+-                 "local_frame_arguments", "nested_record_tool", "install_record_stock"):
++                 "local_frame_arguments", "nested_record_tool", "install_record_stock",
++                 "record_copy_path"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -736,17 +737,19 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    record, local, arrays, arguments, nested, installer = sections
++    record, local, arrays, arguments, nested, installer, paths = sections
+     capacity = symbols["nested_record_pages"] * 256
+     nested = checked_header(nested, capacity, 0)
+-    # Seal the extension to the checked compiler that will execute it.
++    paths = checked_header(paths, symbols["record_copy_packet_pages"] * 256, 0)
++    # Pin both pieces of the extension to the checked compiler.
+     local = bytearray(local)
+-    for label, checksum in zip(("nested_file_sum", "nested_file_rolling"), nested[-2:]):
++    labels = ("nested_file_sum", "nested_file_rolling", "copy_path_file_sum", "copy_path_file_rolling")
++    for label, checksum in zip(labels, nested[-2:] + paths[-2:]):
+         offset = symbols[label] - symbols["local_record_tool_ram"]
+         if not 0 <= offset < len(local):
+             raise ValueError("Nested record checksum lies outside the compiler seed")
+         local[offset] = checksum
+-    return record, bytes(local), arrays, arguments, installer, nested
++    return record, bytes(local), arrays, arguments, installer, paths + nested
+ 
+ 
+ def main():

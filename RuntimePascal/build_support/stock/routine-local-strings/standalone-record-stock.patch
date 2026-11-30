@@ -1,0 +1,345 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -104,6 +104,9 @@
+     jsr unpack_block
+     jsr unpack_block
+     jsr unpack_block
++    jsr unpack_block
++    jsr unpack_block
++    jsr unpack_block             ; upper Array and declaration helper staging
+     jsr unpack_block             ; restore the packed resident linker
+ !if pointer_postfix {
+     jsr unpack_block
+@@ -182,13 +185,6 @@
+ }
+     jsr seed_parser_helpers
+ !if hosted = 0 {
+-    ; The expanded record compiler shares the spent editor installer.
+-    ; Its packed input has already been parked in the compiler bank.
+-    ldx #boot_record_stock
+-    jsr .expand_seed
+-    lda #$90
+-    ldx #phase_transfer_local_records
+-    jsr transfer_phase_data
+     jmp finish_cold_seed
+ } else {
+     jmp restore_seed_context
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -93,7 +93,7 @@
+ !source "src/typedlink.asm"
+ !source "src/linklegacy.asm"
+ !source "src/typedregistry.asm"
+-!source "src/checkstagedseed.asm"
++!if hosted { !source "src/checkstagedseed.asm" }
+ !source "src/phasetransferdata.asm"
+ phase_transfer_validator_backup = *-phase_transfer_descriptors
+     !word link_validator_ram, link_validator_backup_reu
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -1,6 +1,16 @@
+ ; Exchange only the code bytes in the idle DLL buffer. The loan remains
+ ; active across a paged Parse retry and is returned before either Emit.
+ parse_with_local_record_loan:
++    lda record_stock_loaded
++    bne .ready
++    ldx #phase_transfer_record_loader
++    lda #$91
++    jsr transfer_phase_data
++    jsr record_loader_ram
++    bcc .ready
++    lda #err_source_io
++    jmp fail
++.ready:
+     lda #$92
+     jsr transfer_local_record_tool
+     jsr parse_loaded
+@@ -25,3 +35,5 @@
+ transfer_local_record_tool:
+     ldx #phase_transfer_local_records
+     jmp transfer_phase_data
++
++record_stock_loaded: !byte 0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -872,7 +872,7 @@
+ boot_tail_copy = source_stage_extension
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+ boot_load_limit = $d000
+-boot_flow_stage = $bb00-$100*bare_pointer_calls
++boot_flow_stage = compiler_high_ram
+ boot_flow_pages = 2+public_pointer_use+3*bare_pointer_calls
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+@@ -1491,6 +1491,10 @@
+     !source "src/placement.asm"
+     !source "src/lengthbyte.asm"
+     !source "src/sourcepaging.asm"
++!if hosted = 0 {
++    !source "src/checkstagedseed.asm"
++    !source "src/rewindname.asm"
++}
+ !if hosted {
+     !source "src/readyos_high.asm"
+     !source "src/emitfailure.asm"
+@@ -1863,7 +1867,7 @@
+ ; The packer writes the main REU seed as a prefix, then a compressed stream.
+ ; The first compressed block is staged for REU before RAM installation.
+ !if hosted = 0 {
+-cold_reclaim_ram = $08e0
++cold_reclaim_ram = $08d2
+ cold_reclaim_stage = module_ram
+ seed_cold_reclaim:
+ !pseudopc cold_reclaim_ram {
+@@ -1880,7 +1884,6 @@
+ 
+     !source "src/checksumseedloop.asm"
+ 
+-    !source "src/rewindname.asm"
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/pointerlocaltarget.asm"
+@@ -1911,6 +1914,21 @@
+     !source "src/rowrecordcopy.asm"
+ }
+ end_local_record_tool:
++
++; Initially this sub-overlay sits in the first page of the unloaded
++; record stock. Only a complete, verified file can replace that page.
++record_loader_ram = load_stage+$100
++record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
++seed_record_stock_loader:
++!pseudopc record_loader_ram {
++    !source "src/recordstockloader.asm"
++}
++end_record_stock_loader:
++record_stock_loader_bytes = end_record_stock_loader-seed_record_stock_loader
++!if record_stock_loader_bytes > $100 { !error "record disk loader exceeds the first backing page" }
++!if (record_loader_ram & $ff) | (local_record_tool_reu & $ff) { !error "record disk stock requires aligned pages" }
++!if local_record_tool_reu+record_stock_pages*$100 > asm_macro_text_reu { !error "record disk stock overlaps native macro text" }
++
+ frame_array_var_ram = source_stage_extension
+ frame_array_var_reu = asm_macro_text_reu+asm_macro_text_bytes
+ seed_frame_array_var:
+@@ -1982,6 +2000,7 @@
+ !if hosted = 0 {
+ !word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
+ !word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
++!word record_loader_ram, seed_record_stock_loader, record_stock_loader_bytes
+ !word frame_array_var_ram, seed_frame_array_var, frame_array_var_size
+ }
+ end_boot_manifest:
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -141,6 +141,10 @@
+     !word local_record_tool_ram, local_record_tool_reu
+     +phase_transfer_bank 1
+     !word local_record_tool_bytes
++phase_transfer_record_loader = *-phase_transfer_descriptors
++    !word record_loader_ram, local_record_tool_reu
++    +phase_transfer_bank 1
++    !word record_stock_loader_bytes
+ }
+ !if hosted {
+ phase_transfer_array_gate_packet = *-phase_transfer_descriptors
+--- /dev/null
++++ b/src/recordstockloader.asm
+@@ -0,0 +1,108 @@
++; SEQ order is pages 1 through N-1, then page zero. Keep the loader's
++; REU copy intact until an exact EOF and the pinned CRC are verified.
++!zone read_standalone_record_stock
++    lda #.name_end-.name
++    ldx #<.name
++    ldy #>.name
++    jsr $ffbd
++    jsr host_source_drive
++    lda #2
++    tay
++    jsr $ffba
++    jsr $ffc0
++    bcs .bad
++    ldx #2
++    jsr $ffc6
++    bcc .start
++.bad:
++    sec
++.finish:
++    php
++    jsr $ffcc
++    lda #2
++    jsr $ffc3
++    plp
++    rts
++.start:
++    lda #0
++    sta .offset
++    lda #$ff
++    sta .crc_low
++    sta .crc_high
++    lda #1
++    sta .page
++.read:
++    jsr $ffcf
++    ldx .offset
++    sta load_stage,x
++    eor .crc_high
++    ldy #8
++.crc_bit:
++    asl .crc_low
++    rol
++    bcc .crc_next
++    tax
++    lda .crc_low
++    eor #$21
++    sta .crc_low
++    txa
++    eor #$10
++.crc_next:
++    dey
++    bne .crc_bit
++    sta .crc_high
++    jsr $ffb7
++    bne .eof
++    inc .offset
++    bne .read
++    ldx .page
++    beq .bad                     ; file longer than the exact extent
++    jsr .transfer_page
++    inx
++    cpx #record_stock_pages
++    bcc +
++    ldx #0
+++   stx .page
++    jmp .read
++.eof:
++    cmp #$40
++    bne .bad
++    ldx .page
++    bne .bad
++    inc .offset
++    bne .bad                     ; final byte must be the end of page zero
++    lda .crc_low
++record_stock_crc_lo = *+1
++    cmp #0
++    bne .bad
++    lda .crc_high
++record_stock_crc_hi = *+1
++    cmp #0
++    bne .bad
++    jsr .transfer_page
++    inc record_stock_loaded
++    clc
++    jmp .finish
++
++.transfer_page:
++    txa
++    clc
++    adc #>local_record_tool_reu
++    sta dma_reu+1
++    lda #>load_stage
++    sta dma_c64+1
++    lda #0
++    sta dma_c64
++    sta dma_reu
++    sta dma_len
++    lda #1
++    sta dma_len+1
++    sta dma_reu+2
++    lda #$90
++    jmp dma
++.page: !byte 0
++.offset: !byte 0
++.crc_low: !byte 0
++.crc_high: !byte 0
++.name: !text "RPRSTA,S"
++.name_end:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -1,6 +1,7 @@
+ """Pack the ACME bootstrap images into the launch PRG."""
+ 
+ import argparse
++from binascii import crc_hqx
+ from pathlib import Path
+ import re
+ import struct
+@@ -193,7 +194,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], support[:symbols["run_support_head_bytes"]]
+ 
+ 
+-def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None):
++def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -300,6 +301,7 @@
+     late_parse = []
+     late_array = []
+     late_banked = []
++    late_upper = []
+     for index, (target, start, size) in enumerate(records):
+         if start != cursor or size == 0 or start + size > manifest:
+             raise ValueError("Bootstrap manifest must cover the raw images in order")
+@@ -409,13 +411,31 @@
+                     begin = symbols["seed_local_record_tool"] - origin
+                     end = symbols["end_local_record_tool"] - origin
+                     record = raw[begin:end]
+-                    target = symbols["local_record_tool_ram"]
+-                    tokens = struct.pack("<H", target) + pack_block(record)
+-                    if (len(seeds) != symbols["boot_record_stock"] or len(tokens) > len(record)
+-                            or symbols["load_stage"] + len(tokens) > target
+-                            or unpack_stream_block(tokens, 2) != (record, len(tokens))):
+-                        raise ValueError("Packed record compiler exceeds its cold storage or changes bytes")
+-                    seeds += (tokens,)
++                    if "seed_record_stock_loader" in symbols:
++                        if compiler_stock is None:
++                            raise ValueError("The standalone compiler stock needs a companion output")
++                        capacity = symbols["record_stock_pages"] * 256
++                        if not 256 < len(record) <= capacity:
++                            raise ValueError("Invalid standalone record stock size")
++                        padded = record.ljust(capacity, b"\0")
++                        packet = padded[256:] + padded[:256]
++                        compiler_stock.extend(packet)
++                        crc = crc_hqx(packet, 0xffff)
++                        first = symbols["seed_record_stock_loader"] - origin
++                        last = symbols["end_record_stock_loader"] - origin
++                        loader = bytearray(raw[first:last])
++                        target = symbols["record_loader_ram"]
++                        loader[symbols["record_stock_crc_lo"] - target] = crc & 255
++                        loader[symbols["record_stock_crc_hi"] - target] = crc >> 8
++                        seeds += (bytes(loader),)
++                    else:
++                        target = symbols["local_record_tool_ram"]
++                        tokens = struct.pack("<H", target) + pack_block(record)
++                        if (len(seeds) != symbols["boot_record_stock"] or len(tokens) > len(record)
++                                or symbols["load_stage"] + len(tokens) > target
++                                or unpack_stream_block(tokens, 2) != (record, len(tokens))):
++                            raise ValueError("Packed record compiler exceeds its cold storage or changes bytes")
++                        seeds += (tokens,)
+                 if hosted:
+                     begin = symbols["seed_array_gates"] - origin
+                     end = symbols["end_array_gates"] - origin
+@@ -462,7 +482,13 @@
+         if not hosted and start == symbols.get("seed_array_reference"):
+             late_array.append((target, data))
+             continue
+-        if start in (symbols.get("seed_local_record_tool"), symbols.get("seed_frame_array_var")):
++        if "seed_record_stock_loader" in symbols and start in (
++                symbols.get("seed_array_code"), symbols.get("seed_array_gates"),
++                symbols.get("seed_record_init_helpers")):
++            late_upper.append((target, data))
++            continue
++        if start in (symbols.get("seed_local_record_tool"), symbols.get("seed_frame_array_var"),
++                     symbols.get("seed_record_stock_loader")):
+             continue
+         if start == symbols.get("seed_cold_reclaim"):
+             cold_reclaim.append((target, data))
+@@ -493,7 +519,7 @@
+         raise ValueError("Frame support seed lengths differ from their Run loans")
+     frame = (symbols["frame_arena_ram"], frame_arena_seed[:arena_size])
+     frame_string_pair = (symbols["frame_string_pair_ram"], frame_arena_seed[arena_size:])
+-    deferred = cold_reclaim + late_parse + late_array + late_banked
++    deferred = cold_reclaim + late_parse + late_array + late_banked + late_upper
+     if resident_tail < stream:
+         deferred.append((resident_tail, raw[resident_tail - origin:stream - origin]))
+     deferred.extend(late_flow + [frame, packed_frame, frame_string_pair])

@@ -1,0 +1,284 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -515,18 +515,18 @@
+-scanner_token_bytes = $362-7*public_pointer_var_calls
++scanner_token_bytes = $362-9*public_pointer_var_calls
+ emit_tail_bytes = 55
+ phase_token_budget = $21f3+2*bare_pointer_calls+13-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $575
+-asm_layout_token_bytes = $22a-hosted-intern_typed_imports
++asm_layout_token_bytes = $22a-2*hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-12*hosted
+-asm_macro_token_bytes = $508-8*hosted
++asm_macro_token_bytes = $508
+ asm_reference_token_bytes = $1ba
+ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ !if <declaration_names { !error "assembly header checksum must end at a page boundary" }
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ ; The hosted decoder needs a short input margin beyond the decoded macro tool.
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40-$36*public_array_callers
+-asm_abi_token_bytes = $954+$f*hosted+intern_typed_imports
++asm_abi_token_bytes = $954+$11*hosted+intern_typed_imports
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -879,6 +879,7 @@
+ asm_record_row_bytes = 2*(max_bodies+max_imports)
+ asm_saved_schema_bound = asm_record_rows+asm_record_row_bytes
+ asm_saved_schema_floor = asm_saved_schema_bound+1
++asm_implicit_floor = asm_saved_schema_floor+1
+ ; The emitter reuses parser-only alias and constant storage.
+ body_return = externs
+ body_return_page = body_return+max_bodies
+@@ -1051,7 +1052,7 @@
+ asm_macro_map_ram = $5c40
+ asm_macro_map_packed_ram = emitter_imports
+ asm_source_page = $5500
+-!if asm_saved_schema_floor >= asm_source_page { !error "native record state crosses the Assembly source cache" }
++!if asm_implicit_floor >= asm_source_page { !error "native record state crosses the Assembly source cache" }
+ asm_opcode_packed_ram = compiler_key_ram-asm_opcode_token_bytes
+ asm_layout_ram = module_ram
+ asm_layout_workspace = asm_layout_ram+$300
+@@ -1394,6 +1395,7 @@
+ seed_asm_macro_map:
+ !pseudopc asm_macro_map_ram {
+     !source "src/asmmacromap.asm"
++    !source "src/select-graph-import.asm"
+ }
+ end_asm_macro_map:
+ asm_macro_map_size = end_asm_macro_map-seed_asm_macro_map
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -169,6 +169,7 @@
+     jsr abi_search_used
+ .resolved:
+     bcs .missing
++    jsr asm_select_import_marker
+     sta import_name+16
+ .external:
+     lda #0
+--- a/src/asmmacromap.asm
++++ b/src/asmmacromap.asm
+@@ -116,8 +116,8 @@
+ !zone transfer_macro_map
+ transfer_macro_map:
+     sty .command+1
+-    sec
+-    sbc #>asm_macro_map_reu
++    clc
++    adc #(0-(>asm_macro_map_reu))&255
+     tax
+     lda macro_map_physical_pages,x
+     ldy #>asm_layout_workspace
+--- a/src/asmmacro.asm
++++ b/src/asmmacro.asm
+@@ -320,7 +320,11 @@
+ +   inx
+     cpx body_count
+     bcc -
+-    rts
++    lda asm_external_gate_count
++    sta asm_signed_active
++    beq +
++    jmp native_sign_bootstrap
+++   rts
+ 
+ !zone macro_skip_definition
+ macro_skip_definition:
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -28,6 +28,8 @@
+ 
+ !zone needs_schema_publisher
+ needs_schema_publisher:
++    bit asm_record_defer
++    bmi .signed
+     lda implicit_frontier
+     cmp #max_imports
+     bne .signed
+@@ -115,9 +117,7 @@
+ ; The assembler may page its source through the Pascal signature lane.
+ !zone prepare_assembly_records
+ prepare_assembly_records:
+-    lsr nested_record_cached
+     jsr needs_schema_publisher
+-    bcc .emit
+     ror asm_record_defer
+     ldx #asm_record_row_bytes-1
+ -   lda body_record_low,x
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -277,7 +277,7 @@
+     inx
+     bne +
+     ldx #parse_scanner_descriptor
+-    jmp expand_parse_scanner
++    jmp restore_bankless_scanner
+ +
+ }
+ flow_fetch_end = *+1
+@@ -453,6 +453,7 @@
+     sta string_assignment_mode
+     ldx local_group_first
+     rts
++asm_graph_helpers_dirty: !byte 0
+         !fill $10-(*-prepare_frame_string_initializer),0
+     }
+ host_resident_end:
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -259,9 +259,8 @@
+     jmp .start
+ .private:
+     jsr lookup_external
+-    bcs +
+-    jmp syntax
+-+   lda body_count
++    bcc .bad
++    lda body_count
+     cmp #max_bodies
+     bcc +
+     jmp limit
+@@ -482,12 +481,11 @@
+     inx
+     cmp #var_pointer|type_word
+     bne .bad_kind
+-    beq .kind_done
++.kind_done:
++    txa
++    rts
+ .reference:
+     jmp declare_reference_type
+-.kind_done:
+-    txa
+-    rts
+ .bad_kind:
+     jmp syntax
+ 
+@@ -782,7 +780,7 @@
+     sec
+     sbc #'0'
+     cmp #10
+-    bcs .done
++    bcs check_literal_width
+     sta digit
+     ; 16-bit multiply by ten, checking overflow before every addition.
+     asl value
+@@ -813,12 +811,9 @@
+     beq .range
+ +   jsr bump
+     jmp .next
+-.done:
+-    jmp check_literal_width
+ .range:
+     jmp limit
+ 
+-!zone check_literal_width
+ check_literal_width:
+     lda literal_type
+     cmp #type_word
+@@ -827,8 +822,6 @@
+     bne .range
+ .ok:
+     rts
+-.range:
+-    jmp limit
+ 
+ !zone parser_import
+ qualified_name:
+@@ -851,18 +844,16 @@
+     sta name_source
+     rts
+ 
+-call_term:
+-    jsr name
+-named_call_term:
+-    jsr record_term_source
+-    jmp named_call_operand
+-
+ procedure_operand:
+     jsr record_term_source
+     lda qualified_statement
+     beq named_call_operand
+     jmp qualified_subscript_call
+ 
++call_term:
++    jsr name
++named_call_term:
++    jsr record_term_source
+ named_call_operand:
+     jsr peek
+     cmp #'.'
+@@ -964,9 +955,7 @@
+     bcc typed_call_operand
+ }
+     jsr is_length_name
+-    bne +
+-    jmp parse_string_length
+-+
++    beq parse_string_length
+     jmp syntax
+ 
+ ; Parse string-only sums with the existing expression grouping. Each leaf
+@@ -1132,3 +1121,17 @@
+ declare_reference_type:
+     jsr load_typed_parse
+     jmp parse_reference_declaration
++
++; The phase window is installed before the scanner loader is called.
++; Reuse the launch snapshot after an Assembly Build borrowed its helpers.
++!zone restore_bankless_scanner
++restore_bankless_scanner:
++    lsr asm_graph_helpers_dirty
++    bcc .scanner
++    lda #(>host_parse_packet_ram)-$10
++    ldy #>(parse_helpers_end-host_parse_packet_ram)
++    jsr restore_snapshot_packet
++    ldx #parse_scanner_descriptor
++.scanner:
++    jmp expand_parse_scanner
++!if * > load_stage { !error "bankless Parse restorer crosses snapshot staging" }
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -218,7 +218,7 @@
+     sta array_lower+1
+     lda array_origin_lo,x
+     tax
+-    jsr find_record_field
++    jsr find_scalar_record_field
+     bcs .bad
+     lda record_names,x
+     pha
+--- a/src/asmrecord.asm
++++ b/src/asmrecord.asm
+@@ -53,7 +53,7 @@
+     lda declaration_shapes+1,y
+     sta array_lower+1
+     ldx declaration_shapes,y
+-    jsr find_record_field
++    jsr find_scalar_record_field
+     bcs .bad
+     ldy .owner
+     lda record_names,x
+--- a/src/qualifiedimage.asm
++++ b/src/qualifiedimage.asm
+@@ -122,6 +122,7 @@
+ !if hosted {
+     lda #>meta
+     sta dma_c64+1
++qualified_candidate_page = *+1
+     lda #>qualified_candidate_reu
+     ldy #1
+     jsr prepare_snapshot_pages
+--- a/src/nestedrecord.asm
++++ b/src/nestedrecord.asm
+@@ -15,8 +15,6 @@
+     bcs .invalid
+     bcc .shape
+ .record:
+-    lda assembly_source
+-    bne .invalid
+     lda lookup_index
+     asl
+     asl

@@ -1,0 +1,39 @@
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -300,10 +300,12 @@
+     and #provider_buffer|provider_buffer_transfer
+     beq .mark_active
++    ; Decode before copying new slices. User execution can reuse the
++    ; scratch that carried the previous decoded packet.
++    ldx #phase_transfer_buffer
++    jsr load_packed_provider
++    bcs .done
+     lda active_providers
+     and #provider_buffer|provider_buffer_transfer
+     bne .buffer_slices
+-    ldx #phase_transfer_buffer
+-    jsr load_packed_provider
+-    bcs .done
+     jsr install_buffer_gates
+ .buffer_slices:
+@@ -322,10 +324,7 @@
+     beq .ready
+     sta providers_to_load
+-    lda active_heap_providers
+-    bne .heap_slices
+     ldx #phase_transfer_heap
+     jsr load_packed_provider
+     bcs .done
+-.heap_slices:
+     ldx #2
+     ldy #5
+@@ -339,5 +338,8 @@
+     rts
+ 
+-; Both compressed Run images share one exclusive staging end.
++; Preserve the entry addresses sealed into the existing compiler packets.
++    !fill 5,0
++
++; These checked Run packets use string scratch before user code starts.
+ !zone load_packed_provider
+ load_packed_provider:

@@ -1,0 +1,610 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -244,6 +244,13 @@
+     jsr record_field_shape
+     jmp .index_complete
+ .parameter_shape:
++!if public_array_callers {
++    cpx #public_array_index
++    bne +
++    jsr public_array_provider_arguments
++    jmp .index_complete
+++
++}
+     jsr array_parameter_shape
+ .subscript:
+     jsr parse_array_subscript
+@@ -295,6 +302,9 @@
+     lda array_origin_hi,x
+     ldy array_origin_lo,x
+ .origin:
++!if public_array_callers {
++parse_array_subscript_origin:
++}
+     pha
+     tya
+     pha
+--- a/src/asmemit.asm
++++ b/src/asmemit.asm
+@@ -17,7 +17,11 @@
+ .preflight:
+     jsr asm_macro_prepass
+ +   ldx #1
++!if public_array_callers {
++    jsr load_asm_encoder_after_macros
++} else {
+     jsr load_asm_seed
++}
+     bit assembly_source
+     bmi .validate
+     lda body_count
+--- a/src/asmlayout.asm
++++ b/src/asmlayout.asm
+@@ -217,8 +217,10 @@
+     cpx #$ff
+     bne -
+     jsr asm_clear_relaxations
++!if public_array_callers = 0 {
+     jsr start_asm_abi
+     inc asm_abi_loaded
++}
+     rts
+ 
+ asm_clear_relaxations:
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -705,23 +705,3 @@
+     inx
+     bne .page_sum
+     rts
+-
+-
+-image_page = validation_work
+-object_code_page = image_page+1
+-last_rts = object_code_page+1
+-next_operand = last_rts+2
+-operand_page = next_operand+2
+-opcode = operand_page+1
+-canonical_low = opcode+1
+-canonical_high = canonical_low+1
+-export_checks = canonical_high+1
+-export_pages = export_checks+1
+-next_entry = export_pages+1
+-validation_work_end = next_entry+2
+-
+-!source "src/linkvalidate.asm"
+-
+-
+-runnable_slots: !byte 0
+-checksum: !word 0
+--- /dev/null
++++ b/src/cachelayout.asm
+@@ -0,0 +1,12 @@
++image_page = validation_work
++object_code_page = image_page+1
++last_rts = object_code_page+1
++next_operand = last_rts+2
++operand_page = next_operand+2
++opcode = operand_page+1
++canonical_low = opcode+1
++canonical_high = canonical_low+1
++export_checks = canonical_high+1
++export_pages = export_checks+1
++next_entry = export_pages+1
++validation_work_end = next_entry+2
+--- a/src/editcache.asm
++++ b/src/editcache.asm
+@@ -10,12 +10,19 @@
+ }
+ 
+ seed_editor_cache:
+-    ; Boot has already sent the common seed to REU. Decode Edit from
+-    ; the launch image and change only its temporary destination.
++    ; The deeper resident loan can reuse the cold Edit seed's CPU bytes.
++!if public_array_callers {
++    ldx #phase_edit
++    jsr overlay_descriptor
++}
+     lda #<boot_stream
+     sta dma_c64
+     lda #>boot_stream
+     sta dma_c64+1
++!if public_array_callers {
++    lda #$91
++    jsr dma
++}
+     lda #<editor_boot_stage
+     sta boot_stream
+     lda #>editor_boot_stage
+--- a/src/linker.asm
++++ b/src/linker.asm
+@@ -1041,7 +1041,14 @@
+ 
+ link_error_reason: !byte 0
+ 
+-!source "src/cache.asm"
++!if public_array_callers = 0 {
++    !source "src/cache.asm"
++}
++!source "src/cachelayout.asm"
++!source "src/linkvalidate.asm"
++
++runnable_slots: !byte 0
++checksum: !word 0
+ 
+ pending_slot: !byte 0
+ pending_extension: !byte 0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -6,6 +6,8 @@
+ !if host_seed_file & (hosted = 0) { !error "the cold seed file uses the ReadyOS launch disk" }
+ !ifndef public_array_wire { public_array_wire = 0 }
+ !ifndef public_array_native { public_array_native = 0 }
++!ifndef public_array_callers { public_array_callers = 0 }
++!if public_array_callers & (public_array_native = 0) { !error "public-array callers require the hosted source tool" }
+ !if public_array_native & ((hosted & public_array_wire) = 0) { !error "native public arrays require the ReadyOS shape tool" }
+ public_array_state = $40
+ !if hosted & public_array_wire & (host_resident_snapshot = 0) { !error "hosted array shapes require the resident tool shadow" }
+@@ -222,6 +224,7 @@
+ term_strided_pointer = 10
+ term_string_character = 11
+ term_string_mixed_compare = 18
++term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+ max_expression_depth = 8
+@@ -437,7 +440,11 @@
+     asm_macro_map_seed_reu = (asm_macro_map_snapshot_ram-$1000-readyos_tail) & $ffff
+     ; Macro text is temporary. The launcher saves the live resident
+     ; CPU pages over this app-bank scratch when the app suspends.
+-    asm_macro_library_reu = $2a00
++    !if public_array_callers {
++        asm_macro_library_reu = $6200
++    } else {
++        asm_macro_library_reu = $2a00
++    }
+     asm_macro_backup_reu = $5800
+     asm_initializer_reu = $6e00
+     !if disk_snapshot_ram+disk_seed_capacity+asm_owned_token_bytes > host_high_stage { !error "assembly tools cross ReadyOS high staging" }
+@@ -713,7 +720,9 @@
+ !if hosted {
+     !if asm_macro_map_reu < host_mid_reu+host_mid_bytes { !error "macro map overlaps saved mid-RAM tools" }
+     !if asm_macro_map_reu+asm_macro_text_bytes > host_banked_reu { !error "macro map overlaps saved banked tools" }
+-    !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_abi_snapshot_ram-$1000 { !error "macro libraries overlap the first saved tool" }
++    !if public_array_callers = 0 {
++        !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_abi_snapshot_ram-$1000 { !error "macro libraries overlap the first saved tool" }
++    }
+ } else {
+     !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_macro_text_reu { !error "macro libraries overlap expansion output" }
+ }
+@@ -727,6 +736,9 @@
+ asm_layout_packed_ram = asm_layout_end-asm_layout_token_bytes
+ asm_abi_ram = buffer_ram+buffer_bytes
+ asm_abi_end = term_archive_ram
++!if public_array_callers {
++    !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_abi_end-$1000 { !error "macro libraries exceed the inactive ABI loan" }
++}
+ asm_abi_packed_ram = asm_abi_end-asm_abi_token_bytes
+ asm_owned_ram = statement_kind
+ asm_owned_end = extended_ram
+@@ -1481,6 +1493,7 @@
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+ !if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
++!if object_typed_pointer+2*(term_public_array_getter-term_pointer_read) <> object_public_array { !error "public array getter version is out of order" }
+ parse_helpers_size = end_parse_helpers-seed_parse_helpers
+ !if parse_helpers_ram+parse_helpers_size > parse_helpers_end { !error "extra parser code overlaps compiler scratch" }
+ !if (<boot_stage)|(<boot_upper_stage) { !error "cold staging must be page aligned" }
+@@ -1669,10 +1682,17 @@
+ seed_public_array_compiler:
+ !pseudopc public_array_compiler_ram {
+     !source "src/publicarraycompile.asm"
++    !if public_array_callers {
++        !source "src/publicarraycallers.asm"
++    }
+ }
+ end_public_array_compiler:
+ public_array_compiler_bytes = end_public_array_compiler-seed_public_array_compiler
+-!if public_array_compiler_ram+public_array_compiler_bytes > read_object { !error "public array compiler crosses the DLL reader loan" }
++!if public_array_callers {
++    !if public_array_compiler_ram+public_array_compiler_bytes > array_payload_start { !error "public array compiler crosses live initializer routines" }
++} else {
++    !if public_array_compiler_ram+public_array_compiler_bytes > read_object { !error "public array compiler crosses the DLL reader loan" }
++}
+ !if public_array_compiler_reu+public_array_compiler_bytes > host_resident_end-$1000 { !error "public array compiler exceeds resident shadow backing" }
+ !if host_resident_stage < boot_stream { !error "resident restoration clobbers the cold bootstrap" }
+ }
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -191,6 +191,10 @@
+     cmp #':'
+     beq .qualified_store
+     inc qualified_statement
++!if public_array_callers {
++    cmp #'['
++    beq .indirect_jump
++}
+     bne .call
+ .qualified_store:
+     jsr qualified_variable_type
+@@ -260,7 +264,11 @@
+     beq .pointer_store
+     cpy #'['
+     bne .procedure
++!if public_array_callers {
++    jsr array_store_named_term
++} else {
+     jsr array_store_term
++}
+     jmp .save
+ .pointer_store:
+     jsr pointer_store_term
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -906,23 +906,11 @@
+     jmp record_read_operand
+ +
+     jsr qualified_tail
+-    lda expression_type
+-    cmp #type_procedure
+-    beq +
+-    jsr peek
+-    cmp #'('
+-    beq +
+-    jsr qualified_variable_type
+-    bcs +
+-    jsr require_operand_type
+-    jsr qualified_variable_id
+-    stx value
+-    lda #0
+-    sta value+1
+-    lda #term_variable
+-    rts
+-+
+-    jmp qualified_subscript_call
++!if public_array_callers {
++    jmp qualified_name_operand
++} else {
++    !source "src/qualifiedoperand.asm"
++}
+ .used:
+     jsr lookup_used_routine
+     bcc typed_call_operand
+--- /dev/null
++++ b/src/publicarraycallers.asm
+@@ -0,0 +1,176 @@
++public_array_index = $ff
++
++; The typed caller has already accounted for the two physical words.
++!zone public_array_parse
++check_public_array_actual:
++    sta .expected
++    jsr name
++    jsr peek
++    cmp #'.'
++    beq +
++    jmp parse_unqualified_array_argument
+++   jsr qualified_tail
++    jsr prepare_public_array
++    cmp #type_word
++    lda #signature_array
++    bcc +
++    ora #signature_array_word
+++   cmp .expected
++    bne .bad
++    jsr public_array_getter_term
++    jsr single_term_argument
++    jmp public_array_span_argument
++
++parse_public_array_store_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr prepare_public_array
++    ldx #public_array_index
++    jmp array_store_resolved
++
++prepare_public_array:
++    lda ident
++    ora #$80
++    sta ident
++    jsr qualified_signature
++    bcs .bad
++    tax
++    and #signature_type_mask
++    bne .bad
++    stx public_array_marker
++    txa
++    jsr compile_gate_descriptor
++    sta .span
++    txa
++    and #1
++    sta .span+1
++    txa
++    and #$fe
++    cmp #$50
++    beq .byte
++    cpx #$60
++    bne .bad
++    lda #type_word
++    bne .key
++.byte:
++    lda #type_byte
++.key:
++    pha
++    jsr reserve_call_key
++    sta .getter_key
++    sty .getter_key+1
++    pla
++    rts
++.bad:
++    jmp syntax_at_name
++
++public_array_span_argument:
++    lda .span
++    sta value
++    lda .span+1
++    sta value+1
++    jmp array_literal_argument
++
++public_array_getter_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    lda .getter_key
++    ldy .getter_key+1
++    sta value
++    sty value+1
++    lda public_array_marker
++    sta actual_signature
++    jsr seal_reserved_call
++    lda #term_public_array_getter
++    ldx #0
++    jmp save_term
++.expected: !byte 0
++public_array_marker: !byte 0
++.span: !word 0
++.getter_key: !word 0
++
++public_array_write_flag:
++    lda #$80
++    sta value+1
++    asl
++    sta value
++    jsr array_literal
++    ldx term_count
++    dex
++    dex
++    jmp end_argument_at_x
++
++; Add the write bit to the owner handle only for stores.
++; The provider always receives a span and a normalized subscript.
++public_array_provider_arguments:
++    lda actual_signature
++    and #4
++    pha
++    jsr public_array_getter_term
++    jsr single_term_argument
++    pla
++    beq +
++    jsr public_array_write_flag
+++   jsr public_array_span_argument
++    jmp parse_public_array_subscript
++
++parse_public_array_subscript:
++    lda public_array_marker
++    lsr
++    lsr
++    tax
++    dex
++    jsr typed_shape_registry_read
++    eor #$ff
++    clc
++    adc #1
++    tay
++    txa
++    eor #$ff
++    adc #0
++    jmp parse_array_subscript_origin
++
++parse_public_array_read:
++    jsr prepare_public_array
++    jsr require_operand_type
++    ora #2*4
++    ldx #public_array_index
++    jmp array_call
++
++array_store_named_term:
++    lda qualified_statement
++    bne parse_public_array_store_jump
++    jmp array_store_term
++parse_public_array_store_jump:
++    jmp parse_public_array_store_term
++
++; The term kind carries the hidden name bit without expanding call keys.
++unpack_public_array_key:
++    jsr unpack_call_key
++    lda term_kind,x
++    cmp #term_public_array_getter
++    bne .done
++    lda decoded_call_key+8
++    ora #$80
++    sta decoded_call_key+8
++.done:
++    rts
++
++; State keys were copied before preflight. Macro text no longer needs
++; the REU pages used by the bankless assembler's buffer backup.
++load_asm_encoder_after_macros:
++    lda var_count
++    beq .load_encoder
++    jsr start_asm_abi
++    inc asm_abi_loaded
++.load_encoder:
++    ldx #1
++    jmp load_asm_seed
++
++!zone qualified_name_operand
++qualified_name_operand:
++    !source "src/qualifiedoperand.asm"
+--- a/src/publicarraytrailer.asm
++++ b/src/publicarraytrailer.asm
+@@ -1,6 +1,21 @@
+ ; The first word is already emitted. Recover the source lower bound
+ ; from the owner's stored negated origin and append it as a word.
++!zone emit_public_array_lower
+ emit_public_array_lower:
++!if public_array_callers {
++    cmp #typed_body_marker
++    bcs .local
++    lsr
++    lsr
++    tax
++    dex
++    sty .cursor+1
++    jsr typed_shape_registry_read
++.cursor:
++    ldy #0
++    jmp .append
++.local:
++}
+     lsr
+     lsr
+     sec
+@@ -18,6 +33,7 @@
+     sbc array_origin_hi,x
+     tax
+     pla
++.append:
+     jsr put
+     txa
+     jmp put
+--- /dev/null
++++ b/src/qualifiedoperand.asm
+@@ -0,0 +1,23 @@
++    lda expression_type
++    cmp #type_procedure
++    beq +
++    jsr peek
++!if public_array_callers {
++    cmp #'['
++    bne .scalar_state
++    jmp parse_public_array_read
++.scalar_state:
++}
++    cmp #'('
++    beq +
++    jsr qualified_variable_type
++    bcs +
++    jsr require_operand_type
++    jsr qualified_variable_id
++    stx value
++    lda #0
++    sta value+1
++    lda #term_variable
++    rts
+++
++    jmp qualified_subscript_call
+--- a/src/reachability.asm
++++ b/src/reachability.asm
+@@ -84,7 +84,11 @@
+     lda term_high,x
+     tay
+     lda term_low,x
++!if public_array_callers {
++    jsr unpack_public_array_key
++} else {
+     jsr unpack_call_key
++}
+     ldy import_saved_y
+ intern_key:
+     sty import_saved_y
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -2,7 +2,11 @@
+ ; work variables are local to a Build, Run, or Disk operation.
+ !if public_array_wire {
+     !if public_array_native {
+-        host_resident_token_bytes = $cf0
++        !if public_array_callers {
++            host_resident_token_bytes = $12e0
++        } else {
++            host_resident_token_bytes = $cf0
++        }
+     } else {
+         host_resident_token_bytes = $860
+     }
+--- a/src/recordinitrows.asm
++++ b/src/recordinitrows.asm
+@@ -65,6 +65,7 @@
+ single_term_argument:
+     ldx term_count
+     dex
++end_argument_at_x:
+     lda term_count
+     sta argument_end,x
+     rts
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -149,7 +149,12 @@
+ !zone parse_array_argument
+ parse_array_argument:
+     sta .expected
++!if public_array_callers {
++    jmp check_public_array_actual
++parse_unqualified_array_argument:
++} else {
+     jsr name
++}
+     jsr lookup_parameter
+     bcs .variable
+     jsr array_parameter_type
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -475,6 +475,9 @@
+     !source "src/sourcesetup.asm"
+ host_resident_begin:
+ }
++!if public_array_callers {
++    !source "src/cache.asm"
++}
+ !source "src/providers.asm"
+ !source "src/variables.asm"
+ !source "src/scan.asm"
+@@ -495,18 +498,26 @@
+ !source "src/stringreference.asm"
+ !source "src/updatesource.asm"
+ !source "src/branches.asm"
+-!if host_resident_snapshot {
+-host_resident_end:
+-    !source "src/readyos_resident.asm"
+-}
+-!if public_array_native {
+-    !source "src/provider_state.asm"
+-    !source "src/sourcepagingstate.asm"
+-}
++!if public_array_callers {
+ !source "src/relocations.asm"
+ !source "src/bodysummary.asm"
+ !source "src/importpack.asm"
+ !source "src/arithmetic.asm"
++}
++!if host_resident_snapshot {
++host_resident_end:
++    !source "src/readyos_resident.asm"
++}
++!if public_array_native {
++    !source "src/provider_state.asm"
++    !source "src/sourcepagingstate.asm"
++}
++!if public_array_callers = 0 {
++!source "src/relocations.asm"
++!source "src/bodysummary.asm"
++!source "src/importpack.asm"
++!source "src/arithmetic.asm"
++}
+ 
+ fail:
+     sta last_error

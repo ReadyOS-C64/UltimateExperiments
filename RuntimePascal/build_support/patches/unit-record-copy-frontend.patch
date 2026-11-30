@@ -1,0 +1,137 @@
+--- a/src/counters.asm
++++ b/src/counters.asm
+@@ -1,18 +1,16 @@
+ ; State and Far use fixed entry points. Their code installs at boot.
++near_next:
++    inc near_counter
++    bne near_read
++    inc near_counter+1
+ near_read:
+     lda near_counter
+-    ldx near_counter+1
+-    rts
+-near_next:
+-    inc near_counter
+-    bne +
+-    inc near_counter+1
+-+   lda near_counter
+     ldx near_counter+1
+     rts
+ far_read:
+     lda #$91
+     jsr far_transfer
++read_far_count:
+     lda far_counter
+     ldx far_counter+1
+     rts
+@@ -24,7 +22,5 @@
+     inc far_counter+1
+ +   lda #$90
+     jsr far_transfer
+-    lda far_counter
+-    ldx far_counter+1
+-    rts
++    jmp read_far_count
+ end_far_next:
+--- a/src/stringcopy.asm
++++ b/src/stringcopy.asm
+@@ -48,6 +48,10 @@
+     and #7
+     ora #>array_upper_ram
+     sta .destination_page+1
++    lda wide_array_mode
++    lsr
++    cmp #array_record_copy/2
++    beq .record_copy
+ .header:
+     lda $ffff
+     cmp .source_capacity
+@@ -70,8 +74,9 @@
+     cmp .destination_capacity
+     beq +
+     bcs .range
++.copy_count:
+ +   tay
+-    iny                         ; include the length byte
++    iny                         ; include the final byte
+ .destination_page:
+     ldx #$ff
+ .read:
+@@ -91,6 +96,13 @@
+     jmp .read
+ .done:
+     rts
++.record_copy:
++    ldy last_error
++    bne .range
++    lda .source_capacity
++    cmp .destination_capacity
++    bne .range
++    beq .copy_count
+ 
+ .source_capacity: !byte 0
+ .destination_capacity: !byte 0
+--- /dev/null
++++ b/src/unitrecordcopy.asm
+@@ -0,0 +1,61 @@
++; Unit records use packed storage. Lower a checked copy to one wide
++; Array call so the emitted code does not grow with the field count.
++!zone parse_unit_record_assignment
++!if hosted {
++select_unit_record_assignment:
++    lda var_kinds,x
++    and #var_record_array
++}
++parse_unit_record_assignment:
++    cmp #var_record
++    beq +
++    jmp syntax
+++   jsr expect_assignment
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr .term
++    pla
++    tax
++    jsr finish_statement_terms
++    lda #stmt_call
++    rts
++.term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr .arguments
++    lda #term_record_copy
++    ldx #0
++    jmp save_term
++.arguments:
++    jsr name
++    jsr lookup_routine_local
++    bcc .bad
++    jsr lookup_record_variable
++    bcc .bad
++    ldx array_reference_id
++    ldy destination
++    lda array_origin_lo,x
++    cmp array_origin_lo,y
++    bne .bad
++    stx .source
++    ldy #18*8                    ; Array.WriteXB
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    ldx destination
++    lda #array_record_copy
++    jsr append_owned_aggregate_shape
++    ldx .source
++    lda #0
++    jsr append_owned_aggregate_shape
++    jmp finish_string_arguments
++.bad:
++    jmp syntax_at_name
++.source: !byte 0

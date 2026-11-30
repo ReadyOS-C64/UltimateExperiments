@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Editor, shell, and status codes · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Editor, shell, and status codes"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#shell-keys">Shell keys</a></li><li><a href="#cursor-editor">Cursor editor</a></li><li><a href="#diagnostics">Diagnostics</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="editor.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="editor-shell-and-status-codes">Editor, shell, and status codes</h1>
+<p><a href="README.html">Reference home</a> · <a href="../tutorial/README.html">Tutorial</a></p>
+<p>Runtime Pascal keeps the source buffer, current DLL selection, and saved files as separate pieces of session state. Ctrl-D shows the current source and the selected unit. Use it when a result or error is surprising after switching between editor and shell.</p>
+<table>
+<thead>
+<tr>
+<th>What you have</th>
+<th>How to create it</th>
+<th>Where it lives</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Current source</td>
+<td>Type, open Edit, or F2 a SEQ file</td>
+<td>Editor buffer</td>
+</tr>
+<tr>
+<td>Registered DLL</td>
+<td>F1 Build, Ctrl-I Load DLL, or Ctrl-L Load Library</td>
+<td>Session directory and REU</td>
+</tr>
+<tr>
+<td>CPU execution image</td>
+<td>Run a registered unit</td>
+<td>Linked pages at the current placement</td>
+</tr>
+<tr>
+<td>Saved source</td>
+<td>F4 Save Source or Ctrl-K Update Source</td>
+<td>Commodore SEQ file</td>
+</tr>
+<tr>
+<td>Saved DLL</td>
+<td>Ctrl-O Save DLL or Ctrl-P Compact Save</td>
+<td>Canonical object in a Commodore SEQ file</td>
+</tr>
+</tbody></table>
+<h2 id="shell-keys">Shell keys</h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F1</td>
+<td>Build the current source and attempt publication. A successful build selects the published unit.</td>
+</tr>
+<tr>
+<td>F2</td>
+<td>Load a named source SEQ file.</td>
+</tr>
+<tr>
+<td>F3</td>
+<td>Run the first export of the selected DLL. It must take zero arguments.</td>
+</tr>
+<tr>
+<td>F4</td>
+<td>Save the current source to a new filename.</td>
+</tr>
+<tr>
+<td>F5</td>
+<td>Clear the source buffer. Registered DLLs stay available.</td>
+</tr>
+<tr>
+<td>F6</td>
+<td>Release all linked execution pages. Run restores required code from REU.</td>
+</tr>
+<tr>
+<td>F7</td>
+<td>Return to BASIC in standalone, or to the launcher with the retained session in ReadyOS.</td>
+</tr>
+<tr>
+<td>F8</td>
+<td>Select the next registered unit.</td>
+</tr>
+<tr>
+<td>Ctrl-B</td>
+<td>In ReadyOS, return to the launcher with the session retained for resume.</td>
+</tr>
+<tr>
+<td>Ctrl-D</td>
+<td>Show source filename or untitled state, edit status, and the selected DLL.</td>
+</tr>
+<tr>
+<td>Ctrl-E</td>
+<td>Open the cursor editor.</td>
+</tr>
+<tr>
+<td>Ctrl-F</td>
+<td>Prompt for a named export in the selected DLL and read its scalar arguments.</td>
+</tr>
+<tr>
+<td>Ctrl-G</td>
+<td>Open Edit at the latest source diagnostic byte, when one is available.</td>
+</tr>
+<tr>
+<td>Ctrl-I</td>
+<td>Load one compiled DLL. Register its dependencies first.</td>
+</tr>
+<tr>
+<td>Ctrl-K</td>
+<td>Update the named source file using a SEQ replacement.</td>
+</tr>
+<tr>
+<td>Ctrl-L</td>
+<td>Load a compiled root and resolve any missing saved dependencies.</td>
+</tr>
+<tr>
+<td>Ctrl-O</td>
+<td>Save the selected DLL in its full supported disk form.</td>
+</tr>
+<tr>
+<td>Ctrl-P</td>
+<td>Save the selected DLL in compact form when its one-page payload fits in 128 bytes and the required padding is zero.</td>
+</tr>
+<tr>
+<td>Ctrl-R</td>
+<td>Release just the selected DLL&#39;s linked execution pages.</td>
+</tr>
+<tr>
+<td>Ctrl-U</td>
+<td>Unload the selected DLL. Its slot becomes reusable when no other registered unit imports it.</td>
+</tr>
+<tr>
+<td>Ctrl-W</td>
+<td>List registered DLLs, their code residency, and the current selection marker <code>&gt;</code>.</td>
+</tr>
+<tr>
+<td>Ctrl-Y</td>
+<td>Reload the named source file. Confirm with Y if the current source was edited. N or RUN/STOP keeps the buffer.</td>
+</tr>
+</tbody></table>
+<h3 id="running-a-named-export">Running a named export</h3>
+<p>Press Ctrl-F in the shell, type the export name, and press Return. Enter each scalar argument as one to four hexadecimal digits. For example, enter <code>ADD</code> followed by <code>0100</code> for an export with one word argument. The signature determines its result width. Hex input uses the digits alone, such as <code>2A</code>.</p>
+<p>Run accepts the arguments that the prompt can construct. Declared array references, string references, and other managed reference paths call through source-level routines, where the compiler can build and check the descriptor. A blank response or RUN/STOP cancels before execution. Ctrl-F runs one named export, so the next F3 again uses the first export.</p>
+<h2 id="cursor-editor">Cursor editor</h2>
+<p>The editor shows 23 text rows, uses 40-column visual wrapping, and displays the caret&#39;s hexadecimal source-byte offset in the footer. Press Ctrl-E from the shell to enter it.</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Action in Edit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Left, Right</td>
+<td>Move one source byte.</td>
+</tr>
+<tr>
+<td>Up, Down</td>
+<td>Move one visual row, clamping to the next row&#39;s available columns.</td>
+</tr>
+<tr>
+<td>HOME</td>
+<td>Move to byte zero.</td>
+</tr>
+<tr>
+<td>SHIFT-HOME</td>
+<td>Move to the end of the source.</td>
+</tr>
+<tr>
+<td>Printable input</td>
+<td>Insert at the caret.</td>
+</tr>
+<tr>
+<td>Return</td>
+<td>Insert a line break.</td>
+</tr>
+<tr>
+<td>DEL</td>
+<td>Delete the preceding byte.</td>
+</tr>
+<tr>
+<td>Ctrl-E or RUN/STOP</td>
+<td>Return to the shell with edits retained.</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>Build and return to Edit. Success keeps the caret, while a source diagnostic moves it to the reported position.</td>
+</tr>
+<tr>
+<td>F3</td>
+<td>Run the selected DLL and return to Edit with its result or error in the footer.</td>
+</tr>
+<tr>
+<td>Ctrl-F</td>
+<td>Find a case-insensitive query of up to 16 printable bytes.</td>
+</tr>
+<tr>
+<td>Ctrl-N</td>
+<td>Find the next occurrence, or open Find when there is no retained query.</td>
+</tr>
+<tr>
+<td>Ctrl-G</td>
+<td>Move to the current source diagnostic.</td>
+</tr>
+<tr>
+<td>Ctrl-K</td>
+<td>Update the named source file and return to the same source offset.</td>
+</tr>
+<tr>
+<td>Other shell action keys</td>
+<td>Return to the shell and dispatch the selected action.</td>
+</tr>
+</tbody></table>
+<p>Find starts at the caret. Find Next starts after it, so it can find overlapping matches. Both wrap at the end of the buffer. DEL edits the query, Return commits it, and RUN/STOP closes the prompt. An empty submission keeps the previous query. A miss reports <code>NOT FOUND</code> and leaves the caret in place. The query survives Build, Run, and ReadyOS resume. ReadyOS reconstructs the editor&#39;s viewport and row offsets from the retained caret after a Run because Run borrows that workspace.</p>
+<h3 id="source-files">Source files</h3>
+<p>Use filenames up to 16 characters. Accepted name characters include ASCII letters, digits, period, hyphen, and underscore. Use the C64 left-arrow key to enter an underscore. F2 and F4 prompt for the filename and Return submits it. RUN/STOP cancels the prompt. Standalone uses IEC drive 8. ReadyOS uses its configured storage drive, falling back to 8.</p>
+<p>F4 uses a fresh filename. Ctrl-K writes the replacement as <code>+RP.NEW</code>, renames the prior file to <code>+RP.BAK</code>, installs the new file under the original name, and removes the backup after success. A reserved-name collision preserves the preexisting file. If an interrupted update leaves a temporary or backup SEQ file, inspect it before choosing which contents to restore.</p>
+<p>Source offsets are bytes in the normalized buffer, including comments, line breaks, and long visual wraps. The on-screen offset is hexadecimal. Source files loaded through the disk path are SEQ text.</p>
+<h3 id="saved-dlls-and-reu">Saved DLLs and REU</h3>
+<p>An <code>.RPD</code> file contains generated 6510 code plus its declarations, import information, relocations and initial values as needed. Code release retains the registered DLL and its session state. A new load from disk creates a publication using the saved initializers. The code can run at a different CPU address because the linker binds it to the current session. Use compiled files from sources you trust.</p>
+<p>Ctrl-L looks for missing dependencies on the same disk under <code>UNIT.RPD</code>. The requested file becomes selected after successful publication. Existing dependencies keep their state. A load failure reports the name being processed, which can be a dependency. A source Build is a separate command. Register its providers before compiling.</p>
+<h2 id="diagnostics">Diagnostics</h2>
+<table>
+<thead>
+<tr>
+<th>On screen</th>
+<th>First thing to check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>PUBLISHED</code></td>
+<td>F1 completed publication. Ctrl-D confirms the selected unit and current source.</td>
+</tr>
+<tr>
+<td><code>RESULT $xx</code> or <code>RESULT $xxxx</code></td>
+<td>A byte or word result in hexadecimal. A Boolean result displays <code>$00</code> or <code>$01</code>.</td>
+</tr>
+<tr>
+<td><code>PROCEDURE COMPLETE</code> in shell or <code>COMPLETED</code> in Edit</td>
+<td>The selected procedure returned successfully.</td>
+</tr>
+<tr>
+<td><code>LINKED RAM RELEASED</code></td>
+<td>Pressing F3 restores the selected dependency set from REU.</td>
+</tr>
+<tr>
+<td><code>ERROR $xx yyyy</code></td>
+<td>Read the two-digit code. When the build has a source location, <code>yyyy</code> gives its byte offset.</td>
+</tr>
+<tr>
+<td><code>IMPORT UNIT.SYMBOL</code></td>
+<td>Check the provider&#39;s registration, exported symbol, complete signature, and dependency direction.</td>
+</tr>
+<tr>
+<td><code>SIGNATURE MISMATCH</code></td>
+<td>Compare declared argument and result types, reference or value mode, and aggregate shape or Record identity.</td>
+</tr>
+<tr>
+<td><code>EXPECTED EXPORT</code></td>
+<td>A replacement must retain the existing export&#39;s position and compatible signature.</td>
+</tr>
+</tbody></table>
+<p>Ctrl-G takes you to the latest source diagnostic. Build from the shell for the full binding message. Run and module selection keep that position available until an edit, load, clear, or another Build. Compiler errors from macro expansion can include a definition location while Ctrl-G takes you to the invocation. A disk or REU cache operation can report an object error without a source offset.</p>
+<p>The runtime reports the first error from a Run. Its checked providers may reject the faulting write, while effects that already occurred can remain visible. For diagnosis, rerun a small example with fresh state or add an explicit status check where the operation returns one.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning and recovery</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>$01</code></td>
+<td>REU or host allocation, mapping, or checked compiler stock unavailable. Check REU mode and the complete disk package.</td>
+</tr>
+<tr>
+<td><code>$02</code></td>
+<td>Source syntax or static type error, including invalid Assembly syntax. Use Ctrl-G.</td>
+</tr>
+<tr>
+<td><code>$03</code></td>
+<td>Source, table, object, directory, or cache capacity exceeded. Check the failing stage and reduce the relevant resource.</td>
+</tr>
+<tr>
+<td><code>$04</code></td>
+<td>Unavailable or incompatible import, incompatible replacement exports, or a dependency cycle. Read the additional shell message.</td>
+</tr>
+<tr>
+<td><code>$05</code></td>
+<td>No selected published DLL. Build, load, or select one.</td>
+</tr>
+<tr>
+<td><code>$06</code></td>
+<td>Invalid cached DLL or a direct gate whose provider is inactive. Reload a trusted valid object or use normal Run.</td>
+</tr>
+<tr>
+<td><code>$07</code></td>
+<td>A detectable recursive local call graph.</td>
+</tr>
+<tr>
+<td><code>$08</code></td>
+<td>The selected entry needs arguments or a typed call site, or the named-export hexadecimal input is invalid.</td>
+</tr>
+<tr>
+<td><code>$09</code></td>
+<td>Heap space or handle slots exhausted.</td>
+</tr>
+<tr>
+<td><code>$0A</code></td>
+<td>Invalid, stale, or freed Heap handle.</td>
+</tr>
+<tr>
+<td><code>$0B</code></td>
+<td>Allocation size or Heap byte range outside the block.</td>
+</tr>
+<tr>
+<td><code>$0C</code></td>
+<td>Source disk or DOS I/O error. Check the selected drive, file and SEQ type.</td>
+</tr>
+<tr>
+<td><code>$0D</code></td>
+<td>Unsupported source text or empty save buffer.</td>
+</tr>
+<tr>
+<td><code>$0E</code></td>
+<td>The requested source filename already exists.</td>
+</tr>
+<tr>
+<td><code>$0F</code></td>
+<td>Buffer access outside its 512-byte extent.</td>
+</tr>
+<tr>
+<td><code>$10</code></td>
+<td>Zero divisor in <code>div</code> or <code>mod</code>, during a Build for constant expressions or at runtime for live values.</td>
+</tr>
+<tr>
+<td><code>$11</code></td>
+<td>Another registered unit imports the selected DLL. Unload its callers first.</td>
+</tr>
+<tr>
+<td><code>$12</code></td>
+<td>Update or Reload requested for an untitled source.</td>
+</tr>
+<tr>
+<td><code>$13</code></td>
+<td>Ctrl-F could not find the named export in the selected unit.</td>
+</tr>
+<tr>
+<td><code>$14</code></td>
+<td>Ambiguous unqualified call through <code>uses</code>. Qualify it with its unit.</td>
+</tr>
+<tr>
+<td><code>$15</code></td>
+<td>A listed <code>uses</code> unit is unavailable at Build time. Register it.</td>
+</tr>
+<tr>
+<td><code>$16</code></td>
+<td>Array shape or index, string index or capacity, or checked byte value outside its valid range.</td>
+</tr>
+<tr>
+<td><code>$17</code></td>
+<td>Invalid pointer access, such as dereferencing <code>nil</code>.</td>
+</tr>
+<tr>
+<td><code>$18</code></td>
+<td>Insufficient 6510 stack space or a runtime temporary allocation guarded by the same status.</td>
+</tr>
+<tr>
+<td><code>$19</code></td>
+<td>Assembly construct outside the current implementation.</td>
+</tr>
+<tr>
+<td><code>$1A</code></td>
+<td>Signed ordinal range check failed. A checked out-of-range store keeps the prior value.</td>
+</tr>
+</tbody></table>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

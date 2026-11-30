@@ -1,0 +1,89 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -236,6 +236,7 @@
+ term_string_character = 11
+ term_string_mixed_compare = 18
+ term_string_expression = 21
++term_record_copy = 22
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+@@ -261,6 +262,7 @@
+ array_expression_next = array_expression_first+1
+ array_expression_compare = array_expression_first+2
+ array_string_copy = $80|array_string_copy_mode
++array_record_copy = $80|array_string_copy_mode|2
+ array_string_concat_first = $80|array_string_compare_mode|2
+ array_string_concat_next = array_string_concat_first+2
+ array_string_concat_last = array_string_concat_next+2
+@@ -333,7 +335,8 @@
+ object_public_array = 85
+ object_pointer_result = 87
+ object_string_expression = 89
+-object_typed_end = object_string_expression+2
++object_record_copy = 91
++object_typed_end = object_record_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -1432,9 +1435,6 @@
+ !pseudopc provider_ram {
+     !source "src/counters.asm"
+     !source "src/stringcopy.asm"
+-compiler_window_limit:
+-    inc term_paging
+-    jmp limit
+ }
+ end_counter_helpers:
+ !if provider_ram+end_counter_helpers-seed_counter_helpers > aggregate_declarations_ram { !error "counter helpers overlap aggregate declarations" }
+@@ -1569,6 +1569,7 @@
+ 
+ !if end_placement-seed_placement > $ff { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
++!if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+ !if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
+@@ -1806,6 +1807,7 @@
+ !pseudopc local_record_tool_ram {
+     !source "src/localrecordvalue.asm"
+     !source "src/framerecordcopy.asm"
++    !source "src/unitrecordcopy.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -175,7 +175,7 @@
+     beq .pointer
+     cmp #(var_array|var_string)
+     beq .string
+-    jmp syntax
++    jmp parse_unit_record_assignment
+ .borrowed_string:
+     stx destination
+     tay
+@@ -499,7 +499,9 @@
+     ldx statement_count
+     cpx #max_statements
+     bcc +
+-    jmp compiler_window_limit
++compiler_window_limit:
++    inc term_paging
++    jmp limit
+ +   sta statement_kind,x
+     lda term_count
+     sta statement_first,x
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -103,8 +103,9 @@
+ .done:
+     rts
+ 
+-; Append a private string's base with the mode in A, then its capacity.
++; Append a private aggregate's base with the mode in A, then its last byte.
+ append_string_shape:
++append_owned_aggregate_shape:
+     stx array_reference_id
+     sta value+1
+     lda array_base_hi,x

@@ -1,0 +1,7 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -109,3 +109,3 @@
+ !if hosted {
+-    asm_typed_parse_bytes = $5b+2*public_array_native-public_array_callers
++    asm_typed_parse_bytes = $57+2*public_array_native-public_array_callers
+     host_parse_reu = parse_helpers_ram-$1000

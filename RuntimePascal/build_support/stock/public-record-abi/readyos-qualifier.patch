@@ -1,0 +1,677 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -68,9 +68,11 @@
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+ array_gate_ram = $9f00        ; visible entry stubs bank in the helpers
+ compiler_high_ram = $b800     ; RAM under BASIC, visible only during a build
+-record_parameter_pages = 6
++record_parameter_pages = 7
++record_parameter_main_pages = record_parameter_pages-1
+ record_parameter_head_pages = 3
+ record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
++record_parameter_main_ram = record_parameter_ram+$100
+ parse_direct_pages = (record_parameter_ram-parse_source_arena)/$100
+ parse_tail_ram = record_parameter_ram-$100
+ parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+@@ -1114,6 +1116,14 @@
+ }
+ 
+ schema_tool_ram = $7400
++qualified_tool_ram = source_stage_extension
++qualified_object = term_archive_ram-$200
++qualified_tool_end = term_archive_ram
++qualified_stock_pages = 7
++qualified_cache_reu = $a900
++qualified_stock_stage = qualified_tool_end-qualified_stock_pages*$100
++qualified_candidate_reu = asm_initializer_reu
++!if qualified_tool_ram <> buffer_ram+$200 | qualified_tool_end <> $7e00 { !error "qualifier must borrow disposable source staging" }
+ schema_loan_pages = 6
+ schema_publisher_ram = $b100
+ schema_publisher_pages = 7
+@@ -2124,8 +2134,12 @@
+ !if local_record_array_ram <> near_vars | local_record_array_ram+local_record_array_bytes > module_names { !error "record array loan overlaps the DLL directory" }
+ local_record_app_tail_reu = gates-$1000+array_gate_packet_bytes
+ !if local_record_app_tail_reu < gates-$1000+array_gate_packet_bytes | local_record_app_tail_reu+local_record_app_tail_bytes > host_resident_begin-$1000 { !error "record stock exceeds the idle gate shadow" }
+-!if record_parameter_cache_reu+record_parameter_pages*$100 > comparison_parse_reu { !error "record parameter cache overlaps the comparison parser" }
+-!if record_parameter_cache_reu+record_parameter_pages*$100 > asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "record parameter cache exceeds native macro scratch" }
++record_qualifier_gateway_reu = asm_macro_map_reu+nested_record_pages*$100
++!if qualified_cache_reu < owned_local_record_reu+local_record_stock_bytes { !error "qualified cache overlaps owned Record stock" }
++!if qualified_cache_reu+qualified_stock_pages*$100 > body_archive_reu+(record_pointer_archive_slot+1)*body_archive_stride { !error "qualified cache overlaps the next routine archive" }
++!if record_qualifier_gateway_reu+$100 > frame_packed_reu { !error "qualifier gateway cache exceeds nested record backing" }
++!if record_parameter_cache_reu+record_parameter_main_pages*$100 > comparison_parse_reu { !error "record parameter cache overlaps the comparison parser" }
++!if record_parameter_cache_reu+record_parameter_main_pages*$100 > asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "record parameter cache exceeds native macro scratch" }
+ !if local_record_app_resident_reu < host_resident_end-$1000 | local_record_app_resident_reu+local_record_app_resident_bytes > macro_map_resident_reu { !error "record compiler stock overlaps the resident or its adjacent macro scratch" }
+ !if local_record_app_shell_reu < host_shell_end-$1000 | local_record_app_shell_reu+local_record_app_shell_bytes > macro_map_shell_reu { !error "record compiler stock overlaps shell or macro scratch" }
+ !if local_record_app_gap_reu < macro_map_shell_reu+$100 | local_record_app_gap_reu+local_record_app_gap_bytes > host_dispatch_begin-$1000 { !error "record compiler stock overlaps macro scratch or dispatcher" }
+@@ -2205,7 +2219,7 @@
+ }
+ end_comparison_parse:
+ comparison_parse_bytes = end_comparison_parse-seed_comparison_parse
+-!if record_parameter_ram+record_parameter_pages*$100 <> comparison_parse_ram { !error "record parameter tool overlaps comparison parsing" }
++!if record_parameter_main_ram+record_parameter_main_pages*$100 <> comparison_parse_ram { !error "record parameter tool overlaps comparison parsing" }
+ !if parse_direct_pages < 1 | parse_direct_pages > source_extension_pages { !error "invalid Parse source window" }
+ !if comparison_parse_ram < array_data_ram { !error "comparison parser is outside the private array arena" }
+ comparison_cold_stage = buffer_ram
+--- a/src/declarations.asm
++++ b/src/declarations.asm
+@@ -45,6 +45,7 @@
+ .next:
+     jsr begin_type_declaration
+     +punctuation '='
++record_qualifier_type_hook:
+     jsr read_type_declaration
+     jsr finish_named_declaration
+     jsr declaration_separator
+@@ -62,6 +63,7 @@
+     jsr lookup_routine
+     bcc .duplicate
+     lda declaration_count
++record_import_declaration_floor = *+1
+     cmp #max_named_declarations
+     bcc +
+     jmp limit
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -57,6 +57,7 @@
+     stx parse_sp
+     lda #>source
+     sta source_read+2
++record_qualifier_reset_hook:
+     jsr park_compiler_tables
+ !if public_pointer {
+     jsr load_public_pointer_tools
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -11,6 +11,7 @@
+     dex
+     bpl -
+     jsr name
++record_qualifier_key_hook:
+     jsr lookup_named_declaration
+     bcs .unknown
+     lda declaration_types,x
+--- a/src/recorddecl.asm
++++ b/src/recorddecl.asm
+@@ -24,6 +24,7 @@
+     jsr find_record_field
+     bcc .duplicate
+     ldx record_field_count
++record_import_field_floor = *+1
+     cpx #record_field_bytes
+     beq .limit
+     ldy #7
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -78,6 +78,9 @@
+     +record_patch record_result_lvalue_hook,$4c,parse_record_result_lvalue
+     +record_patch record_result_handle_hook,$20,parse_pointer_handle_with_record
+     +record_patch record_interface_end_hook,$20,note_public_record_bound
++    +record_patch record_qualifier_reset_hook,$20,reset_qualified_parse
++    +record_patch record_qualifier_key_hook,$20,lookup_record_or_named_type
++    +record_patch record_qualifier_type_hook,$20,read_qualified_type_declaration
+     !byte 0
+ record_parameter_hooks_end:
+ !if record_parameter_hooks_end-record_extra_hooks > $ff { !error "parameter hooks exceed one byte" }
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -53,7 +53,7 @@
+     rts
+ .descriptors:
+     !word local_record_tool_ram,record_workspace_reu,record_workspace_head
+-    !word local_record_tool_ram+record_workspace_head,record_workspace_tail_reu,local_record_tool_bytes-record_workspace_head
++    !word local_record_tool_ram+record_workspace_head,record_workspace_tail_reu,record_workspace_tail_capacity
+     !word local_record_array_ram,local_record_array_backup_reu,local_record_array_bytes
+     !word local_record_frame_ram,local_record_frame_backup_reu,local_record_frame_bytes
+ .end:
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -8,11 +8,14 @@
+     jsr fail
+     jmp finish_record_pascal_build
+ .parse:
++    lda #0
++    sta record_qualifier_loaded
+     jsr swap_record_parse_hooks
+     jsr parse_loaded
+     jsr restore_copy_path
+     php
+     pha
++    jsr reset_qualified_limits
+     jsr swap_record_parse_hooks
+     jsr restore_nested_record_tool
+     pla
+@@ -107,3 +110,20 @@
+     +record_patch record_result_emit_hook,$4c,emit_local_call_operand
+     !byte 0
+ 
++
++record_qualifier_loaded: !byte 0
++qualified_declaration_open: !byte 0
++reset_qualified_parse:
++    ldx #0
++    stx qualified_declaration_open
++    dex
++    stx schema_public_bound
++    jsr reset_qualified_limits
++    jmp park_compiler_tables
++
++reset_qualified_limits:
++    lda #max_named_declarations
++    sta record_import_declaration_floor
++    lda #record_field_bytes
++    sta record_import_field_floor
++    rts
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPW,S"
++.name: !text "RPCMPX,S"
+ .end_name:
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -22,6 +22,11 @@
+     lda #$91
+     jsr dma
+     jsr check_parameter_tail
++    bcs .miss
++    jsr qualifier_gateway_stage
++    lda #$91
++    jsr dma
++    jsr check_qualifier_gateway
+     bcs .miss
+     lda #>nested_record_cache_reu
+     jsr nested_record_transfer
+@@ -121,7 +126,7 @@
+     bcs .finish
+     lda #$90
+     jsr dma
+-    ldx #>(nested_record_ram+(record_parameter_pages-record_parameter_head_pages)*$100)
++    ldx #>(nested_record_ram+(record_parameter_main_pages-record_parameter_head_pages)*$100)
+     jsr read_nested_record_pages
+     bcs .finish
+     tya
+@@ -131,6 +136,16 @@
+     bcs .finish
+     lda #$90
+     jsr dma
++    ldx #>(nested_record_ram+$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    tya
++    bne .bad
++    jsr qualifier_gateway_stage
++    jsr check_qualifier_gateway
++    bcs .finish
++    lda #$90
++    jsr dma
+     ldx #>(nested_record_ram+nested_record_pages*$100)
+     jsr read_nested_record_pages
+     bcs .finish
+@@ -142,60 +157,12 @@
+     sec
+ .finish:
+     jmp close_record_stock
+-.name: !text "RPNESTW,S"
++.name: !text "RPNESTX,S"
+ .end_name:
+ 
+-open_record_stock:
+-    jsr $ffbd
+-    jsr host_source_drive
+-    lda #2
+-    tay
+-    jsr $ffba
+-    jsr $ffc0
+-    bcs +
+-    ldx #2
+-    jmp $ffc6
+-+   rts
+-
+-close_record_stock:
+-    php
+-    jsr $ffcc
+-    lda #2
+-    jsr $ffc3
+-    plp
+-    rts
+-!zone read_nested_record_pages
+ read_nested_record_pages:
+     lda #>nested_record_ram
+-read_record_pages_at:
+-    stx .end_page+1
+-    sta .store+2
+-    lda #0
+-    sta .offset
+-.next:
+-    jsr $ffcf
+-    ldx .offset
+-.store:
+-    sta nested_record_ram,x
+-    jsr $ffb7
+-    tay
+-    inc .offset
+-    bne .continue
+-    inc .store+2
+-    ldx .store+2
+-.end_page:
+-    cpx #0
+-    beq .last
+-.continue:
+-    tya
+-    beq .next
+-    sec
+-    rts
+-.last:
+-    clc
+-    rts
+-.offset: !byte 0
+-
++    jmp read_record_pages_at
+ 
+ ; Native Emit and the launcher may reuse the macro-map pages. Check
+ ; the pinned seal and the complete bytes before executing warm stock.
+@@ -251,18 +218,45 @@
+ parameter_tail_stage:
+     lda #>(record_parameter_cache_reu+record_parameter_head_pages*$100)
+     ldx #>nested_record_ram
+-    ldy #record_parameter_pages-record_parameter_head_pages
++    ldy #record_parameter_main_pages-record_parameter_head_pages
+     jmp nested_record_select
+ 
+ swap_parameter_stock:
+-    ldx #>record_parameter_ram
++    ldx #>record_parameter_main_ram
+     jsr select_parameter_stock
+     lda #$92
++    jsr dma
++    ldx #>record_parameter_ram
++    jsr select_qualifier_gateway
++    lda #$92
+     jmp dma
++
++qualifier_gateway_stage:
++    ldx #>nested_record_ram
++select_qualifier_gateway:
++    lda #>record_qualifier_gateway_reu
++    ldy #1
++    jmp nested_record_select
++
++!zone check_qualifier_gateway
++check_qualifier_gateway:
++    lda nested_record_ram+$fe
++qualifier_gateway_sum = *+1
++    cmp #0
++    bne .bad
++    lda nested_record_ram+$ff
++qualifier_gateway_rolling = *+1
++    cmp #0
++    bne .bad
++    ldx #>(nested_record_ram+$100)
++    jmp check_record_packet
++.bad:
++    sec
++    rts
+ 
+ select_parameter_stock:
+     lda #>record_parameter_cache_reu
+-    ldy #record_parameter_pages
++    ldy #record_parameter_main_pages
+     jmp nested_record_select
+ 
+ !zone check_parameter_stock
+@@ -272,7 +266,7 @@
+     bne .first
+ check_parameter_tail:
+     ldy #record_parameter_head_pages
+-    ldx #record_parameter_pages-1
++    ldx #record_parameter_main_pages-1
+ .first:
+     sty .page_index+1
+     stx .last+1
+@@ -317,5 +311,5 @@
+     rts
+ 
+ ; The checked base stock pins each page in its transfer order.
+-parameter_file_sums: !fill record_parameter_pages,0
+-parameter_file_rolling: !fill record_parameter_pages,0
++parameter_file_sums: !fill record_parameter_main_pages,0
++parameter_file_rolling: !fill record_parameter_main_pages,0
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -14,6 +14,8 @@
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+     !source "src/recordhooks.asm"
++    !source "src/recordstockio.asm"
++    !if * > qualified_tool_ram { !error "qualifier overwrites its live file reader" }
+     !source "src/localrecordvalue.asm"
+     !source "src/localarray.asm"
+     !source "src/localarrayinitializer.asm"
+@@ -25,7 +27,6 @@
+     !source "src/packedcomparisonparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/recordresultemit.asm"
+-    !source "src/localrecordroutes.asm"
+     !source "src/loadnestedrecord.asm"
+     !source "src/schemapublishload.asm"
+ }
+@@ -87,13 +88,21 @@
+ !if record_copy_path_bytes > record_copy_packet_pages*$100-2 { !error "record selector exceeds its checked packet" }
+ 
+ seed_record_parameter_tool:
+-!pseudopc record_parameter_ram {
++!pseudopc record_parameter_main_ram {
+     !source "src/recordparameters.asm"
+     !source "src/recordparameterhooks.asm"
+     !source "src/recordresults.asm"
+     !source "src/recordresultselector.asm"
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpathselect.asm"
++    !source "src/localrecordroutes.asm"
+ }
+ end_record_parameter_tool:
+-!if end_record_parameter_tool-seed_record_parameter_tool > record_parameter_pages*$100 { !error "record parameter code exceeds its checked packet" }
++!if end_record_parameter_tool-seed_record_parameter_tool > record_parameter_main_pages*$100 { !error "record parameter code exceeds its checked packet" }
++
++seed_record_qualifier_gateway:
++!pseudopc record_parameter_ram {
++    !source "src/qualifiedgateway.asm"
++}
++end_record_qualifier_gateway:
++!if end_record_qualifier_gateway-seed_record_qualifier_gateway > $fe { !error "qualifier gateway exceeds its checked page" }
+--- /dev/null
++++ b/src/recordstockio.asm
+@@ -0,0 +1,50 @@
++open_record_stock:
++    jsr $ffbd
++    jsr host_source_drive
++    lda #2
++    tay
++    jsr $ffba
++    jsr $ffc0
++    bcs +
++    ldx #2
++    jmp $ffc6
+++   rts
++
++close_record_stock:
++    php
++    jsr $ffcc
++    lda #2
++    jsr $ffc3
++    plp
++    rts
++!zone read_record_pages_at
++read_record_pages_at:
++    stx .end_page+1
++    sta .store+2
++    lda #0
++    sta .offset
++.next:
++    jsr $ffcf
++    ldx .offset
++.store:
++    sta nested_record_ram,x
++    jsr $ffb7
++    tay
++    inc .offset
++    bne .continue
++    inc .store+2
++    ldx .store+2
++.end_page:
++    cpx #0
++    beq .last
++.continue:
++    tya
++    beq .next
++    sec
++    rts
++.last:
++    clc
++    rts
++.offset: !byte 0
++
++
+--- /dev/null
++++ b/src/qualifiedgateway.asm
+@@ -0,0 +1,147 @@
++; Gateway lives with the parameter helpers, outside the exchanged Record
++; pages. Its writable state lives in the Record front.
++read_qualified_type_declaration:
++    inc qualified_declaration_open
++    jsr read_type_declaration
++    dec qualified_declaration_open
++    rts
++
++!zone lookup_record_or_named_type
++lookup_record_or_named_type:
++    jsr peek
++    cmp #'.'
++    beq .qualified
++    jmp lookup_named_declaration
++.qualified:
++    bit schema_public_bound
++    bmi .unknown
++    lda assembly_source
++    bne .unknown
++    jsr qualified_tail
++    jsr swap_qualified_tool
++    lda record_qualifier_loaded
++    bne .invoke
++    jsr load_qualified_stock
++    bcs .io
++    inc record_qualifier_loaded
++.invoke:
++    jsr qualified_tool_ram
++    jmp .return
++.io:
++    lda #err_source_io
++.return:
++    php
++    pha
++    txa
++    pha
++    jsr swap_qualified_tool
++    pla
++    tax
++    pla
++    plp
++    bcc .found
++    cmp #err_syntax
++    beq .unknown
++    jmp abort
++.unknown:
++    sec
++    rts
++.found:
++    stx lookup_index
++    rts
++
++!zone swap_qualified_tool
++swap_qualified_tool:
++    lda #>qualified_tool_ram
++    sta dma_c64+1
++    lda #>(record_workspace_reu+qualified_tool_ram-local_record_tool_ram)
++    ldy #>((local_record_tool_ram+record_workspace_head)-qualified_tool_ram)
++    jsr .transfer
++    lda #>(local_record_tool_ram+record_workspace_head)
++    sta dma_c64+1
++    lda #>record_workspace_tail_reu
++    ldy #>record_workspace_tail_capacity
++.transfer:
++    jsr prepare_snapshot_pages
++    lda #$92
++    jmp dma
++
++; The owned compiler bank can retain the checked packed bytes across
++; Build and launcher suspend. Bankless compilation reads once per Build.
++!zone load_qualified_stock
++load_qualified_stock:
++    ldx parser_helpers_bank
++    inx
++    beq .disk
++    lda #$91
++    jsr transfer_qualified_cache
++    jsr check_qualified_stock
++    bcc .decode
++.disk:
++    jsr read_qualified_file
++    bcs .done
++    ldx parser_helpers_bank
++    inx
++    beq .decode
++    lda #$90
++    jsr transfer_qualified_cache
++.decode:
++    jmp unpack_staged_block
++.done:
++    rts
++
++transfer_qualified_cache:
++    pha
++    lda #>qualified_cache_reu
++    jsr source_reu_setup
++    lda #>qualified_stock_stage
++    sta dma_c64+1
++    lda #qualified_stock_pages
++    sta dma_len+1
++    pla
++    jmp dma
++
++!zone read_qualified_file
++read_qualified_file:
++    lda #.name_end-.name
++    ldx #<.name
++    ldy #>.name
++    jsr open_record_stock
++    bcs .close
++    lda #>qualified_stock_stage
++    ldx #>qualified_tool_end
++    jsr read_record_pages_at
++    bcs .close
++    cpy #$40
++    bne .bad
++    jsr check_qualified_stock
++.close:
++    jmp close_record_stock
++.bad:
++    sec
++    bcs .close
++.name: !text "RPTYPE,S"
++.name_end:
++
++!zone check_qualified_stock
++check_qualified_stock:
++    lda qualified_tool_end-2
++qualified_file_sum = *+1
++    cmp #0
++    bne .bad
++    lda qualified_tool_end-1
++qualified_file_rolling = *+1
++    cmp #0
++    bne .bad
++    lda #0
++    sta dma_c64
++    lda #>qualified_stock_stage
++    sta dma_c64+1
++    ldx #>qualified_tool_end
++    jsr checksum_through_page
++    bne .bad
++    clc
++    rts
++.bad:
++    sec
++    rts
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -739,14 +739,14 @@
+         r"\b(\w+)\s*=\s*\$(\w+)", path.read_text())}
+ 
+ 
+-def read_record_stock(image, layout, schema_publisher=None):
++def read_record_stock(image, layout, schema_publisher=None, schema_qualifier=None):
+     data = image.read_bytes()
+     symbols = read_symbols(layout)
+     sections = []
+     offset = 0
+     for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
+                  "local_frame_arguments", "nested_record_tool", "install_record_stock",
+-                 "record_copy_path", "record_parameter_tool"):
++                 "record_copy_path", "record_parameter_tool", "record_qualifier_gateway"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -755,11 +755,19 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    record, local, arrays, arguments, nested, installer, paths, parameters = sections
++    record, local, arrays, arguments, nested, installer, paths, parameters, gateway = sections
+     capacity = symbols["nested_record_pages"] * 256
+     nested = checked_header(nested, capacity, 0)
+     paths = checked_header(paths, symbols["record_copy_packet_pages"] * 256, 0)
+-    parameter_size = symbols["record_parameter_pages"] * 256
++    parameter_size = symbols["record_parameter_main_pages"] * 256
++    gateway = bytearray(gateway)
++    for label, value in (("qualified_file_sum", schema_qualifier[-2]),
++                         ("qualified_file_rolling", schema_qualifier[-1])):
++        offset = symbols[label] - symbols["record_parameter_ram"]
++        if not 0 <= offset < len(gateway):
++            raise ValueError("Qualified compiler seal lies outside its gateway")
++        gateway[offset] = value
++    gateway = checked_header(gateway, 256, 0)
+     if len(parameters) > parameter_size:
+         raise ValueError("Record parameter compiler exceeds its packet")
+     parameters = parameters.ljust(parameter_size, b"\0")
+@@ -773,6 +781,7 @@
+         "copy_path_file_sum": paths[-2:-1], "copy_path_file_rolling": paths[-1:],
+         "parameter_file_sums": bytes(low for low, _ in page_sums),
+         "parameter_file_rolling": bytes(high for _, high in page_sums),
++        "qualifier_gateway_sum": gateway[-2:-1], "qualifier_gateway_rolling": gateway[-1:],
+     }
+     if schema_publisher is not None:
+         checks.update(schema_file_sum=schema_publisher[-2:-1],
+@@ -782,7 +791,7 @@
+         if not 0 <= offset <= len(local) - len(checksum):
+             raise ValueError("Nested record checksum lies outside the compiler seed")
+         local[offset:offset + len(checksum)] = checksum
+-    return record, bytes(local), arrays, arguments, installer, paths + parameters + nested
++    return record, bytes(local), arrays, arguments, installer, paths + parameters + gateway + nested
+ 
+ 
+ def main():
+@@ -798,6 +807,7 @@
+     parser.add_argument("--frame-packed-seed", type=Path, required=True)
+     parser.add_argument("--record-schema-seed", type=Path)
+     parser.add_argument("--schema-publisher", type=Path)
++    parser.add_argument("--schema-qualifier", type=Path, required=True)
+     args = parser.parse_args()
+     symbols = read_symbols(args.symbols)
+     seed_file = None if args.seed_output is None else bytearray()
+@@ -813,7 +823,14 @@
+         if check_in_place(wire, stage, target) != code:
+             raise ValueError("Packed record compiler changes decoded bytes")
+         schema_publisher = checked_header(wire, symbols["schema_publisher_stock_pages"] * 256, 0)
+-    record_stock = read_record_stock(args.record_stock, args.record_symbols, schema_publisher)
++    qualifier = args.schema_qualifier.read_bytes()
++    qualifier_target = symbols["qualified_tool_ram"]
++    qualifier_stage = symbols["qualified_stock_stage"]
++    qualifier_wire = struct.pack("<H", qualifier_target) + pack_block(qualifier)
++    if check_in_place(qualifier_wire, qualifier_stage, qualifier_target) != qualifier:
++        raise ValueError("Packed qualified type compiler changes decoded bytes")
++    schema_qualifier = checked_header(qualifier_wire, 256 * symbols["qualified_stock_pages"], 0)
++    record_stock = read_record_stock(args.record_stock, args.record_symbols, schema_publisher, schema_qualifier)
+     packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file,
+                        comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes(),
+                                      frame_packed_seed=args.frame_packed_seed.read_bytes(),
+@@ -825,6 +842,7 @@
+         args.comparison_output.with_suffix(".nested").write_bytes(record_stock[-1])
+         if schema_publisher is not None:
+             args.comparison_output.with_suffix(".publish").write_bytes(schema_publisher)
++        args.comparison_output.with_suffix(".qualify").write_bytes(schema_qualifier)
+     if args.seed_output is not None:
+         args.seed_output.write_bytes(seed_file)
+     args.output.write_bytes(packed)

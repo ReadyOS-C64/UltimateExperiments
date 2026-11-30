@@ -1,0 +1,19 @@
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -94,7 +94,4 @@
+ +   jsr parse_known_local_call
+ .save:
+-    pha
+-    +punctuation '^'
+-    pla
+ save_pointer_call:
+     ldx #0
+@@ -124,6 +124,8 @@
+ .suffix:
+     cmp #'^'
+     beq .miss
++    cmp #'['
++    beq .miss
+     clc
+     rts
+ .open:

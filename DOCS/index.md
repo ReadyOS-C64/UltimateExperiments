@@ -75,6 +75,14 @@ A reconstructed dual-bank character ROM and Cyberpunk palette, explored across R
 
 [Explore C77 Cyberpunk 77](c77/index.md) · [Clean gallery](c77/screenshots/c77-cyberpunk-77-charrom/README.md) · [CRT gallery](c77/screenshots/c77-cyberpunk-77-crt/README.md)
 
+## Runtime Pascal
+
+Edit and compile Pascal and 6510 assembly directly on the C64. Publish relocatable DLLs, replace a provider while its caller stays registered, or load a saved dependency graph with Ctrl-L. The same disk supports standalone and ReadyOS.
+
+![Runtime Pascal loads a compiled caller on a fresh boot and displays RESULT $42](runtimepascal/screenshots/05-cold-library.png)
+
+[Explore Runtime Pascal](runtimepascal/index.md) · [Download the demo D81](downloads/runtimepascal-module-session.d81) · [Tutorial book](runtimepascal/tutorial/README.md) · [Language and editor reference](runtimepascal/reference/README.md)
+
 ## C64 LLM
 
 The Ultimate and REU editions run Tiny 2.1, C64PROGINFO, and English-to-Japanese translation in native 6502/6510 assembly. The BASIC Edition runs the C64PROGINFO model in interpreted Commodore BASIC V2.

@@ -1,0 +1,124 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1016,5 +1016,5 @@
+     !source "src/bootstrap.asm"
+     ; The reclaimed cold block ends before these permanent drive shims.
+-    !fill 10,0
++    !fill 1,0
+     !source "src/standalone-drive.asm"
+ cold_bootstrap_end:
+@@ -2107,4 +2107,22 @@
+ !if indexed_run_ram >= indexed_run_end { !error "indexed provider has no Run extent" }
+ !if frame_string_pair_reu+frame_string_pair_bytes > $10000 { !error "frame providers leave their REU bank" }
++; Bank zero carries the regular phases and DLL cache. In bank one the
++; checked schema compiler begins above this reserved Run-only packet.
++indexed_boot_stock_reu = $2000
++indexed_boot_activation = $080d
++!if indexed_boot_stock_reu+$200 > schema_qualifier_reu { !error "indexed stock overlaps the bank-one schema tools" }
++seed_indexed_gateway:
++!pseudopc indexed_boot_activation {
++    !source "indexed-run-seal.asm"
++    !source "src/indexed-run-checkout.asm"
++}
++end_indexed_gateway:
++!if indexed_boot_activation <> unpack_boot_block {
++    !error "the indexed gateway must replace the spent cold decoder"
++}
++!if indexed_boot_activation+end_indexed_gateway-seed_indexed_gateway > finish_cold_seed {
++    !error "indexed gateway overlaps the bootstrap completion"
++}
++
+ boot_manifest:
+ end_boot_manifest:
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -17,5 +17,6 @@
+     boot_run_support_head = boot_boolean_seed+1
+     boot_record_stock = boot_run_support_head+1
+-    boot_direct_seeds = boot_record_stock+1
++    boot_indexed_run_stock = boot_record_stock+1
++    boot_direct_seeds = boot_indexed_run_stock+1
+ }
+ !if hosted = 0 {
+@@ -131,4 +132,5 @@
+ }
+     jsr unpack_block             ; cold signature stock loader
++    jsr unpack_block             ; replace the spent cold decoder
+ }
+     ; Install the staged helper pages before the final record decode.
+@@ -268,5 +270,5 @@
+     !byte <(array_gate_packet_reu-readyos_tail),<(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte <boolean_tool_reu,<run_support_reu,<record_loader_reu
++    !byte <boolean_tool_reu,<run_support_reu,<record_loader_reu,<indexed_boot_stock_reu
+ }
+     !byte <tail_seed_reu
+@@ -288,5 +290,5 @@
+     !byte >(array_gate_packet_reu-readyos_tail),>(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte >boolean_tool_reu,>run_support_reu,>record_loader_reu
++    !byte >boolean_tool_reu,>run_support_reu,>record_loader_reu,>indexed_boot_stock_reu
+ }
+     !byte >tail_seed_reu
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -343,8 +343,6 @@
+ .ready:
+ indexed_activation_site:
+-    lda required_heap_providers
+-    and #provider_array_indexed
+-    bne provider_stock_failure
+-    clc
++    jmp activate_indexed_provider
++    !fill 5,0               ; retain the surrounding sealed phase addresses
+ .done:
+     rts
+--- a/src/bootmanifest.asm
++++ b/src/bootmanifest.asm
+@@ -52,3 +52,4 @@
+ !word array_image_ram, seed_record_parameter_tool, end_record_parameter_tool-seed_record_parameter_tool
+ !word frame_array_var_ram, seed_frame_array_var, frame_array_var_size
++!word indexed_boot_activation, seed_indexed_gateway, end_indexed_gateway-seed_indexed_gateway
+ }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -196,5 +196,5 @@
+ 
+ def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None, record_schema_seed=None, record_qualifier_seed=None, qualifier_cold=None,
+-              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None, detached_manifest=None):
++              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None, detached_manifest=None, indexed_run_stock=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+@@ -302,4 +302,5 @@
+     cpu_blocks = []
+     cold_reclaim = []
++    indexed_gateway = []
+     late_flow = []
+     late_parse = []
+@@ -510,4 +511,11 @@
+                         raise ValueError("Invalid native record schema seed")
+                     seeds += (record_schema_seed,)
++
++                if "boot_indexed_run_stock" in symbols:
++                    if len(seeds) != symbols["boot_indexed_run_stock"]:
++                        raise ValueError("Indexed Run stock is out of bootstrap order")
++                    if indexed_run_stock is None or len(indexed_run_stock) != 512:
++                        raise ValueError("Indexed Run bootstrap requires its 512-byte checked packet")
++                    seeds += (indexed_run_stock,)
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+@@ -558,4 +566,8 @@
+         if start == symbols.get("seed_signature_boot"):
+             signature_boot = (target, data)
++            continue
++
++        if start == symbols.get("seed_indexed_gateway"):
++            indexed_gateway.append((target, data))
+             continue
+         if start == symbols.get("seed_cold_reclaim"):
+@@ -599,4 +611,5 @@
+     if "seed_signature_boot" in symbols:
+         deferred.append(signature_boot)
++    deferred.extend(indexed_gateway)
+     for target, data in deferred:
+         block = struct.pack("<H", target) + pack_block(data)

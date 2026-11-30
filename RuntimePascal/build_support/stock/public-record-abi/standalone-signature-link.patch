@@ -1,0 +1,491 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -16,8 +16,7 @@
+     boot_boolean_seed = boot_asm_typed_seed+1
+     boot_run_support_head = boot_boolean_seed+1
+     boot_record_stock = boot_run_support_head+1
+-    boot_schema_seed = boot_record_stock+1
+-    boot_direct_seeds = boot_schema_seed+1
++    boot_direct_seeds = boot_record_stock+1
+ }
+ !if hosted = 0 {
+ ; The trailing block decodes in idle DLL RAM before the staged copies.
+@@ -130,6 +129,7 @@
+ !if pointer_postfix {
+     jsr unpack_block             ; stage high flow after the earlier input is spent
+ }
++    jsr unpack_block             ; cold signature stock loader
+ }
+     ; Install the staged helper pages before the final record decode.
+     lda #>boot_upper_stage
+@@ -184,10 +184,10 @@
+     jsr unpack_staged_block
+ }
+ }
++    !if hosted = 0 {
++        jmp seed_signature_stock
++    } else {
+     jsr seed_parser_helpers
+-!if hosted = 0 {
+-    jmp finish_cold_seed
+-} else {
+     jmp restore_seed_context
+ }
+ !if pointer_results | (hosted = 0) {
+@@ -226,20 +226,13 @@
+ !if hosted = 0 {
+     cpx #2
+     bcc +
++    cpx #boot_typed_seed+1
++    bcc .bank1
+     cpx #boot_standalone_library
+     beq .bank1
+     cpx #boot_asm_typed_seed
+-    beq .bank1
+-    cpx #boot_run_support_head
+-    beq .bank1
+-    cpx #boot_record_stock
+-    bcc .check_boolean
+-    cpx #boot_schema_seed+1
+-    bcc .bank1
+-.check_boolean:
+-    cpx #boot_boolean_seed
+-    beq .bank1
+-    cpx #boot_typed_seed+1
++    bcc +
++    cpx #boot_direct_seeds
+     bcs +
+ .bank1:
+     lda #1
+@@ -274,7 +267,7 @@
+     !byte <(boolean_tool_reu-readyos_tail)
+     !byte <(array_gate_packet_reu-readyos_tail),<(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte <boolean_tool_reu,<run_support_reu,<record_loader_reu,<schema_tool_reu
++    !byte <boolean_tool_reu,<run_support_reu,<record_loader_reu
+ }
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+@@ -294,7 +287,7 @@
+     !byte >(boolean_tool_reu-readyos_tail)
+     !byte >(array_gate_packet_reu-readyos_tail),>(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte >boolean_tool_reu,>run_support_reu,>record_loader_reu,>schema_tool_reu
++    !byte >boolean_tool_reu,>run_support_reu,>record_loader_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -363,7 +363,10 @@
+ object_owned_string_pointer = object_string_element_address+2
+ object_record_annex = object_owned_string_pointer+2
+ object_record_forwarded = object_record_annex+2
+-object_typed_end = object_record_forwarded+2
++object_record_signature = object_record_forwarded+2
++object_typed_end = object_record_signature+2
++record_signature_max_words = 62
++signature_kind_in_typed_abi = 1
+ record_schema_imported = 1
+ schema_tool_ram = $7400
+ schema_tool_reu = $8500
+@@ -377,6 +380,8 @@
+ schema_import_meta_reu = $7400
+ schema_tool_encode = schema_tool_ram+3
+ schema_tool_append = schema_tool_ram+6
++schema_tool_match = schema_tool_ram+9
++schema_signature_stage = schema_tool_ram+schema_tail_pages*$100
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -437,9 +442,11 @@
+ run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls-9
+ run_support_head_bytes = run_support_token_bytes-run_support_tail_bytes
+ heap_data_page = cache_extension_page + cache_extension_pages
+-heap_pages = 16
++schema_tail_pages = 4
++heap_pages = 16-schema_tail_pages
+ heap_slots = 8
+-far_var_data_page = heap_data_page + heap_pages
++schema_tail_reu = (heap_data_page+heap_pages)*$100
++far_var_data_page = heap_data_page + heap_pages+schema_tail_pages
+ reu_bytes = (far_var_data_page+1)*$100
+ !if hosted {
+ parser_helpers_reu = 0        ; separate ReadyOS app-owned bank
+@@ -565,7 +572,7 @@
+     } else {
+         typed_abi_reu = public_array_wire_reu
+     }
+-    typed_abi_token_bytes = $2c0+$20*public_pointer
++    typed_abi_token_bytes = $330
+     typed_abi_end = cache_move_stage+$200
+     typed_shape_registry_reu = $afc0
+ } else {
+@@ -573,7 +580,8 @@
+     typed_abi_token_bytes = $1a0
+     typed_abi_end = cache_move_stage
+ }
+-typed_registry_reu = typed_abi_reu+typed_abi_token_bytes
++typed_registry_reu = $54c0
++!if typed_abi_reu+typed_abi_token_bytes > typed_registry_reu { !error "typed ABI overlaps signature registry" }
+ typed_registry_bytes = max_modules*max_exports*2
+ !if public_pointer {
+     !if typed_registry_reu+typed_registry_bytes > asm_initializer_reu { !error "typed registry overlaps initializer backing" }
+@@ -974,6 +982,7 @@
+     * = $080d
+     !source "src/bootstrap_unpack.asm"
+     !source "src/bootstrap.asm"
++    !fill 8,0
+ cold_bootstrap_end:
+ standalone_comparison_ram:
+     !source "src/stringexpressionprobe.asm"
+@@ -1924,8 +1933,7 @@
+ fixup_id:
+     stx term_offset
+ fixup_read:
+-    lda object,y
+-    tax
++    ldx object,y
+     rts
+     !source "src/wordarraysource.asm"
+     !source "src/schemahandoff.asm"
+@@ -1933,6 +1941,12 @@
+ }
+ end_cold_reclaim:
+ cold_reclaim_tail = end_cold_reclaim-seed_cold_reclaim-$100
++seed_signature_boot:
++!pseudopc $6400 {
++    !source "src/signatureboot.asm"
++    !if * > asm_guard_ram { !error "signature boot loader overlaps the assembly verifier" }
++}
++end_signature_boot:
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+     !source "src/recordlayout.asm"
+@@ -2064,6 +2078,7 @@
+ }
+ !if hosted = 0 {
+ !word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
++!word seed_signature_stock, seed_signature_boot, end_signature_boot-seed_signature_boot
+ !word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
+ !word record_loader_ram, seed_record_stock_loader, record_stock_loader_bytes
+ !word array_image_ram, seed_record_parameter_tool, end_record_parameter_tool-seed_record_parameter_tool
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -366,6 +366,9 @@
+     beq .present
+     lda #err_reu
+     jmp fail
++.seed_failed:
++    sec
++    rts
+ .present:
+ !if hosted = 0 {
+     lda standalone_seeded
+@@ -375,6 +378,7 @@
+ !if hosted = 0 {
+     inc standalone_seeded
+ .seeded:
++    bmi .seed_failed
+ }
+     lda #$ff
+     sta active_overlay
+--- a/src/linker.asm
++++ b/src/linker.asm
+@@ -1118,7 +1118,6 @@
+     adc gate_index               ; 3 * index fits in a byte
+     adc #<gates
+     ldy #>gates
+-    bcc +
+-    iny
+-+   rts
++    rts
++!if >gates <> >(gates+max_modules*max_exports*3-1) { !error "export gates cross a page" }
+ gate_index: !byte 0
+--- a/src/schemahandoff.asm
++++ b/src/schemahandoff.asm
+@@ -3,22 +3,30 @@
+ !zone invoke_schema_tool
+ invoke_schema_tool:
+     sta .input_low+1
+-    stx .input_high+1
+     sty .call+1
+     jsr swap_schema_tool
+ .input_low:
+     lda #0
+-.input_high:
+-    ldx #0
+ .call:
+     jsr schema_tool_ram
+     php
+     pha
+-    txa
+-    pha
+     jsr swap_schema_tool
+-    pla
+-    tax
+     pla
+     plp
+     rts
++
++candidate_shape_lower:
++    ldy #3
++    lda (ptr),y
++    tax
++    dey
++    lda (ptr),y
++    rts
++
++compare_import_key:
++    pha
++    lda (aux),y
++    tay
++    pla
++    jmp compare_bound_signature
+--- a/src/schemaimage.asm
++++ b/src/schemaimage.asm
+@@ -3,7 +3,10 @@
+ record_schema_zp = $02
+ record_annex_zp = record_schema_zp+12
+ schema_zp_bytes = 20
+-record_schema_work = schema_tool_ram+$900
++record_signature_annex = 1
++signature_candidate = $02
++signature_root_pointer = $04
++record_schema_work = $81c0
+ record_annex_work = record_schema_work+$88
+ schema_encoded = object
+ 
+@@ -16,9 +19,11 @@
+ record_schema_parse_kind = var_record|type_byte
+ 
+ * = schema_tool_ram
+-    jmp validate_schema_payload
+-    jmp encode_schema_payload
+-    jmp append_schema_payload
++    jmp schema_validate_entry
++    jmp schema_encode_entry
++    jmp schema_append_entry
++    jmp schema_match_entry
++!source "src/schematailloan.asm"
+ record_schema_skip_compare = 1
+ !source "src/schema.asm"
+ !source "src/annex.asm"
+@@ -26,7 +31,18 @@
+ !source "src/encodeannex.asm"
+ !source "src/schemaowner.asm"
+ schema_saved_zp = schema_owner_name+record_schema_name_bytes
+-schema_extent = record_schema_other_length ; exact schema matching executes in a later phase
++schema_extent = record_schema_other_length
++signature_layout_work = schema_saved_zp+schema_zp_bytes
++!source "src/signaturekind.asm"
++!source "src/signaturelayout.asm"
++!source "src/signaturevalidate.asm"
++signature_layout_roots_lo = signature_validate_work_end
++signature_layout_roots_hi = signature_layout_roots_lo+16
++cache_span_work = signature_layout_roots_hi+16
++!source "src/cachespan.asm"
++signature_bind_work = cache_span_work_end
++!source "src/signaturebind.asm"
++!source "src/signaturehook.asm"
+ schema_length = annex_span
+ !source "src/schemaencodestage.asm"
+ 
+@@ -103,13 +119,27 @@
+     lda #0
+     rol
+     sta record_annex_forwarded
++    lda magic+2
++    cmp #object_record_signature
++    lda #0
++    rol
++    sta record_annex_signed
++    lda object_code_page
++    sta record_annex_code_page
+     lda schema_length
+     ldx schema_length+1
+-    jmp validate_record_annex
++    jsr validate_record_annex
++    bcs .bad
++    lda record_annex_signed
++    beq .ordinary
++    jmp validate_signature_groups
++.ordinary:
++    clc
++    rts
+ .bad:
+     sec
+     rts
+ 
+ schema_tool_code_end:
+ !if schema_tool_code_end > record_schema_work { !error "schema code overlaps its scratch" }
+-!if schema_saved_zp+schema_zp_bytes > schema_tool_ram+schema_loan_pages*$100 { !error "schema scratch exceeds the loan" }
++!if signature_bind_work_end > schema_tool_ram+(schema_loan_pages+schema_tail_pages)*$100 { !error "schema scratch exceeds its loan" }
+--- a/src/typedabi.asm
++++ b/src/typedabi.asm
+@@ -373,3 +373,5 @@
+ .bad:
+     sec
+     rts
++
++!source "src/signaturekind.asm"
+--- a/src/typedshapes.asm
++++ b/src/typedshapes.asm
+@@ -28,7 +28,13 @@
+     bcc .shape_invalid
+ +
+     cmp #max_shape_words+1
++    bcc .shape_words
++    ldx magic+2
++    cpx #object_record_signature
++    bcc .shape_invalid
++    cmp #record_signature_max_words+1
+     bcs .shape_invalid
++.shape_words:
+     tay
+     asl
+     asl
+@@ -66,6 +72,26 @@
+     cpx #$70
+     bcc .shape
+ .descriptor:
++    ldy magic+2
++    cpy #object_record_signature
++    bcc .ordinary_sig
++    pha
++    jsr typed_count_record_pointer_positions
++    pla
++    cpy #0
++    beq .ordinary_sig
++    tya
++    asl
++    asl
++    adc .next_marker
++    cmp .shape_end_marker
++    bcc .record_words
++    bne .bad_shape
++.record_words:
++    sta .next_marker
++    clc
++    bcc .shape_restore
++.ordinary_sig:
+     jsr typed_signature_check
+     bcs .shape_restore
+     cmp #pointer_result_byte
+--- a/src/typedpublish.asm
++++ b/src/typedpublish.asm
+@@ -22,6 +22,33 @@
+     sty .ordinal+1
+     lda meta+8,x
+     jsr candidate_signature
++    ldy magic+2
++    cpy #object_record_signature
++    bcc .ordinary_kind
++    cpx #$50
++    bcc .record_count
++    cpx #$70
++    bcc .ordinary_kind
++.record_count:
++    pha
++    jsr typed_count_record_pointer_positions
++    pla
++    cpy #0
++    beq .ordinary_kind
++    pha
++    txa
++    pha
++    inc .shapes
++    lda ptr+1
++    sec
++    sbc object_code_page
++    tax
++    lda ptr
++    jsr .store_shape
++    pla
++    tax
++    pla
++.ordinary_kind:
+ !if public_array_wire {
+     cpx #$50
+     bcc +
+@@ -67,6 +94,7 @@
+ .lower:
+     inc .shapes
+     jsr candidate_shape_lower
++.store_shape:
+     pha
+     txa
+     pha
+--- a/src/typedlink.asm
++++ b/src/typedlink.asm
+@@ -40,13 +40,6 @@
+     sec
+     bcs .return
+ 
+-compare_import_key:
+-    pha
+-    lda (aux),y
+-    tay
+-    pla
+-    jmp compare_bound_signature
+-
+ ; A is the published signature, X its gate. Y is the candidate field.
+ !zone compare_bound_signature
+ compare_bound_signature:
+@@ -70,6 +63,7 @@
+     sta compare_signature_right
+     stx compare_signature_right+1
+ .candidate:
++record_candidate_marker = *+1
+     lda #0
+     tay
+     and #signature_type_mask
+@@ -100,6 +94,13 @@
+         bcs .shape
+     }
+ }
++    ldy magic+2
++    cpy #object_record_signature
++    bcc .same
++    ldx .gate+1
++    ldy #<schema_tool_match
++    jmp invoke_schema_tool
++.same:
+     clc
+ .gate:
+     ldx #0
+@@ -148,13 +149,3 @@
+     lda (ptr),y
+     rts
+ 
+-!if public_array_wire {
+-; The shape's second word follows the descriptor just read.
+-candidate_shape_lower:
+-    ldy #3
+-    lda (ptr),y
+-    tax
+-    dey
+-    lda (ptr),y
+-    rts
+-}
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -520,6 +520,9 @@
+         if start in (symbols.get("seed_local_record_tool"), symbols.get("seed_frame_array_var"),
+                      symbols.get("seed_record_stock_loader"), symbols.get("seed_record_parameter_tool")):
+             continue
++        if start == symbols.get("seed_signature_boot"):
++            signature_boot = (target, data)
++            continue
+         if start == symbols.get("seed_cold_reclaim"):
+             cold_reclaim.append((target, data))
+             continue
+@@ -558,6 +561,8 @@
+         end = symbols["end_frame_array_var"] - origin
+         deferred.append((symbols["frame_array_var_ram"], raw[begin:end]))
+     deferred.extend(late_flow)
++    if "seed_signature_boot" in symbols:
++        deferred.append(signature_boot)
+     for target, data in deferred:
+         block = struct.pack("<H", target) + pack_block(data)
+         if unpack_stream_block(block, 2) != (data, len(block)):

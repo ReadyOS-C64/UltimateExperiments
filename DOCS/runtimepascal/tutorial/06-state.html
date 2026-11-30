@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>6. Keep state across edit, Build and Run · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 6. Keep state across edit, Build and Run"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#pick-near-far-or-local-storage">Pick near, far or local storage</a></li><li><a href="#use-session-counters-for-deliberate-sharing">Use session counters for deliberate sharing</a></li><li><a href="#hand-a-heap-block-between-dlls">Hand a heap block between DLLs</a></li><li><a href="#transfer-a-whole-buffer">Transfer a whole buffer</a></li><li><a href="#follow-the-command-through-memory">Follow the command through memory</a></li><li><a href="#decide-what-must-persist">Decide what must persist</a></li><li><a href="#exercises-and-checks">Exercises and checks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="06-state.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="6-keep-state-across-edit-build-and-run">6. Keep state across edit, Build and Run</h1>
+<p><a href="05-contracts.html">Previous chapter</a> · <a href="README.html">Workshop map</a> · <a href="07-assembly.html">Next chapter</a></p>
+<p>A source unit can own several kinds of data. A DLL can also borrow from another DLL or use a runtime service that outlives either. This chapter traces state through a normal Run, a code release, a compatible replacement and a cold start. You will finish with a practical explanation of what the overlays free up for your code.</p>
+<h2 id="pick-near-far-or-local-storage">Pick near, far or local storage</h2>
+<p>Build <a href="../examples/variables.pas">VARIABLES.PAS</a>. Its unit is <code>Vars</code>. The near word <code>count</code> increases by <code>$0100</code> on each call. The REU word <code>total</code> accumulates <code>count</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Count after action</th>
+<th>Total after action</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Build from source</td>
+<td><code>$0000</code></td>
+<td><code>$0000</code></td>
+</tr>
+<tr>
+<td>Run</td>
+<td><code>$0100</code></td>
+<td><code>$0100</code></td>
+</tr>
+<tr>
+<td>Run again</td>
+<td><code>$0200</code></td>
+<td><code>$0300</code></td>
+</tr>
+<tr>
+<td>F6, then Run</td>
+<td><code>$0300</code></td>
+<td><code>$0600</code></td>
+</tr>
+<tr>
+<td>F1, then Run from the new publication</td>
+<td><code>$0100</code></td>
+<td><code>$0100</code></td>
+</tr>
+</tbody></table>
+<p>Use a near word for state touched repeatedly when the speed and small storage cost matter. A <code>reu word</code> retains the same Pascal word operations and uses the REU-backed storage path. Its loads and stores can incur transfers. Use a routine local for a value whose lifetime ends when the call returns. Build <a href="../examples/locals.pas">LOCALS.PAS</a> and <a href="../examples/localuse.pas">LOCALUSE.PAS</a> for a local-frame comparison. The caller returns <code>$3416</code>, and running it again gets a fresh frame each time. Large local frames must also fit on the 6510 stack at the call site.</p>
+<p>Build <a href="../examples/shared.pas">SHARED.PAS</a> and <a href="../examples/shareuse.pas">SHAREUSE.PAS</a>. The interface of <code>Shared</code> publishes a REU word. <code>ShareUse</code> changes it by qualified name. The first two results are <code>$0100</code> and <code>$0200</code>. If you publish the same source for <code>Shared</code> again, its declared initial state comes back and the caller returns <code>$0100</code> on its next Run. State lives with the DLL that owns the declaration.</p>
+<h2 id="use-session-counters-for-deliberate-sharing">Use session counters for deliberate sharing</h2>
+<p>Build <a href="../examples/counter.pas">COUNTER.PAS</a> in a fresh runtime. <code>State.Next()</code> increments a word in CPU RAM, and <code>Far.Next()</code> increments a separate one in REU. Both words belong to the runtime session. The example adds their results.</p>
+<ul>
+<li>F3 twice gives <code>$0002</code> and <code>$0004</code>.</li>
+<li>F6 followed by F3 gives <code>$0006</code>.</li>
+<li>F1 rebuilds the same source. The next F3 gives <code>$0008</code>.</li>
+<li>A cold start, re-publish and F3 gives <code>$0002</code> again.</li>
+</ul>
+<p>On ReadyOS, F7 returns to the launcher and re-entering Runtime Pascal resumes the session. You can place this round trip between two of the Runs above. <code>State.Read()</code> and <code>Far.Read()</code> show the live counters without incrementing them. Runtime helper availability follows the reachable imports in the selected DLL&#39;s dependency graph. Declarations in validated but discarded private routines don&#39;t cause a Run to fetch helpers for them.</p>
+<h2 id="hand-a-heap-block-between-dlls">Hand a heap block between DLLs</h2>
+<p>Start from a cold session. Build and run <a href="../examples/heapalloc.pas">HEAPALLOC.PAS</a> for <code>$0101</code>. This is a handle to a new 513-byte block, whose slot and generation both happen to be 1 in this session. Build and run <a href="../examples/heapwrite.pas">HEAPWRITE.PAS</a>. It uses that known handle and writes <code>$1234</code> at byte offset 255. Build and run <a href="../examples/heapread.pas">HEAPREAD.PAS</a>. It reads back <code>$1234</code>. Try F6 and run the reader again to verify the heap is still present.</p>
+<pre><code class="language-text">heap handle  $0101
+             first page       second page
+             ...  [$34]       [$12]  ...
+offset            255          256           a single little-endian word
+</code></pre>
+<p>A real program keeps the returned handle and passes it to its clients as a word. These three lab units use the deterministic handle of a fresh session so you can try each DLL independently. Publishing the reader again has no effect on the heap block. Even publishing the allocator again leaves its earlier blocks alive. Another successful allocation selects free pages and a free handle slot of its own.</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Unit of each argument</th>
+<th>Successful reply</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Heap.Alloc(Size)</code></td>
+<td>Bytes of requested capacity</td>
+<td>Nonzero handle</td>
+</tr>
+<tr>
+<td><code>Heap.Write(Handle, Offset, Value)</code></td>
+<td>Handle, byte offset, word value</td>
+<td>Stored word</td>
+</tr>
+<tr>
+<td><code>Heap.Read(Handle, Offset)</code></td>
+<td>Handle, byte offset</td>
+<td>Loaded word</td>
+</tr>
+<tr>
+<td><code>Heap.Free(Handle)</code></td>
+<td>Handle</td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p>The signed heap holds 3 KiB on standalone and 1,792 bytes on ReadyOS. It allocates whole pages and checks the exact requested length. There can be up to eight live handles if the requested blocks fit. A 513-byte block takes three pages. A word access at offset 512 needs an additional byte and fails with <code>$0B</code>. A handle freed by <code>Heap.Free</code> gives <code>$0A</code> if reused. Allocation exhaustion gives <code>$09</code>. <a href="../examples/heapvars.pas">HEAPVARS.PAS</a> shows a single routine that keeps its own handle, writes and reads the block, and frees it before returning <code>$1234</code>.</p>
+<p>When checking errors, record the order of writes. Runtime helpers can report a Run error and execution can continue through the rest of an expression. Make an explicit decision about failure before using a returned zero as if it were a successful handle or before committing a series of writes.</p>
+<h2 id="transfer-a-whole-buffer">Transfer a whole buffer</h2>
+<p>Build <a href="../examples/bulk.pas">BULK.PAS</a>. Its first call does the following work.</p>
+<ol>
+<li>Allocates 768 bytes in the REU heap.</li>
+<li>Writes <code>$1234</code> at byte offset 255 in the calling DLL&#39;s private 512-byte buffer.</li>
+<li>Stashes the buffer into the heap starting at byte offset 127.</li>
+<li>Clears the word in the buffer, then fetches 512 bytes back to the start of the buffer.</li>
+<li>Reads offset 255, frees the block, and returns <code>$1234</code>.</li>
+</ol>
+<p>A <code>Buf.Read</code> or <code>Buf.Write</code> takes a byte offset between 0 and 510 for the full two-byte word. <code>Heap.Stash</code> and <code>Heap.Fetch</code> take a handle, a heap byte offset, and a count of 1–512 bytes. The count starts at the beginning of the private buffer. The owner is the DLL whose code contains the call, even when another DLL is selected in the shell. That rule lets two libraries use the same offsets independently.</p>
+<p>Standalone and compiler-backed ReadyOS page private buffers through one 512-byte working window. Bankless ReadyOS uses fixed CPU buffers. Caller code sees the same <code>Buf</code> operations in both profiles. F6 preserves a published DLL&#39;s buffer. A successful publication initializes its buffer. Write different values in two small units with the same <code>Buf</code> offsets to see the owner boundary.</p>
+<h2 id="follow-the-command-through-memory">Follow the command through memory</h2>
+<pre><code class="language-text">                 source text and editor cursor
+                 │ F1                         ▲ resume editing
+                 ▼                            │
+                 compiler passes    ───► canonical DLL in REU
+                 staged working data                 │
+                                                     │ link / restore
+                                                     ▼
+        F6 reclaims execution pages ◄──── linked Run closure in CPU RAM
+                                                     │
+                                                     ▼
+                                     near state, REU state, Heap and Buf
+</code></pre>
+<p>The editor, Build, and Run switch at command boundaries. Build uses separate parsing, emission and finalization work areas with overlays. The compiler can move intermediate records to REU when that backing is available. ReadyOS bankless mode uses more disk-supplied compiler pieces. Run restores the selected root and reachable DLLs and can use CPU regions freed by compiler or editor work. F6 releases linked code explicitly. It leaves the canonical object and compatible live state available for another Run. See the <a href="../architecture/README.html">runtime and ABI architecture</a> for the exact owner and phase boundaries.</p>
+<p>The measured signed placement pool is 11,776 eligible CPU bytes on standalone and compiler-backed ReadyOS, and 6,656 on bankless ReadyOS. Both have 4,608 fixed bytes, with 7,168 and 2,048 borrowed bytes respectively. This is placement capacity for Run as a whole. The session has eight published DLL slots, and each DLL&#39;s fixed payload has its own 511-byte limit shared by emitted code, scratch and initial images. A measured eight-unit example compiled 176 source lines with 3,406 bytes of DLL payload in the backed profile and 2,302 in the bankless compact variant. Source lines, object payload and peak resident execution space count different things. Use your actual closure and data sizes to plan a library.</p>
+<h2 id="decide-what-must-persist">Decide what must persist</h2>
+<table>
+<thead>
+<tr>
+<th>Lifetime</th>
+<th>Examples</th>
+<th>How to make it fresh</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>One call</td>
+<td>Frame locals and temporary values</td>
+<td>Return and call again.</td>
+</tr>
+<tr>
+<td>One published DLL instance</td>
+<td>Near or REU unit variables, private arrays and strings, private Buf contents</td>
+<td>Successfully publish or load a replacement with its initial state.</td>
+</tr>
+<tr>
+<td>One Runtime Pascal session</td>
+<td>Heap handles and data, State and Far counters</td>
+<td>Start a cold session. Free individual heap blocks sooner when finished.</td>
+</tr>
+<tr>
+<td>Across cold starts</td>
+<td>Saved SEQ source and saved RPD object files</td>
+<td>Update or replace the file on disk deliberately.</td>
+</tr>
+</tbody></table>
+<p>Saving the compiled object saves its code and declared initial image. A heap handle or mutable unit word is live state. Build a little save/load protocol around data with a separate lifetime if your application needs it.</p>
+<h2 id="exercises-and-checks">Exercises and checks</h2>
+<table>
+<thead>
+<tr>
+<th>Exercise</th>
+<th>Expected check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>After two <code>Vars</code> Runs, visit the ReadyOS launcher and return, then Run.</td>
+<td>The next result is <code>$0600</code> because the live near and REU variables resume.</td>
+</tr>
+<tr>
+<td>Change only <code>total</code> in <code>Vars</code> to start at <code>$1000</code>.</td>
+<td>A newly published DLL returns <code>$1100</code> and <code>$1300</code>. An F6 between the Runs preserves the running total.</td>
+</tr>
+<tr>
+<td>In the heap reader, change 255 to 512 for the same 513-byte block.</td>
+<td>Run reports <code>$0B</code>. Restore 255 and the reader still returns <code>$1234</code>.</td>
+</tr>
+<tr>
+<td>In Bulk, stash only 256 bytes and fetch only 256 bytes.</td>
+<td>Only the low byte at offset 255 survives the round trip. After the explicit zeroing in the middle, expect <code>$0034</code>.</td>
+</tr>
+</tbody></table>
+<p><a href="07-assembly.html">Next chapter</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

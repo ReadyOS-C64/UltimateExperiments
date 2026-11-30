@@ -1,0 +1,665 @@
+--- a/src/comparetool.asm
++++ b/src/comparetool.asm
+@@ -1,13 +1,15 @@
+ ; The DLL reader prefix is idle for the duration of Parse and Emit.
+ !zone loan_compiler_tool
+ loan_compiler_tool:
+-!if public_array_native {
++!if public_array_native & (public_pointer = 0) {
+     jsr swap_public_array_compiler
+ }
+     jsr swap_boolean_tool
++!if public_pointer = 0 {
+     lda #$90
+     ldx #phase_transfer_compare_backup
+     jsr transfer_phase_data
++}
+     ; Fetch the head last so the shared decoder sees the packet start.
+ !if host_resident_snapshot {
+     ldx #phase_transfer_compare_tail
+@@ -34,10 +36,15 @@
+ 
+ ; Successful builds and checksum failures both return the complete loan.
+ return_compiler_tool:
+-!if public_array_native {
++!if public_array_native & (public_pointer = 0) {
+     jsr swap_public_array_compiler
+ }
+     jsr swap_boolean_tool
++!if public_pointer {
++    lda #((>host_library_packet_ram)-$10)
++    ldy #>(library_disk_limit-host_library_packet_ram)
++    jmp restore_snapshot_packet
++} else {
+ !if host_resident_snapshot {
+     ldx #phase_transfer_compare_backup
+     jmp read_phase_data
+@@ -46,8 +53,9 @@
+     ldx #phase_transfer_compare_backup
+     jmp transfer_phase_data
+ }
++}
+ 
+-!if public_array_native {
++!if public_array_native & (public_pointer = 0) {
+ swap_public_array_compiler:
+     lda #$92
+     ldx #phase_transfer_public_array_compiler
+--- a/src/emittrailers.asm
++++ b/src/emittrailers.asm
+@@ -69,6 +69,16 @@
+     lda #0
+     jsr put
+ !if public_array_native {
++    !if public_pointer {
++        cmp #pointer_result_byte*16
++        bcc ++
++        lda #object_pointer_result
++        sta magic+2
++        bne +
++++
++        cmp #$70
++        bcs +
++    }
+     cmp #$50
+     bcc +
+     lda #8
+--- /dev/null
++++ b/src/loadpublicpointer.asm
+@@ -0,0 +1,11 @@
++!zone load_public_pointer_tools
++load_public_pointer_tools:
++    ldx #phase_transfer_public_array_compiler
++    jsr read_phase_data
++    ldx #>meta
++    jsr checksum_through_page
++    bne .damaged
++    jmp unpack_two_staged_blocks
++.damaged:
++    lda #err_reu
++    jmp abort
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -9,6 +9,8 @@
+ !ifndef public_array_callers { public_array_callers = 0 }
+ !ifndef pointer_results { pointer_results = 0 }
+ !ifndef pointer_postfix { pointer_postfix = 0 }
++!ifndef public_pointer { public_pointer = 0 }
++!if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+ !if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+ !if hosted & pointer_results & (public_array_callers = 0) { !error "hosted pointer results use the expanded compiler loan" }
+ !if public_array_callers & (public_array_native = 0) { !error "public-array callers require the hosted source tool" }
+@@ -322,7 +324,8 @@
+ object_state_reference = 81
+ object_string_mixed_compare = 83
+ object_public_array = 85
+-object_typed_end = object_string_mixed_compare+2+2*public_array_wire
++object_pointer_result = 87
++object_typed_end = object_string_mixed_compare+2+2*public_array_wire+2*public_pointer
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -335,8 +338,23 @@
+ type_word = 2
+ type_procedure = 3
+ ; Private header descriptors carry pointee width above the word result bits.
+-private_result_byte_pointer = type_byte*4+type_word
+-private_result_word_pointer = type_word*4+type_word
++; Public result nibbles leave 5 and 6 available for array shape tags.
++pointer_result_byte = type_byte*4+type_word+4*public_pointer
++pointer_result_word = type_word*4+type_word+4*public_pointer
++!macro pointer_result_width {
++    lsr
++    lsr
++    !if public_pointer { sbc #1 }
++}
++!macro encode_pointer_result {
++    asl
++    asl
++    !if public_pointer {
++        adc #type_word+4
++    } else {
++        ora #type_word
++    }
++}
+ boolean_type_flag = $80
+ type_boolean = boolean_type_flag|type_byte
+ constant_boolean = boolean_type_flag
+@@ -347,6 +365,8 @@
+ local_word_tag = $40
+ pointer_frame_tag = $40       ; use a frame slot for an owned handle in a pointer gate
+ pointer_call_tag = $20        ; compute an owned handle by calling a private body
++pointer_borrowed_call_tag = $30
++pointer_external_call_tag = $3f
+ max_relocs = 32
+ max_packed_relocs = 64
+ legacy_imports = 8
+@@ -485,7 +505,7 @@
+ }
+ asm_encoder_reu = (disk_seed_reu-asm_encoder_token_bytes) & $ffff
+ !if public_array_wire {
+-    typed_abi_token_bytes = $2a0
++    typed_abi_token_bytes = $2a0+$30*public_pointer
+     typed_abi_end = cache_move_stage+$200
+     !if hosted {
+         typed_abi_reu = asm_macro_control_reu+asm_macro_control_token_bytes
+@@ -896,6 +916,7 @@
+         !source "src/pointerpostfixprobe.asm"
+         !source "src/parsevarargument.asm"
+     }
++    !if public_pointer { !source "src/loadpublicpointer.asm" }
+     !if pointer_results & (public_array_callers = 0) {
+         !source "src/privatepointerresult.asm"
+     }
+@@ -1702,14 +1723,27 @@
+     !if public_array_callers {
+         !source "src/publicarraycallers.asm"
+         !if pointer_results {
+-            !source "src/privatepointerresult.asm"
++            !if public_pointer = 0 { !source "src/privatepointerresult.asm" }
+             !if pointer_postfix { !source "src/pointerpostfix.asm" }
+         }
+     }
+ }
+ end_public_array_compiler:
+ public_array_compiler_bytes = end_public_array_compiler-seed_public_array_compiler
+-!if pointer_postfix {
++!if public_pointer {
++    compare_tool_tail_reu = host_resident_end-$1000-compare_tool_tail_bytes
++    public_compiler_token_bytes = compare_tool_tail_reu-public_array_compiler_reu
++    public_compiler_stage = meta-public_compiler_token_bytes
++    !if public_compiler_stage < declaration_names { !error "compiler tools exceed inactive Parse staging" }
++seed_public_pointer_tool:
++    !pseudopc emitter_imports {
++        !source "src/privatepointerresult.asm"
++        !source "src/publicpointercall.asm"
++    }
++end_public_pointer_tool:
++    !if emitter_imports+end_public_pointer_tool-seed_public_pointer_tool > parse_lookup_ram { !error "pointer tool overlaps Parse lookup code" }
++}
++!if pointer_postfix & (public_pointer = 0) {
+     compare_tool_tail_reu = public_array_compiler_reu+public_array_compiler_bytes
+     !if compare_tool_tail_reu+compare_tool_tail_bytes > host_resident_end-$1000 { !error "comparison tail exceeds snapshot backing" }
+ }
+@@ -1718,7 +1752,9 @@
+ } else {
+     !if public_array_compiler_ram+public_array_compiler_bytes > read_object { !error "public array compiler crosses the DLL reader loan" }
+ }
+-!if public_array_compiler_reu+public_array_compiler_bytes > host_resident_end-$1000 { !error "public array compiler exceeds resident shadow backing" }
++!if public_pointer = 0 {
++    !if public_array_compiler_reu+public_array_compiler_bytes > host_resident_end-$1000 { !error "public array compiler exceeds resident shadow backing" }
++}
+ !if host_resident_stage < boot_stream { !error "resident restoration clobbers the cold bootstrap" }
+ }
+ 
+@@ -1776,6 +1812,9 @@
+ }
+ !if public_array_native {
+ !word public_array_compiler_ram, seed_public_array_compiler, public_array_compiler_bytes
++!if public_pointer {
++!word emitter_imports, seed_public_pointer_tool, end_public_pointer_tool-seed_public_pointer_tool
++}
+ }
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -61,8 +61,7 @@
+ .call_target:
+     jsr lookup_private_pointer_result
+     bcs .invalid
+-    lsr
+-    lsr
++    +pointer_result_width
+     bit .operation
+     bmi +
+     jsr match_pointer_type
+@@ -119,8 +118,18 @@
+     lda actual_signature
+     and #$81|pointer_address_signature|array_scalar_reference
+     eor #array_pointer_read|1
++!if public_pointer {
++    ldx array_reference_id
++    bmi .transported
++    cpx #pointer_borrowed_call_tag
++    bcc +
++    cpx #pointer_frame_tag
++    bcs +
++.transported:
++} else {
+     bit array_reference_id
+     bpl +
++}
+     ora #array_pointer_borrowed
+ +
+     sta value+1
+@@ -266,6 +275,7 @@
+ .owned:
+     jsr rewind_name
+ .capture:
++capture_public_pointer_result:
+     lda #<parse_pointer_term
+     ldy #>parse_pointer_term
+     ldx #array_pointer_capture
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -58,6 +58,9 @@
+     lda #>source
+     sta source_read+2
+     jsr park_compiler_tables
++!if public_pointer {
++    jsr load_public_pointer_tools
++}
+     lda #0
+     sta typed_parse_loaded
+     ldx #parse_reset_end-assembly_source-1
+@@ -204,7 +207,7 @@
+ 
+ ; Y is the next export record. Return X as its routine ID.
+ add_export:
+-!if pointer_results {
++!if pointer_results & (public_pointer = 0) {
+     jsr require_public_result
+ }
+     ldx m_exports
+@@ -301,7 +304,7 @@
+     lda declared_type
+ !if pointer_results {
+     ldy header_descriptor+1
+-    cpy #private_result_byte_pointer*16
++    cpy #pointer_result_byte*16
+     bcs +
+ }
+     and #(signature_type_mask|boolean_type_flag)
+@@ -560,7 +563,7 @@
+ 
+ !zone extern_decl
+ declare_external:
+-!if pointer_results {
++!if pointer_results & (public_pointer = 0) {
+     jsr require_public_result
+ }
+     jsr lookup_named_declaration
+@@ -907,6 +910,10 @@
+     bne -
+     lda extern_keys,y
+ typed_call_operand:
++!if public_pointer {
++    jmp parse_public_call_operand
++}
++typed_call_known:
+     pha
+     jsr qualified_typed_call
+     pla
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -29,7 +29,11 @@
+ }
+ !if public_array_native {
+ phase_transfer_public_array_compiler = *-phase_transfer_descriptors
++!if public_pointer {
++    !word public_compiler_stage,public_array_compiler_reu,public_compiler_token_bytes
++} else {
+     !word public_array_compiler_ram,public_array_compiler_reu,public_array_compiler_bytes
++}
+ }
+ phase_transfer_asm_initializer = *-phase_transfer_descriptors
+     !word array_initial_work, asm_initializer_reu
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -38,8 +38,7 @@
+ private_pointer_pointee:
+     jsr check_private_pointer_result
+     bcs +
+-    lsr
+-    lsr
++    +pointer_result_width
+     clc
+ +   rts
+ 
+@@ -47,13 +46,24 @@
+ prepare_pointer_call_gate:
+     pha
+     lda lookup_index
++!if public_pointer {
++    cmp m_exports
++    bcs +
++    ora #pointer_borrowed_call_tag
++    bne .tagged
+++
++}
+     ora #pointer_call_tag
++.tagged:
+     sta array_reference_id
+     pla
+     jmp prepare_pointer_operand
+ 
+ !zone parse_pointer_handle_call
+ parse_pointer_handle_call:
++!if public_pointer {
++    sta .call_tag+1
++}
+     and #max_bodies-1
+     sta lookup_index
+     lda expression_type
+@@ -76,12 +86,22 @@
+     pha
+     jsr reserve_term
+     jsr record_term_source
++!if public_pointer {
++.call_tag:
++    lda #0
++    cmp #pointer_external_call_tag
++    bne +
++    jsr parse_public_pointer_raw
++    jmp .save
+++
++}
+     ldx lookup_index
+     lda header_high,x
+     jsr compile_typed_result
+     sta expression_type
+     lda body_types,x
+     jsr parse_known_local_call
++.save:
+     ldx #0
+     jmp save_term
+ 
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -15,27 +15,36 @@
+     bne .invalid
+     inc header_typed
+     and #signature_type_mask
+-    asl
+-    asl
+-    ora #type_word
++    +encode_pointer_result
+     rts
+ .invalid:
+     jmp syntax_at_name
+ 
++!if public_pointer = 0 {
+ require_public_result:
+     lda header_descriptor+1
+-    cmp #private_result_byte_pointer*16
++    cmp #pointer_result_byte*16
+     bcs .invalid
+     rts
++}
+ 
+ !zone parse_result_expression
+ parse_result_expression:
+     lda expression_type
+     and #signature_arity_mask
+     beq .scalar
+-    lsr
+-    lsr
++!if public_pointer {
++    lda expression_type
++}
++    +pointer_result_width
+     sta expression_type
++!if public_pointer {
++    ldx active_body
++    cpx m_exports
++    bcs +
++    jmp capture_public_pointer_result
+++
++}
+     jmp parse_pointer_term
+ .scalar:
+     jmp parse_expression
+@@ -46,9 +55,9 @@
+     bcs .miss
+     jsr compile_return_type
+ check_private_pointer_result:
+-    cmp #private_result_byte_pointer
++    cmp #pointer_result_byte
+     beq .found
+-    cmp #private_result_word_pointer
++    cmp #pointer_result_word
+     bne .miss
+ .found:
+     clc
+@@ -70,12 +79,14 @@
+     bne .invalid
+     jsr lookup_private_pointer_result
+     bcs .invalid
+-    lsr
+-    lsr
++!if public_pointer {
++    ldx lookup_index
++    cpx m_exports
++    bcc .invalid
++}
++    +pointer_result_width
+     jsr match_pointer_type
+-    asl
+-    asl
+-    ora #type_word
++    +encode_pointer_result
+     sta expression_type
+     lda pointer_comparison
+     pha
+@@ -84,8 +95,7 @@
+     pla
+     sta pointer_comparison
+     lda expression_type
+-    lsr
+-    lsr
++    +pointer_result_width
+     sta expression_type
+     tya
+     rts
+--- /dev/null
++++ b/src/publicpointercall.asm
+@@ -0,0 +1,55 @@
++; Keep the provider key before reserving the Array accessor's key.
++!zone parse_public_call_operand
++parse_public_call_operand:
++    tax
++    and #signature_type_mask
++    bne .ordinary
++    txa
++    pha
++    jsr compile_return_type
++    jsr private_pointer_pointee
++    tax
++    pla
++    bcs .known
++    sta .signature+1
++    txa
++    pha
++    jsr reserve_call_key
++    sta .key_low+1
++    sty .key_high+1
++    pla
++    tax
++    lda expression_type
++    cmp #type_procedure
++    beq .write
++    txa
++    jsr require_operand_type
++    jmp .prepare
++.write:
++    txa
++    ora #$80
++.prepare:
++    ldx #pointer_external_call_tag
++    stx array_reference_id
++    jmp prepare_pointer_operand
++.ordinary:
++    txa
++.known:
++    jmp typed_call_known
++
++; Push the key of this call before recursively parsing its actuals.
++parse_public_pointer_raw:
++.key_high:
++    lda #0
++    pha
++.key_low:
++    lda #0
++    pha
++.signature:
++    lda #0
++    pha
++    jsr compile_return_type
++    sta expression_type
++    pla
++    jsr call_arguments
++    jmp finish_reserved_call
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -4,7 +4,7 @@
+     !if public_array_native {
+         !if public_array_callers {
+             !if pointer_postfix {
+-                host_resident_token_bytes = $18d0
++                host_resident_token_bytes = $18d0-$60*public_pointer
+             } else {
+                 host_resident_token_bytes = $12e0
+             }
+--- a/src/typedabi.asm
++++ b/src/typedabi.asm
+@@ -33,7 +33,22 @@
+     lsr
+     beq .bad
+     cmp #typed_result_limit
+-    bcs .bad
++!if public_pointer {
++    bcc .result
++    cmp #pointer_result_byte
++    beq .pointer
++    cmp #pointer_result_word
++    bne .bad
++.pointer:
++    pha
++    lda magic+2
++    cmp #object_pointer_result
++    pla
++    bcc .bad
++.result:
++} else {
++    bcs .bad
++}
+     pha
+     txa
+     ldx #0
+@@ -181,6 +196,15 @@
+     beq .ordinary_extent
+     cmp .next_marker
+     bne .bad
++!if public_pointer {
++    lda magic+2
++    cmp #object_pointer_result
++    bcc +
++    bit .shape_seen
++    bpl .bad
++    bmi .return_table
+++
++}
+     lda .shape_seen
+     beq .bad
+     bne .return_table
+--- a/src/typedlink.asm
++++ b/src/typedlink.asm
+@@ -107,7 +107,14 @@
+     bne .mismatch
+ !if public_array_wire {
+     cpx #$50
+-    bcs .shape
++    !if public_pointer {
++        bcc +
++        cpx #$70
++        bcc .shape
+++
++    } else {
++        bcs .shape
++    }
+ }
+     clc
+ .gate:
+--- a/src/typedpublish.asm
++++ b/src/typedpublish.asm
+@@ -25,6 +25,10 @@
+ !if public_array_wire {
+     cpx #$50
+     bcc +
++!if public_pointer {
++    cpx #$70
++    bcs +
++}
+     pha
+     txa
+     pha
+--- a/src/typedshapes.asm
++++ b/src/typedshapes.asm
+@@ -21,7 +21,7 @@
+     sta ptr+1
+     ldy #0
+     lda (ptr),y
+-    cmp #2
++    cmp #2-public_pointer       ; a pointer-only table can have one word
+     bcc .shape_invalid
+     cmp #max_shape_words+1
+     bcs .shape_invalid
+@@ -57,8 +57,24 @@
+     sbc #4
+     jsr typed_signature_read
+     cpx #$50
++!if public_pointer {
++    bcc .descriptor
++    cpx #$70
++    bcc .shape
++.descriptor:
++    jsr typed_signature_check
++    bcs .shape_restore
++    cmp #pointer_result_byte
++    bcc .descriptor_ok
++    lda .shape_seen
++    ora #$80
++    sta .shape_seen
++.descriptor_ok:
++    clc
++} else {
+     bcs .shape
+     jsr typed_signature_check
++}
+     jmp .shape_restore
+ .shape:
+     sta .span_low
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -369,7 +369,21 @@
+                     if "seed_public_array_compiler" in symbols:
+                         begin = symbols["seed_public_array_compiler"] - origin
+                         end = symbols["end_public_array_compiler"] - origin
+-                        shadow_additions.append((symbols["public_array_compiler_reu"], raw[begin:end]))
++                        compiler = raw[begin:end]
++                        if "seed_public_pointer_tool" in symbols:
++                            pointer_begin = symbols["seed_public_pointer_tool"] - origin
++                            pointer_end = symbols["end_public_pointer_tool"] - origin
++                            blocks = ((symbols["public_array_compiler_ram"], compiler),
++                                      (symbols["emitter_imports"], raw[pointer_begin:pointer_end]))
++                            wire = bytearray()
++                            for destination, code in blocks:
++                                tokens = struct.pack("<H", destination) + pack_block(code)
++                                if unpack_stream_block(tokens, 2) != (code, len(tokens)):
++                                    raise ValueError("Packed compiler tool changes decoded bytes")
++                                wire.extend(tokens)
++                            compiler = checked_header(wire, symbols["public_compiler_token_bytes"],
++                                                      symbols["public_compiler_stage"] & 255)
++                        shadow_additions.append((symbols["public_array_compiler_reu"], compiler))
+                     if resident_compare_tail:
+                         shadow_additions.append((symbols["compare_tool_tail_reu"], compare_tail))
+                     for offset, part in shadow_additions:
+@@ -457,6 +471,7 @@
+             continue
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
++                     symbols.get("seed_public_pointer_tool"),
+                      symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
+                      symbols.get("seed_parse_state_ref"), symbols.get("seed_asm_typed"),
+                      symbols.get("seed_boolean_tool"), symbols.get("seed_compare_tool")):

@@ -1,0 +1,386 @@
+--- /dev/null
++++ b/src/stringexpressioncmp.asm
+@@ -0,0 +1,160 @@
++; Build one statement per append so ordinary condition branches skip
++; the entire inactive operand. The final predicate compares the order
++; byte to one, exactly as a direct whole-string comparison does.
++!zone parse_string_expression_comparison
++parse_string_expression_comparison:
++    lda string_expression_right_kind
++    pha
++    lda string_expression_left_kind
++    jsr .side
++    jsr read_relation
++    tax
++    pla
++    tay
++    txa
++    pha
++    tya
++    jsr .side
++    pla
++    jsr add_statement
++    txa
++    pha
++    lda #array_expression_compare
++    jsr .call
++    pla
++    tax
++    jmp finish_string_comparison
++
++.side:
++    sta .kind
++    lda expression_depth
++    sta .depth
++    lda #array_expression_first
++.next:
++    sta .phase
++    lda .kind
++    beq .append
++.open:
++    jsr peek
++    cmp #'('
++    bne .append
++    jsr enter_expression
++    jsr bump
++    jmp .open
++.append:
++    lda .kind
++    pha
++    lda .depth
++    pha
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    lda .phase
++    jsr .call
++    pla
++    tax
++    jsr finish_statement_terms
++    pla
++    sta .depth
++    pla
++    sta .kind
++    beq .done
++.delimiter:
++    jsr peek
++    cmp #')'
++    bne .plus
++    lda .depth
++    cmp expression_depth
++    beq .done
++    dec expression_depth
++    jsr bump
++    jmp .delimiter
++.plus:
++    cmp #'+'
++    bne .done
++    jsr bump
++    lda #array_expression_next
++    jmp .next
++.done:
++    lda .depth
++    cmp expression_depth
++    bne .syntax
++    rts
++.syntax:
++    jmp syntax
++
++; Each append and the final comparison use Array.ReadXB.
++.call:
++    sta .phase
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    ldy #16*8
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    jsr .arguments
++    lda #4
++    ldx current_term
++    jsr set_term_arity
++    lda #4*4+type_byte
++    sta actual_signature
++    pla
++    sta value
++    pla
++    sta value+1
++    jsr seal_reserved_call
++    lda #term_string_expression
++    ldx #0
++    jmp save_term
++.arguments:
++    lda .phase
++    jsr .tag
++    jsr .zero
++    lda .phase
++    cmp #array_expression_compare
++    bne .operand
++    jsr .zero
++    jmp .zero
++.operand:
++    lda #255
++    sta array_span
++    jsr peek
++    jsr parse_string_assignment_source
++    bcs .character
++    lda #0
++    jmp append_string_operand
++.character:
++    lda #type_byte
++    sta expression_type
++    lda .kind
++    beq .scalar
++    lda term_count
++    pha
++    lda #0
++    jsr term
++    pla
++    tay
++    jsr finish_array_argument
++    jmp .character_bound
++.scalar:
++    jsr typed_scalar_argument
++.character_bound:
++    lda #string_character_bound
++    bne .tag
++.zero:
++    lda #0
++.tag:
++    sta value+1
++    lda #0
++    sta value
++    jmp array_literal_argument
++
++.phase: !byte 0
++.kind: !byte 0
++.depth: !byte 0
+--- /dev/null
++++ b/src/stringexpressionprobe.asm
+@@ -0,0 +1,220 @@
++; Recognize string-bearing sums without consuming the actual predicate.
++; A scalar sum still belongs to the ordinary numeric condition parser.
++!zone probe_string_expression
++probe_string_expression:
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    jsr .side
++    sta string_expression_left_kind
++    lda .groups
++    bne .no
++    jsr peek
++    sec
++    sbc #'<'
++    cmp #3
++    bcs .no
++    jsr read_relation
++    jsr .side
++    sta string_expression_right_kind
++    ora string_expression_left_kind
++    bpl .no
++    lda string_expression_left_kind
++    jsr .chain_kind
++    sta string_expression_left_kind
++    lda string_expression_right_kind
++    jsr .chain_kind
++    sta string_expression_right_kind
++    ora string_expression_left_kind
++    beq .no
++    sec
++    bcs .restore
++.no:
++    clc
++.restore:
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    rts
++
++; With string context, a quoted character followed by addition can
++; start a concatenation. A scalar sum without a quote stays numeric.
++.chain_kind:
++    bmi .string_chain
++    and #6
++    cmp #6
++    beq .quoted_chain
++    lda #0
++    rts
++.quoted_chain:
++    lda #1
++.string_chain:
++    and #1
++    rts
++
++.side:
++    lda #0
++    sta .groups
++    sta .marks
++    sta .literals
++.leaf:
++    jsr peek
++    cmp #'('
++    beq .group
++    cmp #literal_quote
++    beq .literal
++    cmp #'+'
++    beq .signed
++    cmp #'-'
++    beq .signed
++    jsr read_whole_string_name
++    bcc .string
++    jsr peek
++    ora #$20
++    jsr is_letter
++    bcc .value
++    jsr name
++    jmp .suffix
++.value:
++    jsr read_char
++    cmp #'$'
++    beq .radix
++    cmp #'%'
++    beq .radix
++    cmp #'0'
++    bcc .not_value
++    cmp #'9'+1
++    bcc .radix
++.not_value:
++    jmp .stop
++.radix:
++    jsr bump
++    jsr folded
++    jsr is_name
++    bcs .radix
++    bcc .operator
++.literal:
++    jsr count_string_literal
++    cmp #1
++    bne .string
++    lda .marks
++    ora #4
++    sta .marks
++    inc .literals
++    lda .literals
++    cmp #2
++    bcc .operator
++.string:
++    lda .marks
++    ora #$80
++    sta .marks
++    bne .operator
++.group:
++    inc .groups
++    lda .marks
++    ora #1
++    sta .marks
++.signed:
++    jsr bump
++    jmp .leaf
++.suffix:
++    jsr peek
++    cmp #'.'
++    beq .member
++    cmp #'['
++    beq .opaque
++    cmp #'('
++    beq .opaque
++    cmp #'^'
++    bne .operator
++    jsr bump
++    jmp .suffix
++.member:
++    jsr bump
++    jsr name
++    jmp .suffix
++.opaque:
++    jsr .skip_suffix
++    jmp .suffix
++.operator:
++    jsr peek
++    cmp #')'
++    beq .close
++    cmp #'+'
++    beq .plus
++    cmp #'-'
++    beq .signed
++    jsr read_product_operator
++    bcc .stop
++    jmp .leaf
++.stop:
++    lda .marks
++    rts
++.close:
++    lda .groups
++    beq .stop
++    dec .groups
++    jsr bump
++    jmp .operator
++.plus:
++    lda .marks
++    ora #3
++    sta .marks
++    jmp .signed
++
++; Skip a scalar call or subscript without inspecting its argument types.
++.skip_suffix:
++    ldx #0
++.skip:
++    cmp #0
++    beq .end
++    cmp #';'
++    beq .end
++    cmp #literal_quote
++    beq .quote
++    cmp #'('
++    beq .open_nested
++    cmp #'['
++    beq .open_nested
++    cmp #')'
++    beq .close_nested
++    cmp #']'
++    beq .close_nested
++.advance:
++    jsr bump
++.peek:
++    jsr peek
++    jmp .skip
++.open_nested:
++    inx
++    bne .advance
++.close_nested:
++    dex
++    bne .advance
++    jmp bump
++.quote:
++    txa
++    pha
++    jsr skip_string_literal
++    pla
++    tax
++    bpl .peek
++.end:
++    rts
++
++.groups: !byte 0
++.marks: !byte 0
++.literals: !byte 0
++string_expression_left_kind: !byte 0
++string_expression_right_kind: !byte 0
++
++; A relation inside a byte call does not make its enclosing string
++; expression a Boolean group.
++classify_string_or_boolean_group:
++    jsr probe_string_expression
++    bcc +
++    clc
++    rts
+++   jmp boolean_group

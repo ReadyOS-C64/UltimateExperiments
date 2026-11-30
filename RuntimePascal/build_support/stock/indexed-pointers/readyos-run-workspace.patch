@@ -1,0 +1,48 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -751,7 +751,8 @@
+ }
+ heap_ram = window+$80
+-run_provider_packed_end = $4c00
++; The provider loader uses this scratch before it invokes user code.
++run_provider_packed_end = meta
+ frame_arena_ram = $4ee8
+-frame_packed_ram = run_provider_packed_end
++frame_packed_ram = $4c00
+ frame_packed_reu = $9c00   ; app snapshot shadow kept separate from the mapped native scratch
+ link_map_fragment_reu = frame_packed_reu+$290
+@@ -787,4 +788,6 @@
+ frame_array_var_suspend_ram = word_copy_suspend_ram+word_copy_stock_bytes
+ frame_packed_size = $80
++indexed_run_ram = frame_packed_ram+frame_packed_size
++indexed_run_end = frame_arena_ram
+ comparison_run_stock_reu = frame_packed_reu+frame_packed_size
+ access_frame_index = frame_packed_ram
+@@ -810,5 +813,5 @@
+ copy_frame_record = frame_arena_ram
+ copy_arena_record = frame_arena_ram+3
+-run_provider_code_delta = $0c00
++run_provider_code_delta = $1000
+ heap_decoded_ram = heap_ram+run_provider_code_delta
+ buffer_decoded_ram = buffer_code_ram+run_provider_code_delta
+@@ -1508,5 +1511,5 @@
+ heap_seed_delta = heap_seed_size-heap_token_bytes
+ !if heap_seed_size > heap_code_pages*$100 { !error "heap code exceeds its reservation" }
+-!if heap_packed_ram+heap_token_bytes > load_stage { !error "packed heap overlaps string temporaries" }
++!if heap_decoded_ram < string_concat_buffer | run_provider_packed_end > string_character_buffer { !error "provider staging leaves the inactive Run scratch" }
+ !if end_heap_alloc-heap_alloc > $ff { !error "heap allocator slice exceeds a single DMA length byte" }
+ !if end_heap_word-heap_read > $ff { !error "heap word slice exceeds a single DMA length byte" }
+@@ -1575,5 +1578,5 @@
+ !if buffer_gate_image+run_support_size > heap_packed_ram { !error "Run support overlaps provider input" }
+ !if heap_decoded_ram+heap_seed_size > buffer_decoded_ram { !error "heap and buffer shadows overlap" }
+-!if buffer_decoded_ram+end_buffer_code-seed_buffer_code > load_stage { !error "provider shadows overlap string scratch" }
++!if buffer_decoded_ram+end_buffer_code-seed_buffer_code > heap_packed_ram { !error "decoded providers overlap their packed input" }
+ shell_help:
+     !text "F1 BUILD F3 RUN F5 CLEAR F7 QUIT",13
+@@ -2262,5 +2265,5 @@
+ !if frame_packed_ram+frame_packed_size > heap_decoded_ram { !error "packed frame code overlaps decoded Heap" }
+ !if frame_arena_ram+frame_arena_size > load_stage { !error "frame helpers overlap temporary Run strings" }
+-!if frame_arena_ram < buffer_decoded_ram+end_buffer_code-seed_buffer_code { !error "frame record transfer overlaps decoded Buffer" }
++!if indexed_run_ram >= indexed_run_end { !error "indexed provider has no Run extent" }
+ !if (frame_arena_reu+frame_arena_size > readyos_tail+far_var_data_page*$100) { !error "app fallback frame seed overlaps Far state" }
+ ; Hosted bootstrap decodes these tools into the idle DLL buffer.

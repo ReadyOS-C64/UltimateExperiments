@@ -1,0 +1,38 @@
+--- a/src/asmemit.asm
++++ b/src/asmemit.asm
+@@ -9,14 +9,8 @@
+     jsr park_execution_range
+     ldx #0
+     jsr load_asm_seed
+-    bit assembly_source
+-    bmi .preflight
+-    lda body_count
+-    cmp m_exports
+-    beq +
+-.preflight:
+     jsr asm_macro_prepass
+-+   ldx #1
++    ldx #1
+ !if public_array_callers {
+     jsr load_asm_encoder_after_macros
+ } else {
+--- a/src/asmmacro.asm
++++ b/src/asmmacro.asm
+@@ -299,9 +299,6 @@
+ -   sta relax_modes,x
+     dex
+     bpl -
+-    lda body_count
+-    cmp m_exports
+-    beq macro_control_restore
+     jsr asm_build_body_graph
+     jmp macro_graph_finalize
+ .definition: !byte 0
+@@ -500,6 +497,7 @@
+     sta source_error_offset+1
+ +   lda #1
+     sta source_diagnostic
++macro_abort_after_control = *
+     jsr macro_control_restore
+     pla
+     jmp abort_emit

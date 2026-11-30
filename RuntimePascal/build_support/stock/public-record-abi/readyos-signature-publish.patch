@@ -1,0 +1,401 @@
+--- a/src/emittrailers.asm
++++ b/src/emittrailers.asm
+@@ -68,6 +68,7 @@
+     jsr put
+ .high:
+     lda #0
++schema_emit_signature_hook:
+     jsr put
+ !if public_array_native {
+     !if public_pointer {
+@@ -88,6 +89,7 @@
+     lda #8
+     sta .stride+1
+ .marker:
++schema_emit_signature_marker = *+1
+     lda #0
+     jsr emit_public_array_lower
+ +
+@@ -100,6 +102,7 @@
+     sta meta,x
+     clc
+ .stride:
++schema_emit_signature_stride = *+1
+     adc #4
+     sta .ordinal+1
+ .advance:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1137,14 +1137,14 @@
+ schema_tool_match = schema_tool_ram+3
+ !if >schema_tool_match <> >schema_tool_ram { !error "schema dispatch entries must share a page" }
+ schema_publisher_ram = $b100
+-schema_publisher_pages = 7
+-schema_publisher_stock_pages = 4
++; The final three pages borrow retired banked Parse RAM through Emit.
++schema_publisher_code_pages = 8
++schema_publisher_pages = 10
++schema_publisher_stock_pages = 7
+ schema_publisher_input_ram = schema_publisher_ram+(schema_publisher_pages-schema_publisher_stock_pages)*$100
+-schema_publisher_cache_reu = record_pointer_archive_reu+body_archive_stride
+-!if schema_publisher_cache_reu+schema_publisher_stock_pages*$100 > $10000 { !error "publisher cache exceeds the owned compiler bank" }
+ schema_publisher_emit = schema_publisher_ram+3
+ !if schema_publisher_ram < record_pointer_tool_ram+record_pointer_stock_bytes { !error "publisher overlaps the record entry" }
+-!if schema_publisher_ram+schema_publisher_pages*$100 > compiler_high_ram { !error "publisher overlaps banked compiler helpers" }
++!if schema_publisher_ram+schema_publisher_pages*$100 > array_code_ram { !error "publisher overlaps live Array helpers" }
+ schema_stage_ram = schema_tool_ram+(schema_loan_pages-schema_seed_pages)*$100
+ schema_backup_reu = asm_macro_backup_reu
+ !if schema_backup_reu+schema_backup_pages*$100 > local_record_middle_reu { !error "schema backup overlaps record stock" }
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -143,3 +143,12 @@
+ .bad:
+     sec
+     rts
++
++!zone require_private_record_projection
++require_private_record_projection:
++    lda active_body
++    cmp m_exports
++    bcc .invalid
++    jmp record_parameter_shape
++.invalid:
++    jmp pointer_syntax
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -115,6 +115,7 @@
+ reset_qualified_parse:
+     ldx #0
+     stx qualified_declaration_open
++    stx public_record_forward
+     dex
+     stx schema_public_bound
+     lda #max_named_declarations
+--- a/src/recordparameteractual.asm
++++ b/src/recordparameteractual.asm
+@@ -13,6 +13,8 @@
+     sec
+     sbc #typed_body_marker/4
+     tay
++    cpy m_exports
++    bcc .bad
+     ldx expression_depth
+     lda compile_arg_words-1,x
+     and #$18
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -56,7 +56,7 @@
+ !if record_base_hooks_end-record_parameter_hooks > $ff { !error "record hooks exceed one byte" }
+ 
+ record_extra_hooks:
+-    +record_patch record_public_header_hook,$20,require_scalar_interface
++    +record_patch record_public_header_hook,$20,save_public_record_header
+     +record_patch record_external_header_hook,$20,require_scalar_interface
+     +record_patch record_reset_header_hook,$20,reset_record_parameters
+     +record_patch record_compare_header_hook,$20,compare_record_parameters
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -24,6 +24,11 @@
+ require_scalar_interface:
+     lda header_record_count
+     bne bad_record_parameter
++    jmp lookup_named_declaration
++
++save_public_record_header:
++    ldx m_exports
++    jsr save_record_parameters
+     jmp lookup_named_declaration
+ 
+ !zone declare_record_parameter
+@@ -81,17 +86,12 @@
+     lda header_record_count
+     beq +
+     ldy lookup_index
+-    cpy #max_bodies
+-    bcs .different
+     lda body_record_high,y
+     cmp header_record_high
+     bne +
+     lda body_record_low,y
+     cmp header_record_low
+ +   rts
+-.different:
+-    lda #1
+-    rts
+ 
+ ; A record formal's position is a word index including open-array bounds.
+ !zone record_parameter_shape
+@@ -240,7 +240,7 @@
+     jsr check_owned_comparison
+     jmp take_record_dereference
+ .plain:
+-    jsr check_owned_comparison
++    jsr check_record_forward_scope
+     jsr mark_record_parameter
+     jsr record_parameter_shape
+     lda array_lower
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -62,7 +62,7 @@
+ .frame:
+     jmp record_frame_shape
+ .parameter:
+-    jmp record_parameter_shape
++    jmp require_private_record_projection
+ 
+ ; The patched scanner already popped and tested the address marker.
+ copy_record_pointer:
+--- a/src/recordresults.asm
++++ b/src/recordresults.asm
+@@ -25,7 +25,7 @@
+     ldx active_body
+     jsr record_result_identity
+     jsr set_record_type_id
+-    jmp parse_pointer_term
++    jmp select_public_record_result
+ 
+ ; Matching is against the callee's nominal type even for a nil result.
+ ; Nested actuals may establish an unrelated record comparison type.
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -57,6 +57,7 @@
+     !source "src/localrecordwidth.asm"
+     !source "src/recordindexcondition.asm"
+     !source "src/recordcopyswap.asm"
++    !source "src/recordpublicparse.asm" 
+     !if * > nested_record_ram+$200 { !error "nested record prefix exceeds two Array pages" }
+     !fill nested_record_ram+$200-*,0
+ }
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -1,12 +1,25 @@
+ ; This checked compiler companion is needed only when building public types.
+ !source "record-stock.sym"
+ record_schema_encode_only = 1
++record_signature_annex = 1
++record_signature_emit = 1
++signature_candidate = $02
++signature_emit_code_page = >object
+ record_schema_zp = $02
+ record_annex_zp = record_schema_zp+12
+ schema_zp_bytes = 20
+ record_schema_work = object
+-record_annex_work = record_schema_work+$88
+-schema_encoded = schema_publisher_ram+$500
++schema_encoded = schema_publisher_ram+schema_publisher_code_pages*$100
++record_annex_work = schema_encoded-$68
++signature_header_work = schema_encoded-$1c
++signature_fixup_work = schema_encoded-$11
++signature_emit_offsets_lo = record_annex_work
++signature_emit_offsets_hi = record_annex_work+16
++signature_emit_root_count = schema_encoded-$38
++signature_emit_roots = signature_emit_root_count+1
++signature_emit_export = signature_emit_roots+16
++signature_emit_cursor = signature_emit_export+1
++record_encode_declaration_floor = schema_encoded-$22
+ record_schema_parse_count = declaration_count
+ record_schema_parse_field_extent = record_field_count
+ record_schema_parse_types = declaration_types
+@@ -23,11 +36,17 @@
+ !source "src/annex.asm"
+ !source "src/encode.asm"
+ !source "src/encodeannex.asm"
+-
++!source "src/signaturekind.asm"
++!source "src/signatureheader.asm"
++!source "src/signaturefixup.asm"
++!source "src/signaturepublish.asm"
++
++schema_saved_zp = record_schema_work+$88
++schema_owner_name = schema_saved_zp+schema_zp_bytes
+ !source "src/schemaowner.asm"
+-schema_saved_zp = schema_owner_name+record_schema_name_bytes
+-schema_annex_size = schema_encoded-3
+-schema_annex_version = schema_encoded-1
++schema_annex_size = signature_emit_cursor+1
++schema_annex_version = schema_annex_size+2
++!if record_annex_encode_work_end > signature_emit_root_count | schema_annex_version >= record_encode_declaration_floor | record_encode_declaration_floor >= signature_header_work | signature_header_work_end > signature_fixup_work | signature_fixup_work_end > schema_encoded { !error "publisher tables exceed their reservation" }
+ 
+ !zone encode_schema_payload
+ encode_schema_payload:
+@@ -37,6 +56,7 @@
+     sta schema_saved_zp,x
+     dex
+     bpl .save
++    jsr read_parked_declaration_floor
+     lda #<schema_encoded
+     sta record_annex_source
+     lda #>schema_encoded
+@@ -45,8 +65,17 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++    jsr collect_public_signature_roots
+     lda #object_record_annex
++    ldx #0
++    ldy signature_emit_root_count
++    beq +
++    lda #object_record_signature
++    inx
+++
++    stx record_annex_signed
+     sta schema_annex_version
++    ldy schema_public_bound
+     lda #$ff
+     ldx #1
+     jsr encode_record_annex
+@@ -60,6 +89,24 @@
+     bpl .restore
+     rts
+ 
++; The declaration floor is an operand in the banked Parse image. Read
++; that byte from the upper part of the publisher's verified workspace
++; backup before using the compiler's local/foreign nominal rows.
++read_parked_declaration_floor:
++    lda #>(nested_record_cache_reu+record_import_declaration_floor-(schema_publisher_ram+$700))
++    ldy #0
++    jsr prepare_snapshot_pages
++    lda #<record_import_declaration_floor
++    sta dma_reu
++    lda #<record_encode_declaration_floor
++    sta dma_c64
++    lda #>record_encode_declaration_floor
++    sta dma_c64+1
++    inc dma_len
++    lda #$91
++    jmp dma
++!if record_import_declaration_floor < schema_publisher_ram+$700 | record_import_declaration_floor >= schema_publisher_ram+schema_publisher_pages*$100 { !error "declaration floor is outside the publisher's banked backup" }
++
+ schema_emit_with_hooks:
+     jsr swap_schema_hooks
+     jsr window
+@@ -93,6 +140,14 @@
+     pha
+     ldx #dispatch_emit_finalize
+     jsr read_dispatch_data
++    lda schema_annex_version
++    cmp #object_record_signature
++    bcc +
++    lda #<write_record_signature_result
++    sta schema_emit_signature_hook+1
++    lda #>write_record_signature_result
++    sta schema_emit_signature_hook+2
+++
+     lda #<append_schema_and_initializers
+     sta schema_initializer_tail+1
+     lda #>append_schema_and_initializers
+@@ -130,6 +185,14 @@
+     adc array_image_length+1
+     cmp #2
+     bcs .limit
++    lda schema_annex_version
++    cmp #object_record_signature
++    bcc +
++    lda .cursor+1
++    ldx code_page
++    jsr finalize_record_signature_offsets
++    bcs .limit
+++
+     ldx #0
+ .cursor:
+     ldy #0
+@@ -165,5 +228,5 @@
+     jmp emit_limit
+ 
+ schema_publisher_code_end:
+-!if * > schema_annex_size { !error "record publisher exceeds its sealed code pages" }
++!if * > record_annex_work { !error "record publisher exceeds its sealed code pages" }
+ !if schema_saved_zp+schema_zp_bytes > object+$100 { !error "record publisher scratch exceeds the first candidate page" }
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -1,3 +1,28 @@
++; Published routines use owner-bearing record handles. A result can
++; forward its incoming word or capture one of its unit's owned handles.
++!zone select_public_record_result
++select_public_record_result:
++    ldx active_body
++    cpx m_exports
++    bcs .private
++    jsr peek
++    cmp #'@'
++    beq .capture
++    jsr name
++    jsr lookup_parameter
++    jsr rewind_name              ; preserves the lookup carry
++    bcs .capture
++    inc public_record_forward
++    jsr parse_pointer_term
++    dec public_record_forward
++    rts
++.private:
++    jmp parse_pointer_term
++.capture:
++    jmp capture_public_pointer_result
++
++public_record_forward: !byte 0
++
+ ; Pause the compiler only when the public declarations include a record.
+ ; The encoder and its staged bytes stay in the loan until Emit returns.
+ !zone prepare_schema_publisher
+@@ -11,7 +36,7 @@
+     bne .scan
+     lda #$90
+     jsr transfer_schema_publisher
+-    jsr stage_schema_publisher
++    jsr load_schema_publisher
+     bcs .io
+     jsr unpack_staged_block
+     ldy schema_public_bound
+@@ -35,40 +60,7 @@
+ 
+ schema_public_bound: !byte 0
+ 
+-; The owned compiler bank has room after the moved routine archive.
+-; Bankless builds stream the checked packet only for public records.
+-!zone stage_schema_publisher
+-stage_schema_publisher:
+-    ldx parser_helpers_bank
+-    inx
+-    beq .disk
+-    lda #$91
+-    jsr transfer_schema_stock
+-    jsr check_schema_stock
+-    bcc .done
+-.disk:
+-    jsr load_schema_publisher
+-    bcs .done
+-    ldx parser_helpers_bank
+-    inx
+-    beq .done
+-    lda #$90
+-    jsr transfer_schema_stock
+-    clc
+-.done:
+-    rts
+-
+-transfer_schema_stock:
+-    pha
+-    lda #>schema_publisher_cache_reu
+-    jsr source_reu_setup
+-    lda #>schema_publisher_input_ram
+-    sta dma_c64+1
+-    lda #schema_publisher_stock_pages
+-    sta dma_len+1
+-    pla
+-    jmp dma
+-
++; The seven-page packet is checked on each public type build.
+ !zone load_schema_publisher
+ load_schema_publisher:
+     lda #.name_end-.name
+@@ -136,6 +128,9 @@
+     !word schema_publisher_ram,asm_macro_backup_reu,$300
+     !word schema_publisher_ram+$300,nested_record_backup_reu,$300
+     !word schema_publisher_ram+$600,nested_record_gate_backup_reu,$100
++    ; Parse returned its banked helpers. Reuse its checked nested stock
++    ; cache for the backup. A subsequent Build reloads the overwritten stock.
++    !word schema_publisher_ram+$700,nested_record_cache_reu,nested_record_pages*$100
+ .end:
+-!if schema_publisher_pages <> 7 { !error "publisher workspace map must cover the loan" }
++!if schema_publisher_pages <> 10 { !error "publisher workspace map must cover the loan" }
+ !if asm_macro_backup_reu+$300 > record_workspace_tail_reu { !error "publisher backup crosses the live Record loan" }

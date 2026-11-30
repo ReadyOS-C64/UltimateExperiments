@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>5. Design a DLL interface · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 5. Design a DLL interface"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#give-an-import-a-clear-name">Give an import a clear name</a></li><li><a href="#publish-shared-data-and-borrow-a-piece-of-it">Publish shared data and borrow a piece of it</a></li><li><a href="#copy-a-fixed-array-across-a-value-boundary">Copy a fixed array across a value boundary</a></li><li><a href="#mix-a-nominal-record-with-a-bounded-string">Mix a nominal record with a bounded string</a></li><li><a href="#choose-the-ownership-at-each-boundary">Choose the ownership at each boundary</a></li><li><a href="#exercises-and-checks">Exercises and checks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="05-contracts.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="5-design-a-dll-interface">5. Design a DLL interface</h1>
+<p><a href="04-data.html">Previous chapter</a> · <a href="README.html">Workshop map</a> · <a href="06-state.html">Next chapter</a></p>
+<p>An interface answers three questions. Which names can callers use? What does each call copy or borrow? What can a replacement change while existing callers remain registered? Learn to answer all three by building a numeric API, a shared array API, and two by-value aggregate APIs.</p>
+<h2 id="give-an-import-a-clear-name">Give an import a clear name</h2>
+<p>Build <a href="../examples/actions.pas">ACTIONS.PAS</a>, then <a href="../examples/actionrun.pas">ACTIONRUN.PAS</a>. The second file declares unit <code>ActRun</code>. Its implementation includes these lines.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">uses</span> Actions;
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Add</span><span class="hljs-params">(amount: word)</span>;</span> <span class="hljs-keyword">external</span> Actions.Add;</code></pre>
+<p><code>Add(255 + 1)</code> resolves to the explicit local alias and passes a word. <code>Read()</code> resolves by looking at <code>Actions</code> in the <code>uses</code> list. You could spell it <code>Actions.Read()</code> to make the dependency visible at the call. The first two runs of the caller return <code>$0100</code> and <code>$0200</code>. The caller has no tally of its own. The live tally belongs to the loaded <code>Actions</code> DLL.</p>
+<p>Use a qualified name if two units in <code>uses</code> both publish the same name. An explicit external alias is useful if the provider&#39;s public name is shared or if several statements would benefit from a short local name. The alias declaration and provider interface must agree on argument types, modes, and results. Argument identifiers themselves can differ. A missing unit named in <code>uses</code> reports <code>$15</code>. An ambiguous unqualified match reports <code>$14</code>. An unavailable qualified import or a signature mismatch reports <code>$04</code>, with a named import when the shell can identify it.</p>
+<p>Build <a href="../examples/typedemo.pas">TYPEDEMO.PAS</a>, then <a href="../examples/typeuse.pas">TYPEUSE.PAS</a>. <code>TypeDemo.Count</code> aliases <code>integer</code>. The caller also defines a private <code>Count</code> alias, this time for <code>word</code>. The aliases have the same scalar representation and public signature. The function advances a total by two and returns the total plus one when the separate <code>Active()</code> export is true. Expect <code>$0003</code> and <code>$0005</code> on the first two runs. Both the call and the Boolean result retain their types.</p>
+<p>A byte-valued expression can widen when passed as a compatible word value. A <code>var word</code> parameter requires a writable word location. Designing the procedure around writable words changes the contract and the caller&#39;s obligations. The same principle applies to aggregate arguments.</p>
+<h2 id="publish-shared-data-and-borrow-a-piece-of-it">Publish shared data and borrow a piece of it</h2>
+<p>Build <a href="../examples/grid.pas">GRID.PAS</a>, <a href="../examples/rowread.pas">ROWREAD.PAS</a>, and <a href="../examples/viewgrid.pas">VIEWGRID.PAS</a> in that order. The third source builds unit <code>ViewGrid</code>.</p>
+<pre><code class="language-text">                 Grid.Home() ──^word──► RowRead.Deref
+                    │
+ViewGrid.Value ─────┤                          add the reads ──► $122A
+                    │
+                 Grid.Cells ──var array──► RowRead.Second
+</code></pre>
+<p><code>Grid.Home()</code> returns the address of <code>Cells[128]</code>, which <code>RowRead.Deref</code> reads as <code>$1200</code>. The same <code>Grid.Cells</code> is passed by reference to the zero-based open array parameter of <code>RowRead.Second</code>. Its index 1 reads the caller&#39;s <code>Cells[129]</code>, or <code>$002A</code>. Both accesses reach storage owned by <code>Grid</code>. From the shell, choose <code>Change</code> with Ctrl-F in <code>ViewGrid</code>. The procedure assigns <code>$0003</code> to that second element. F3 now gives <code>$1203</code>.</p>
+<p>Build <a href="../examples/grid2.pas">GRID2.PAS</a>, whose declaration is still <code>unit Grid</code>. Re-select <code>ViewGrid</code> with F8 and run for <code>$202A</code>. The new implementation supplies <code>$2000</code> and reinitializes the shared array. Now try <a href="../examples/gridbad.pas">GRIDBAD.PAS</a>. It shifts the declared range of <code>Cells</code> from <code>128..130</code> to <code>127..129</code>. The array still contains three words, but the interface includes the lower and upper bounds that compiled clients use. Expect a replacement compatibility error <code>$04</code>; run <code>ViewGrid</code> again for <code>$202A</code>. The shell evaluates the proposed public contract before it changes the live unit.</p>
+<p>Use a public array when multiple clients need direct access to the same layout. Use a function or procedure to keep the storage and its bounds private when the data owner may change its representation. Declare the smallest contract that serves the caller.</p>
+<h2 id="copy-a-fixed-array-across-a-value-boundary">Copy a fixed array across a value boundary</h2>
+<p>In a fresh signed session, save these two units under <code>ARRLIB.PAS</code> and <code>ARRUSE.PAS</code>. The first exposes a fixed array by value. Build it first.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> ArrLib;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-keyword">type</span> Row = <span class="hljs-keyword">array</span>[<span class="hljs-number">7</span>..<span class="hljs-number">9</span>] <span class="hljs-keyword">of</span> byte;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Score</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Pick</span><span class="hljs-params">(Arg: Row)</span>:</span> Row;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">var</span> Data: Row = (<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>);
+    Target: Row;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Pick</span><span class="hljs-params">(Arg: Row)</span>:</span> Row;
+<span class="hljs-keyword">begin</span>
+  Arg[<span class="hljs-number">7</span>] := <span class="hljs-number">4</span>;
+  <span class="hljs-keyword">Exit</span>(Arg)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Score</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  Target := Pick(Data);
+  <span class="hljs-keyword">Exit</span>(Target[<span class="hljs-number">7</span>] * <span class="hljs-number">16</span> + Data[<span class="hljs-number">7</span>])
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> ArrUse;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Score</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">uses</span> ArrLib;
+<span class="hljs-keyword">type</span> Row = <span class="hljs-keyword">array</span>[<span class="hljs-number">7</span>..<span class="hljs-number">9</span>] <span class="hljs-keyword">of</span> byte;
+<span class="hljs-keyword">var</span> Data: Row = (<span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>);
+    Target: Row;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Score</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  Target := ArrLib.Pick(Data);
+  <span class="hljs-keyword">Exit</span>(Target[<span class="hljs-number">7</span>] * <span class="hljs-number">16</span> + Data[<span class="hljs-number">7</span>])
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Build and run <code>ArrLib</code> for <code>$0041</code>. Build and run <code>ArrUse</code> for <code>$0042</code>. Each high nibble measures the returned array&#39;s changed element. Each low nibble exposes the original input element from the caller&#39;s own storage. Build a replacement for <code>ArrLib</code> changing 4 to 5 inside <code>Pick</code>. Run the existing <code>ArrUse</code> for <code>$0052</code>.</p>
+<p>The two distinct <code>Row</code> aliases in this lab describe the same fixed-array shape. Change the provider&#39;s range to <code>array[6..8] of byte</code> and update its indices accordingly so its own source makes sense. The new public shape should be rejected as a replacement. <code>ArrUse</code> still returns <code>$0052</code>. Use F6 and run it again to see the same behavior after re-linking. A compatible contract works both through a published call gate and after the runtime rebinds it.</p>
+<p>This lab uses small arrays deliberately. Signed fixed-array value parameters and results have layout, signature, and size limits. Wider or longer data may be more appropriate as caller-owned storage passed by reference. Confirm the limits for the exact shape and call form before designing a protocol around the size of an array.</p>
+<h2 id="mix-a-nominal-record-with-a-bounded-string">Mix a nominal record with a bounded string</h2>
+<p>Start from a clean library or unload the preceding small units in caller-first order. Save the following source as <code>MIXLIB.PAS</code>, then build it. Its public signature carries a bounded string by value and a nominal record by value.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> MixLib;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-keyword">type</span> Cell = <span class="hljs-keyword">record</span> Flag: byte <span class="hljs-keyword">end</span>;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Pick</span><span class="hljs-params">(Item: <span class="hljs-keyword">string</span>[7]; Data: Cell)</span>:</span> <span class="hljs-keyword">string</span>[<span class="hljs-number">7</span>];
+<span class="hljs-keyword">implementation</span>
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Pick</span><span class="hljs-params">(Item: <span class="hljs-keyword">string</span>[7]; Data: Cell)</span>:</span> <span class="hljs-keyword">string</span>[<span class="hljs-number">7</span>];
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">if</span> Data.Flag = <span class="hljs-number">2</span> <span class="hljs-keyword">then</span> <span class="hljs-keyword">Exit</span>(Item + <span class="hljs-string">&#x27;!&#x27;</span>) <span class="hljs-keyword">else</span> <span class="hljs-keyword">Exit</span>(Item)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Build and run this caller as <code>MIXUSE.PAS</code>.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> MixUse;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Score</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">var</span> Sample: MixLib.Cell = (<span class="hljs-number">2</span>);
+    Target: <span class="hljs-keyword">string</span>[<span class="hljs-number">8</span>];
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Score</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  Target := MixLib.Pick(<span class="hljs-string">&#x27;OK&#x27;</span>, Sample);
+  <span class="hljs-keyword">Exit</span>(Length(Target))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Expect <code>$0003</code> because the result is <code>&#39;OK!&#39;</code>. Set <code>Sample</code>&#39;s initializer to <code>(1)</code> and expect <code>$0002</code> from the newly published caller. <code>Target</code> is a separate owned string with room for eight characters. The provider still accepts and returns a value with a seven-character capacity. The active length travels with the value. When creating a record argument for a public nominal type, use the defining unit&#39;s type name. Compare <code>MixLib.Cell</code> with the structurally matching fixed array aliases from the previous lab.</p>
+<p>For a borrowed string, the destination&#39;s live capacity protects writes to the original storage. For a value result, the routine&#39;s result type and the receiving destination both define bounds. Design the call to make either copy or mutation intentional. If you only need a few flags or counts, passing scalars keeps the interface small.</p>
+<h2 id="choose-the-ownership-at-each-boundary">Choose the ownership at each boundary</h2>
+<table>
+<thead>
+<tr>
+<th>Signature or declaration</th>
+<th>What a caller should expect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>function Get: word</code></td>
+<td>A new independent scalar result.</td>
+</tr>
+<tr>
+<td><code>procedure Adjust(var Amount: word)</code></td>
+<td>A write may affect the owner&#39;s selected word.</td>
+</tr>
+<tr>
+<td><code>function Pick(Arg: Row): Row</code></td>
+<td>The callee can edit its copied argument and return a new value with the declared fixed bounds.</td>
+</tr>
+<tr>
+<td><code>function Read(var Row: array of word): word</code></td>
+<td>A view into its caller&#39;s array, indexed from zero with the actual length.</td>
+</tr>
+<tr>
+<td><code>function Home: ^word</code></td>
+<td>A handle into checked storage. Its owner and lifetime matter even after the immediate call returns.</td>
+</tr>
+<tr>
+<td><code>var Cells: array[128..130] of word</code> in the interface</td>
+<td>Public storage with a fixed shape and a shared owner.</td>
+</tr>
+<tr>
+<td><code>function Pick(Item: string[7]; Data: Cell): string[7]</code></td>
+<td>A value contract for the exact supported string capacity and exported nominal type.</td>
+</tr>
+</tbody></table>
+<p>Preserve public names and signatures in their original order for in-place replacement. Append a new export when its signature is needed alongside the old one. Change one interface property at a time when testing a rejected replacement. A failure from the parser or an unrelated missing import provides different information than the compatibility check you meant to exercise. Build providers before callers, record the return of the old caller, and run it again before saving any newly built object.</p>
+<h2 id="exercises-and-checks">Exercises and checks</h2>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Expected check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>In <code>ActRun</code>, remove the alias and call <code>Actions.Add(255 + 1)</code> directly.</td>
+<td>A fresh <code>Actions</code> starts at zero, so successive caller runs still give <code>$0100</code> and <code>$0200</code>.</td>
+</tr>
+<tr>
+<td>In <code>Grid2</code>, change only the initializer from <code>$2000</code> to <code>$2100</code>.</td>
+<td>The already-registered <code>ViewGrid</code> can run for <code>$212A</code> after publish. Its writes still target <code>Grid.Cells</code>.</td>
+</tr>
+<tr>
+<td>In <code>ArrLib</code>, return <code>Arg</code> without assigning to it.</td>
+<td>A compatible replacement makes <code>ArrUse</code> return <code>$0022</code>. The high and low nibbles both reflect its own input of 2.</td>
+</tr>
+<tr>
+<td>In <code>MixUse</code>, introduce a private record with <code>Flag: byte</code> and declare <code>Sample</code> to use that type.</td>
+<td>The public call needs <code>MixLib.Cell</code>. Restore that qualification before the replacement exercises.</td>
+</tr>
+</tbody></table>
+<p><a href="06-state.html">Next chapter</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

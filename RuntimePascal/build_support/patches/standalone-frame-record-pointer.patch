@@ -1,0 +1,449 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -17,6 +17,33 @@
+     boot_run_support_head = boot_boolean_seed+1
+     boot_direct_seeds = boot_run_support_head+1
+ }
++!if hosted = 0 {
++; The trailing block decodes in idle DLL RAM before the staged copies.
++; Install it over the spent loader after every other cold transfer.
++finish_cold_seed:
++    ldx #0
++-   lda cold_reclaim_stage,x
++    sta cold_reclaim_ram,x
++    inx
++    bne -
++    ldx #cold_reclaim_tail
++-   dex
++    lda cold_reclaim_stage+$100,x
++    sta cold_reclaim_ram+$100,x
++    cpx #0
++    bne -
++}
++restore_seed_context:
++    ldx #0
++-   pla
++    sta ptr,x
++    inx
++    cpx #4
++    bne -
++    pla
++    sta $01
++    rts
++
+ !zone seed_runtime
+ seed_runtime:
+     lda $01
+@@ -55,6 +82,9 @@
+ .helpers:
+     jsr unpack_boot_block
+     bcc .helpers
++!if hosted = 0 {
++    jsr unpack_boot_block
++}
+     ; Copy the staged helper pages after the last launch stream byte.
+     lda #>boot_upper_stage
+     ldy #>record_init_helpers_ram
+@@ -109,16 +139,11 @@
+ }
+ }
+     jsr seed_parser_helpers
+-
+-    ldx #0
+--   pla
+-    sta ptr,x
+-    inx
+-    cpx #4
+-    bne -
+-    pla
+-    sta $01
+-    rts
++!if hosted = 0 {
++    jmp finish_cold_seed
++} else {
++    jmp restore_seed_context
++}
+ !if pointer_results {
+ .expand_seed:
+     lda #<load_stage
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -23,7 +23,13 @@
+ .variable:
+     jsr lookup_routine_local
+     bcs +
++    cmp #var_record_pointer
++    bne .scalar_local
++    jsr mark_frame_pointer
++    bne .record_pointer
++.scalar_local:
+     and #boolean_type_flag|signature_type_mask
++    clc
+     rts
+ +
+     jsr lookup_unit_variable
+@@ -36,14 +42,15 @@
+ .variable_found:
+     ldy var_kinds,x
+     cpy #var_record_pointer
+-    bne +
++    beq .record_pointer
++    cpy #var_record_array|type_byte
++    bne .known
++    jmp record_array_condition_width
++.record_pointer:
+     jsr peek
+     cmp #'^'
+     bne .word
+     jmp read_record_pointer_field
+-+   cpy #var_record_array|type_byte
+-    bne .known
+-    jmp record_array_condition_width
+ .call_width:
+     jsr lookup_routine
+     bcc .return_type
+--- /dev/null
++++ b/src/localrecordpointer.asm
+@@ -0,0 +1,25 @@
++; The field-table bounds belong to the declaration, not the frame.
++store_local_record_shape:
++    lda array_lower
++    sta routine_local_record_first,x
++    lda array_lower+1
++    sta routine_local_record_end,x
++    rts
++
++local_record_pointer_value:
++    lda routine_local_record_first,x
++    jsr check_record_type_id
++    jmp stack_local_term
++
++mark_frame_pointer:
++    pha
++    txa
++    ora #pointer_frame_tag
++    tax
++    pla
++    rts
++
++read_local_record_pointer:
++    jsr mark_frame_pointer
++    lda #0
++    jmp parse_record_pointer_access
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -630,6 +630,8 @@
+ ; Parse checks return flow after finishing local name lookup in the body.
+ routine_local_names = branch_mode
+ routine_local_types = routine_local_names+max_routine_locals*8
++routine_local_record_first = routine_local_types+max_routine_locals
++routine_local_record_end = routine_local_record_first+max_routine_locals
+ branch_end = declaration_names
+ branch_return_tag = $f0
+ extern_keys = parse_metadata_ram+$123 ; typed aliases follow the assembly verification code
+@@ -875,8 +877,7 @@
+     !source "src/stringexpressionprobe.asm"
+     !source "src/stringexpressioncmp.asm"
+     !source "src/stringexpressionrun.asm"
+-    !source "src/recordpointerparse.asm"
+-    !source "src/recordpointeremit.asm"
++    !source "src/localrecordpointer.asm"
+     !source "src/namedvariable.asm"
+     !source "src/pointervalue.asm"
+     !source "src/pointerassign.asm"
+@@ -1560,7 +1561,7 @@
+ !if (high_run_end-app_high_ram) & $1ff { !error "high flow cache splits a Run pair" }
+ !if app_high_ram+app_high_size > app_high_end { !error "app high helpers overlap I/O" }
+ !if window+parser_size > branch_mode { !error "Parse overlaps return-flow links" }
+-!if (routine_local_types+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
++!if (routine_local_record_end+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
+ !if array_origin_hi+max_vars > body_local_initials { !error "arrays overlap local frame initializers" }
+ !if body_local_initials+max_bodies*2*max_routine_locals > parse_metadata_ram { !error "routine initializers overlap body metadata" }
+ !if body_local_counts+max_bodies > extended_ram { !error "frame sizes overlap first extended DLL pair" }
+@@ -1785,6 +1786,21 @@
+ 
+ ; The packer writes the main REU seed as a prefix, then a compressed stream.
+ ; The first compressed block is staged for REU before RAM installation.
++!if hosted = 0 {
++cold_reclaim_ram = $0900
++cold_reclaim_stage = module_ram
++seed_cold_reclaim:
++!pseudopc cold_reclaim_ram {
++    !source "src/recordpointerparse.asm"
++    !source "src/recordpointeremit.asm"
++    !source "src/pointerlocaltarget.asm"
++    !if * > cold_bootstrap_end { !error "the late cold block exceeds the spent loader" }
++}
++end_cold_reclaim:
++cold_reclaim_tail = end_cold_reclaim-seed_cold_reclaim-$100
++!if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
++!if seed_runtime > cold_reclaim_ram { !error "the bootstrap completion overlaps the reclaimed code" }
++}
+ boot_manifest:
+ !word boot_stream, seed_editor, end_provider_code-seed_editor
+ !word boot_stage, seed_runner, end_tail_seed-seed_runner
+@@ -1827,6 +1843,9 @@
+ !if hosted {
+ !word boolean_tool_ram+boolean_tool_size, seed_compare_tool, compare_tool_size
+ }
++!if hosted = 0 {
++!word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
++}
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+ !if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -28,8 +28,13 @@
+ .variable:
+     jsr lookup_routine_local
+     bcs .unit
++    cmp #var_record_pointer
++    beq .local_record
+     jsr encode_frame_pointer
+     bne .store
++.local_record:
++    jsr mark_frame_pointer
++    bne .record
+ .unit:
+     jsr lookup_unit_variable
+ !if pointer_postfix {
+@@ -40,6 +45,7 @@
+     lda var_kinds,x
+     cmp #var_record_pointer
+     bne +
++.record:
+     lda .operation
+     jsr parse_record_pointer_access
+     jmp .save
+@@ -216,12 +222,7 @@
+     cmp #var_pointer
+     bcc .invalid
+     and #signature_type_mask
+-    tay
+-    txa
+-    ora #pointer_frame_tag
+-    tax
+-    tya
+-    rts
++    jmp mark_frame_pointer
+ .invalid:
+     jmp pointer_syntax
+ 
+@@ -233,6 +234,10 @@
+     pla
+     bne .invalid
+     tya
++    cmp #var_record_pointer
++    bne +
++    jmp local_record_pointer_value
+++
+     and #var_pointer
+     beq .invalid
+     tya
+--- /dev/null
++++ b/src/pointerlocaltarget.asm
+@@ -0,0 +1,19 @@
++!zone select_local_pointer_assignment
++select_local_pointer_assignment:
++    cpy #var_record_pointer
++    bne .scalar
++    lda routine_local_record_first,x
++    jsr set_record_type_id
++    bne .target
++.scalar:
++    tya
++    and #signature_type_mask
++.target:
++    tay
++    txa
++    ora #local_stack_tag|local_word_tag
++    tax
++    tya
++    ldy #var_pointer
++    clc
++    rts
+--- a/src/recordpointeremit.asm
++++ b/src/recordpointeremit.asm
+@@ -9,7 +9,18 @@
+ !zone emit_record_projection
+ emit_record_projection:
+     lda term_low,x
++    bpl .unit
++    lda expression_stack
++    sta argument_stack
++    lda term_low,x
++    jsr load_parameter
++    jmp .offset_code
++.unit:
+     jsr load_variable_id
++.offset_code:
++    lda term_high,x
++    and #record_pointer_projection-1
++    sta .offset
+     txa
+     pha
+     ldx #0
+@@ -17,21 +28,15 @@
+     lda .prefix,x
+     jsr put
+     inx
+-    cpx #.offset-.prefix
++    cpx #.end-.prefix
+     bne .loop
+     pla
+     tax
+-    lda term_high,x
+-    and #record_pointer_projection-1
+-    jsr put
+-    lda #$90                   ; BCC past INX
+-    jsr put
+-    lda #1
+-    jsr put
+-    lda #$e8                   ; INX
+-    jmp put
++    rts
+ .prefix:
+     !byte $e0,1,$90,9          ; CPX #1 / BCC done
+     !byte $e0,3,$b0,5          ; CPX #3 / BCS done (carry clear for ADC)
+     !byte $69                  ; ADC #field offset
+ .offset:
++    !byte 0,$90,1,$e8         ; BCC done / INX
++.end:
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -71,7 +71,23 @@
+ read_record_pointer_field:
+     stx array_reference_id
+     +punctuation '^'
++    ldx array_reference_id
++    cpx #pointer_frame_tag
++    bcs record_field_from_local
+     jmp record_field_from_id
++
++; Keep the ordinal for frame loads while the field resolver uses X.
++record_field_from_local:
++    +punctuation '.'
++    jsr name
++    lda array_reference_id
++    and #max_routine_locals-1
++    tax
++    lda routine_local_record_end,x
++    sta array_lower+1
++    lda routine_local_record_first,x
++    tax
++    jmp resolve_record_field
+ 
+ !zone parse_record_pointer_access
+ parse_record_pointer_access:
+@@ -96,10 +112,20 @@
+ 
+ !zone append_pointer_handle
+ append_pointer_handle:
++    cmp #local_stack_tag
++    bcs .frame
+     cmp #max_vars
+     bcs .plain
+     tax
+     ldy var_kinds,x
++    jmp .check
++.frame:
++    tay
++    and #max_routine_locals-1
++    tax
++    tya
++    ldy routine_local_types,x
++.check:
+     cpy #var_record_pointer
+     bne .plain
+     ldy record_offset
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -76,7 +76,10 @@
+     rts
+ 
+ routine_local_operand:
+-    tay
++    cmp #var_record_pointer
++    bne +
++    jmp read_local_record_pointer
+++   tay
+     and #var_pointer
+     bne .pointer
+     tya
+@@ -106,14 +109,7 @@
+ +   tya
+     and #var_pointer
+     beq .scalar
+-    txa
+-    ora #local_stack_tag|local_word_tag
+-    tax
+-    tya
+-    and #signature_type_mask
+-    ldy #var_pointer
+-    clc
+-    rts
++    jmp select_local_pointer_assignment
+ .scalar:
+     tya
+ encode_local_target:
+@@ -179,8 +175,6 @@
+ .type:
+     +punctuation ':'
+     jsr pointer_named_kind
+-    cmp #var_record_pointer
+-    beq .bad_name
+     tay
+     and #var_array
+     bne .bad_name
+@@ -206,7 +200,10 @@
+ .commit:
+     lda local_group_type
+     sta routine_local_types,x
+-    txa
++    cmp #var_record_pointer
++    bne +
++    jsr store_local_record_shape
+++   txa
+     asl
+ .base:
+     ora #0
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -292,6 +292,7 @@
+ 
+     cursor = stream
+     cpu_blocks = []
++    cold_reclaim = b""
+     for index, (target, start, size) in enumerate(records):
+         if start != cursor or size == 0 or start + size > manifest:
+             raise ValueError("Bootstrap manifest must cover the raw images in order")
+@@ -431,6 +432,9 @@
+                                                              symbols["seed_array_gates"])):
+             continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
++        if start == symbols.get("seed_cold_reclaim"):
++            cold_reclaim = struct.pack("<H", target) + pack_boot_block(data)
++            continue
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))
+         if target < stream or (end > symbols["library_disk_limit"] and not in_app_high):
+@@ -441,7 +445,7 @@
+         cpu_blocks.append((target, end, struct.pack("<H", target) + pack_boot_block(data)))
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
+-    packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2
++    packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2 + len(cold_reclaim)
+     if packed_end > stage:
+         raise ValueError(f"Packed bootstrap ends at ${packed_end:04x} and overlaps unpacking RAM at ${stage:04x}")
+     load_limit = symbols.get("boot_load_limit", stage)
+@@ -464,6 +468,9 @@
+         else:
+             raise ValueError("Bootstrap output overlaps unread input in every remaining block")
+     packed.extend(b"\0\0")
++    if cold_reclaim and symbols["cold_reclaim_stage"] + 0x200 > origin + len(packed):
++        raise ValueError("Late bootstrap staging overlaps its compressed input")
++    packed.extend(cold_reclaim)
+     return packed
+ 
+ 

@@ -100,5 +100,6 @@ for name in IMAGES:
 
 if errors:
     raise SystemExit('\n'.join(errors))
+subprocess.run([sys.executable, str(ROOT / 'RuntimePascal/tools/audit_release.py')], cwd=ROOT, check=True)
 print(f'PASS: {len(files)} tracked files; no working records/logs/personal home paths; '
       'two exact native-package copies and two vendor-free example-image copies. Git history is a separate audit.')

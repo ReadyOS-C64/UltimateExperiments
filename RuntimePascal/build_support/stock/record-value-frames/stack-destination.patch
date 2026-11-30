@@ -1,0 +1,30 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -868,6 +868,6 @@
+ validate_frame_string_address = $4fe0 ; Run owns the compiler's branch scratch
+ frame_string_pair_ram = string_character_buffer+$26
+ frame_string_pair_bytes = $da
+-access_captured_frame_string = frame_string_pair_ram+$8b
++access_captured_frame_string = frame_string_pair_ram+$8d
+ prepare_string_destination = frame_string_pair_ram+3
+ resolve_string_address = frame_string_pair_ram
+--- a/src/framestringpair.asm
++++ b/src/framestringpair.asm
+@@ -4,5 +4,8 @@
+ ; in the capacity word. Normalize the phase before resolving the shape.
+ !zone prepare_string_destination
+ 
++    ; The left capacity is read one return address shallower than the
++    ; right base. Its first caller-owned byte is at saved SP plus 16.
++    dec word_arg_sp
+     ldy wide_array_mode
+     sty string_pair_operation
+@@ -142,8 +145,7 @@
+     jmp checked_frame_element_handle
+ +   jmp access_frame_reference
+ .header:
+-    bmi .range
+     tax
+     beq .address
+ .range:
+     jmp string_range_error

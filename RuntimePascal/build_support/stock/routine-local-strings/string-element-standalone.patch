@@ -1,0 +1,304 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -147,23 +147,38 @@
+ record_access_signature = $40
+ !zone borrowed_element_argument
+ borrowed_element_argument:
+-    ; Scalar var and open-array kinds of the same width sum to sixteen.
++    lda parameter_kinds,x
++    cmp #typed_argument_string
++    beq .string
+     sec
+-    eor #$ff
+-    adc #16
+-    cmp parameter_kinds,x
++    sbc #typed_argument_byte_array-type_byte
++    cmp expression_type
+     bne .bad
+-    sbc #typed_argument_byte_array-type_byte
+-    beq .bad                     ; Boolean has no open-array counterpart
+-    ora #array_address_signature|2*4
++    ora #array_address_signature
++    bne parse_array_element_argument
++.string:
++    lda expression_type
++    cmp #type_byte
++    bne .bad
++    ora #array_address_signature|string_element_address_flag
+ parse_array_element_argument:
++    jsr mark_pointer_parameter
++parse_checked_element_argument:
+     sta actual_signature
+-    jsr mark_pointer_parameter
+     lda current_term
+     pha
+     jsr reserve_term
+     lda actual_signature
++    pha
+     jsr array_call
++    pla
++    and #string_element_address_flag
++    beq .ordinary_term
++    lda #term_string_element_address
++    bne .save_kind
++.ordinary_term:
++    lda #term_external
++.save_kind:
+     pha
+     lda term_count
+     ldx current_term
+@@ -237,8 +252,7 @@
+     ldx array_reference_id
+     lda array_span_by_var,x
+     sta value
+-    lda array_span_hi,x
+-    sta value+1
++    jsr prepare_owned_element_bound
+ .append_shape:
+     jsr array_literal_argument
+     jsr parse_array_subscript
+@@ -265,7 +279,7 @@
+     sta subscript_promotion
+     pla
+     pha
+-    and #$7f-array_address_signature-record_access_signature
++    and #$7f-array_address_signature-record_access_signature-string_element_address_flag
+     cmp #3*4
+     bcc .read_done
+     and #signature_type_mask
+--- a/src/arraywide.asm
++++ b/src/arraywide.asm
+@@ -52,7 +52,6 @@
+     tya
+     jsr check_string_index
+     bcs .range
+-    bcc .check_limit
+ .array_index:
+     tya
+ .check_limit:
+@@ -63,8 +62,7 @@
+     bcc .index
+     beq .index
+ .range:
+-    lda #err_array_range
+-    jmp runtime_value_error
++    jmp string_range_error
+ .index:
+     bit .mode
+     bvc +
+@@ -78,9 +76,12 @@
+ finish_wide_address:
+     tay
+     lda .mode
+-    and #$3e-array_strided_index  ; reference modes use bit two for the owner
++    and #$3e-array_strided_index
+     cmp #array_element_address
++    beq .handle
++    cmp #array_string_mode|array_element_address
+     bne .element
++.handle:
+     jmp return_array_handle
+ .element:
+     tya
+--- a/src/framearrayvar.asm
++++ b/src/framearrayvar.asm
+@@ -6,7 +6,40 @@
+     beq .array
+     cpx #frame_array_bound|array_element_bound
+     beq .array
++    cpx #frame_string_bound|array_element_bound|string_element_address_flag
++    beq .frame_string
++    cpx #string_reference_bound|array_element_bound|string_element_address_flag
++    beq .module_string
+     jmp classify_wide_bound
++.frame_string:
++    lda wide_array_mode
++    cmp #array_reference
++    bne .string_range
++    ora #array_element_address
++    sta wide_array_mode
++    ldx #array_element_address/2
++    stx wide_array_slot
++    jmp access_captured_frame_string
++.module_string:
++    lda wide_array_mode
++    and #$fe
++    cmp #array_element_address
++    beq .capture_string
++    and #$f0
++    cmp #array_reference
++    bne .string_range
++.capture_string:
++    ; Bit seven tags the borrowed result. Both physical arena page
++    ; bases already carry bit seven, so the header read keeps its owner.
++    lda #$80
++    ora wide_array_slot
++    sta wide_array_slot
++    lda wide_array_mode
++    and #1
++    ora #array_string_mode|array_element_address
++    jmp finish_wide_string_mode
++.string_range:
++    jmp string_range_error
+ .array:
+     stx .kind
+     lda wide_array_mode
+--- a/src/frameelementargument.asm
++++ b/src/frameelementargument.asm
+@@ -1,5 +1,27 @@
+ ; Reuse the open-array address operation for an indexed frame actual.
+ ; The callee receives an invocation handle to the checked element.
++!zone parse_owned_string_character
++parse_owned_string_character:
++    lda expression_type
++    cmp #type_byte
++    bne .bad
++    lda #$80|array_address_signature|string_element_address_flag|type_byte
++    jmp parse_checked_element_argument
++.bad:
++    jmp syntax_at_name
++
++prepare_owned_element_bound:
++    lda #string_element_address_flag
++    bit actual_signature
++    beq .ordinary
++    lda #string_reference_bound|array_element_bound|string_element_address_flag
++    bne .bound
++.ordinary:
++    lda array_span_hi,x
++.bound:
++    sta value+1
++    rts
++
+ !zone parse_frame_element_argument
+ parse_frame_element_argument:
+     and #$ff-var_string
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -241,6 +241,7 @@
+ term_frame_record_copy = 23
+ term_frame_array_copy = 26
+ term_mixed_word_array_copy = 27
++term_string_element_address = 30
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+@@ -293,6 +294,7 @@
+ frame_reference_tag = $80    ; invocation-only reference to a word on the stack
+ array_element_address = $04
+ array_strided_index = $08
++string_element_address_flag = $10 ; indexed string lvalue and capacity tag
+ array_address_signature = array_element_bound ; copy this flag to the borrowed bound
+ object_version = 7
+ object_extended = 8
+@@ -352,7 +354,8 @@
+ object_mixed_word_array_copy = object_frame_array_copy+2
+ object_frame_array_var = object_mixed_word_array_copy+2
+ object_frame_string_element = object_frame_array_var+2
+-object_typed_end = object_frame_string_element+2
++object_string_element_address = object_frame_string_element+2
++object_typed_end = object_string_element_address+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -1391,16 +1394,8 @@
+ }
+ end_compiler_high:
+ compiler_high_size = end_compiler_high-seed_compiler_high
+-borrowed_pointer_ram = array_code_ram-$20
+-!if borrowed_pointer_ram < banked_run_ram_end { !error "borrowed pointer resolver overlaps DLL execution RAM" }
+-!if compiler_high_ram+compiler_high_size > borrowed_pointer_ram { !error "high compiler code overlaps borrowed pointer resolver" }
++!if compiler_high_ram+compiler_high_size > array_code_ram { !error "high compiler code overlaps Array helpers" }
+ !if parser_helpers_reu+compiler_high_size > $10000 { !error "parser helpers cross their REU bank" }
+-seed_borrowed_pointer:
+-!pseudopc borrowed_pointer_ram {
+-    !source "src/borrowpointer.asm"
+-}
+-end_borrowed_pointer:
+-!if borrowed_pointer_ram+end_borrowed_pointer-seed_borrowed_pointer > array_code_ram { !error "borrowed pointer resolver overlaps array helpers" }
+ seed_array_code:
+ !pseudopc array_code_ram {
+     !source "src/arrays.asm"
+@@ -1640,6 +1635,7 @@
+ !if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
+ !if object_typed_pointer+2*(term_frame_array_copy-term_pointer_read) <> object_frame_array_copy { !error "frame array copy version is out of order" }
+ !if object_typed_pointer+2*(term_mixed_word_array_copy-term_pointer_read) <> object_mixed_word_array_copy { !error "mixed word array copy version is out of order" }
++!if object_typed_pointer+2*(term_string_element_address-term_pointer_read) <> object_string_element_address { !error "string element address version is out of order" }
+ !if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+@@ -1907,6 +1903,7 @@
+ seed_frame_array_var:
+ !pseudopc frame_array_var_ram {
+     !source "src/framearrayvar.asm"
++    !source "src/borrowpointer.asm"
+ }
+ end_frame_array_var:
+ frame_array_var_size = end_frame_array_var-seed_frame_array_var
+@@ -1929,7 +1926,6 @@
+ !word boot_stage, seed_runner, end_tail_seed-seed_runner
+ !word library_disk_ram, seed_library, library_seed_size
+ !word boot_high_stage, seed_compiler_high, compiler_high_size
+-!word boot_high_stage+borrowed_pointer_ram-compiler_high_ram, seed_borrowed_pointer, end_borrowed_pointer-seed_borrowed_pointer
+ !word boot_high_stage+array_code_ram-compiler_high_ram, seed_array_code, end_array_code-seed_array_code
+ !word boot_upper_stage+$100, seed_array_gates, end_array_gates-seed_array_gates
+ !word boot_mid_stage+array_wide_ram-for_parser_ram, seed_array_wide, end_array_wide-seed_array_wide
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -16,7 +16,7 @@
+     and #$7f
+     tax
+     lda actual_signature
+-    and #array_address_signature
++    and #array_address_signature|string_element_address_flag
+     tay
+     lda actual_signature
+     and #4
+--- a/src/stringindex.asm
++++ b/src/stringindex.asm
+@@ -25,6 +25,7 @@
+     beq .valid
+     bcs .invalid
+ .valid:
++    tay                          ; return the checked low index in both registers
+     clc
+     rts
+ .wrong_mode:
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -116,6 +116,7 @@
+ .character:
+     ora #array_string_mode
+ .header:
++finish_wide_string_mode:
+     sta wide_array_mode
+     ldx #0
+ .store:
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -130,7 +130,6 @@
+     beq .forward
+     cmp #8
+     beq .frame
+-    lda .kind
+     jmp borrowed_element_argument
+ .forward:
+     jmp reference_parameter_argument
+@@ -149,6 +148,8 @@
+     bcs .bad
+ }
+     lda var_kinds,x
++    cmp #var_array|var_string|type_byte
++    beq .character
+     and #var_external
+     bne .alias
+     lda for_controls
+@@ -164,6 +165,8 @@
+     jmp compile_qualified_reference
+ .alias:
+     jmp compile_alias_reference
++.character:
++    jmp parse_owned_string_character
+ .local:
+     cmp expression_type
+     beq .scalar_local

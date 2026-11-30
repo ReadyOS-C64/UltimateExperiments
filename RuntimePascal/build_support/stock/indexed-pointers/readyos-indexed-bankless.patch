@@ -1,0 +1,139 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -762,7 +762,7 @@
+ backed_frame_suspend_ram = source_stage_extension
+ resume_asm_loader_ram = comparison_disk_end-$a0
+ resume_asm_disk_stage = $5300
+-resume_asm_disk_end = resume_asm_disk_stage+$600
++resume_asm_disk_end = resume_asm_disk_stage+$700
+ !if resume_asm_loader_ram < record_pointer_disk_stage+record_stock_bytes { !error "native resume reader overlaps Record stock" }
+ 
+ ; Preserve the fifth Run page across the launcher snapshot. The packed
+@@ -797,6 +797,14 @@
+ indexed_owned_seed_bytes = $300
+ indexed_gateway_stage = run_provider_packed_end-$100
+ indexed_gateway_ram = buffer_gate_image+run_support_size
++; The bankless gateway shares the retired native initializer page.
++; The checked companion restores it after a launcher round trip.
++indexed_bankless_gateway_reu = asm_initializer_reu
++indexed_bankless_worker_reu = asm_macro_text_reu
++; These bytes are available after the one-time REU presence probe.
++indexed_gateway_page = reu_probe_expected
++indexed_gateway_bank = reu_probe_original
++indexed_worker_page = reu_probe
+ !if indexed_owned_gateway_reu+$100 > $10000 {
+     !error "indexed checkout exceeds the owned-bank tail"
+ }
+@@ -817,6 +825,10 @@
+ frame_arena_reu = frame_packed_reu+frame_arena_ram-frame_packed_ram
+ frame_run_span = frame_arena_ram+frame_arena_size-frame_packed_ram
+ resume_asm_shadow_bytes = frame_run_span+word_copy_stock_bytes+frame_array_var_packed_bytes
++indexed_bankless_gateway_stage = resume_asm_disk_stage+resume_asm_shadow_bytes
++!if indexed_bankless_gateway_stage+$100 > resume_asm_disk_end-2 {
++    !error "bankless Run gateway exceeds the checked companion packet"
++}
+ !if resume_asm_shadow_bytes > resume_asm_disk_end-resume_asm_disk_stage-2 { !error "native resume stock exceeds its checked packet" }
+ !if frame_suspend_ram+resume_asm_shadow_bytes > asm_macro_snapshot_ram+asm_macro_token_bytes { !error "native resume shadow crosses the Link fragment" }
+ !if <frame_suspend_ram | <backed_frame_suspend_ram { !error "frame snapshot stages must be page aligned" }
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -67,8 +67,12 @@
+     jsr unpack_block            ; stage the indexed Run seed before the helper copies
+     lda parser_helpers_bank
+     cmp #$ff
+-    beq +
++    beq .bankless_index
++    sta indexed_gateway_bank
++    lda #>indexed_owned_gateway_reu
++    sta indexed_gateway_page
+     lda #>indexed_owned_stock_reu
++    sta indexed_worker_page
+     jsr source_reu_setup
+     lda #>indexed_owned_seed_ram
+     sta dma_c64+1
+@@ -76,7 +80,15 @@
+     sta dma_len+1
+     lda #$90
+     jsr dma
+-+
++    jmp .index_ready
++.bankless_index:
++    lda host_reu_bank
++    sta indexed_gateway_bank
++    lda #>indexed_bankless_gateway_reu
++    sta indexed_gateway_page
++    lda #>indexed_bankless_worker_reu
++    sta indexed_worker_page
++.index_ready:
+ !if host_seed_file { jsr select_frame_snapshot }
+     jsr unpack_boot_block
+     lda #<boot_stage
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -337,11 +337,10 @@
+     beq .ready_to_run
+     bit active_heap_providers
+     bne .ready_to_run
+-    ldx parser_helpers_bank
+-    inx
+-    beq provider_stock_failure
+-    lda #>indexed_owned_gateway_reu
++    lda indexed_gateway_page
+     jsr source_reu_setup
++    lda indexed_gateway_bank
++    sta dma_reu+2
+     lda #>indexed_gateway_stage
+     sta dma_c64+1
+     inc dma_len+1
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,10 +11,10 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $ce5
+-                    host_resident_tail_bytes = $cfb
++                    host_resident_head_bytes = $cf0
++                    host_resident_tail_bytes = $cf0
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+-                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+52
++                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+64
+                     !if intern_typed_imports {
+                         host_shell_token_bytes = $368
+                     } else {
+--- a/src/resumeasmstock.asm
++++ b/src/resumeasmstock.asm
+@@ -36,6 +36,15 @@
+     lda #>resume_asm_disk_stage
+     sta dma_c64+1
+     lda #$90
++    jsr dma
++    lda #>indexed_bankless_gateway_reu
++    ldy #1
++    jsr prepare_snapshot_pages
++    lda #<indexed_bankless_gateway_stage
++    sta dma_c64
++    lda #>indexed_bankless_gateway_stage
++    sta dma_c64+1
++    lda #$90
+     jmp dma
+ .done:
+     rts
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -752,7 +752,14 @@
+                 if len(replaced) != len(seed) or rolling_sum(replaced, salt) == rolling_sum(seed, salt):
+                     raise ValueError("The Run mirror passes an unavailable native seed check")
+             resume_capacity = symbols["resume_asm_disk_end"] - symbols["resume_asm_disk_stage"]
+-            comparison_file.extend(checked_header((references + macro)[:shadow_size], resume_capacity, 0))
++            resume_stock = (references + macro)[:shadow_size]
++            if "indexed_bankless_gateway_reu" in symbols:
++                if indexed_owned_seed is None or len(indexed_owned_seed) != 768:
++                    raise ValueError("Bankless Run gateway needs the checked indexed boot packet")
++                if symbols["indexed_bankless_gateway_stage"] != symbols["resume_asm_disk_stage"] + len(resume_stock):
++                    raise ValueError("Bankless Run gateway is out of companion order")
++                resume_stock += indexed_owned_seed[512:]
++            comparison_file.extend(checked_header(resume_stock, resume_capacity, 0))
+         seed_file.extend(frame_tools)
+         seed_file.extend(word_packet.ljust(256, b"\0"))
+         seed_file.extend(worker_packet.ljust(256, b"\0"))

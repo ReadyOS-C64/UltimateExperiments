@@ -1,0 +1,420 @@
+--- /dev/null
++++ b/src/emitcontrolversion.asm
+@@ -0,0 +1,7 @@
++!zone require_control_version
++require_control_version:
++    cmp emit_control_abi
++    bcc .version_done
++    sta emit_control_abi
++.version_done:
++    rts
+--- /dev/null
++++ b/src/emitimportbyte.asm
+@@ -0,0 +1,4 @@
++import_byte:
++import_read:
++    lda $ffff,x
++    rts
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -4,6 +4,10 @@
+ emit_canonical:
+     tsx
+     stx emit_sp
++!if intern_typed_imports {
++    ldx #phase_transfer_import_signature
++    jsr read_phase_data
++}
+     lda assembly_source
+     beq +
+     jmp emit_assembly
+--- /dev/null
++++ b/src/importsignature.asm
+@@ -0,0 +1,31 @@
++; The unit and member names already match. A/Y identify two distinct
++; markers. Compare complete one-word ABI descriptors and leave shape
++; markers on the exact-key path so bounds remain part of their identity.
++!zone equivalent_import_signature
++equivalent_import_signature:
++    pha
++    ora emitter_imports,y
++    and #signature_type_mask
++    bne .legacy
++    lda emitter_imports,y
++    jsr compile_gate_descriptor
++    sta .low+1
++    stx .high+1
++    pla
++    jsr compile_gate_descriptor
++.high:
++    cpx #0
++    bne .different
++    cpx #$50
++    bcc .low
++    cpx #$70
++    bcc .different
++.low:
++    eor #0
++    cmp #1                     ; carry is clear only for equal low bytes
++    rts
++.legacy:
++    pla
++.different:
++    sec
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -12,6 +12,8 @@
+ !ifndef public_pointer { public_pointer = 0 }
+ !ifndef public_pointer_use { public_pointer_use = 0 }
+ !ifndef public_pointer_var_calls { public_pointer_var_calls = 0 }
++!ifndef intern_typed_imports { intern_typed_imports = 0 }
++!if intern_typed_imports & (public_pointer_var_calls = 0) { !error "typed import interning uses the combined compiler overlays" }
+ !if public_pointer_var_calls & (public_pointer_use = 0) { !error "unqualified var calls require borrowed pointer results" }
+ !if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+ !if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+@@ -101,7 +103,7 @@
+     link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a0
++    host_mid_token_bytes = $6a0+intern_typed_imports
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+@@ -437,7 +439,7 @@
+ scanner_token_bytes = $34f-7*public_pointer_var_calls
+ phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+-asm_layout_token_bytes = $22a-hosted
++asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-13*hosted
+ asm_macro_token_bytes = $508-4*hosted
+ asm_record_seed_capacity = $dd
+@@ -447,7 +449,7 @@
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $954+$10*hosted
++asm_abi_token_bytes = $954+$10*hosted+intern_typed_imports
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -1719,6 +1721,18 @@
+     !if boolean_tool_ram+boolean_tool_size+compare_tool_size > prepare_typed_run { !error "comparison loan overlaps typed Run" }
+ }
+ !if public_array_native {
++!if public_pointer_var_calls {
++    imported_routine_tool_ram = library_disk_ram+library_seed_size
++}
++!if intern_typed_imports {
++seed_import_signature_tool:
++    !pseudopc imported_routine_tool_ram {
++        !source "src/importsignature.asm"
++    }
++end_import_signature_tool:
++    import_signature_tool_bytes = end_import_signature_tool-seed_import_signature_tool
++    !if imported_routine_tool_ram+import_signature_tool_bytes > library_disk_limit { !error "import descriptor matching exceeds the DLL reader tail" }
++}
+ public_array_compiler_reu = emit_finalize_reu+emit_finalize_bytes
+ public_array_compiler_ram = boolean_tool_ram+boolean_tool_size+compare_tool_size
+ seed_public_array_compiler:
+@@ -1733,6 +1747,10 @@
+                 !source "src/pointerresultdeclare.asm"
+                 !source "src/publicpointeruse.asm"
+                 !source "src/publicpointervar.asm"
++                !if intern_typed_imports {
++                    !source "src/emitimportbyte.asm"
++                    !source "src/emitcontrolversion.asm"
++                }
+             }
+         }
+     }
+@@ -1745,6 +1763,9 @@
+     !if public_pointer_use {
+         public_compiler_tail_reu = host_shell_begin-$1000+host_shell_token_bytes
+         public_compiler_tail_bytes = host_shell_end-$1000-public_compiler_tail_reu
++        !if intern_typed_imports {
++            emit_import_signature_reu = host_shell_end-$1000-import_signature_tool_bytes-2
++        }
+         !if public_compiler_tail_bytes <= 0 { !error "packed shell leaves no compiler backing" }
+         public_compiler_token_bytes = public_compiler_head_bytes+public_compiler_tail_bytes
+         public_compiler_stage = meta-public_compiler_token_bytes
+@@ -1766,7 +1787,6 @@
+ end_public_pointer_tool:
+     !if emitter_imports+end_public_pointer_tool-seed_public_pointer_tool > parse_lookup_ram { !error "pointer tool overlaps Parse lookup code" }
+     !if public_pointer_var_calls {
+-        imported_routine_tool_ram = library_disk_ram+library_seed_size
+ seed_imported_routine_tool:
+         !pseudopc imported_routine_tool_ram {
+             !source "src/lookupimported.asm"
+@@ -1847,6 +1867,9 @@
+ !word boolean_tool_ram+boolean_tool_size, seed_compare_tool, compare_tool_size
+ }
+ !if public_array_native {
++!if intern_typed_imports {
++!word imported_routine_tool_ram, seed_import_signature_tool, import_signature_tool_bytes
++}
+ !word public_array_compiler_ram, seed_public_array_compiler, public_array_compiler_bytes
+ !if public_pointer {
+ !word emitter_imports, seed_public_pointer_tool, end_public_pointer_tool-seed_public_pointer_tool
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -160,9 +160,14 @@
+ phase_transfer_array_gate_packet = *-phase_transfer_descriptors
+     !word gates, array_gate_packet_reu
+     !word array_gate_packet_bytes
++!if intern_typed_imports {
++phase_transfer_import_signature = *-phase_transfer_descriptors
++    !word imported_routine_tool_ram, emit_import_signature_reu, import_signature_tool_bytes
++} else {
+ phase_transfer_compare_backup = *-phase_transfer_descriptors
+     !word boolean_tool_ram+boolean_tool_size, compare_tool_backup_reu
+     !word compare_tool_size
++}
+ phase_transfer_compare_head = *-phase_transfer_descriptors
+     !word compare_tool_stage, compare_tool_head_reu
+     !word compare_tool_head_bytes
+--- a/src/reachability.asm
++++ b/src/reachability.asm
+@@ -104,12 +104,23 @@
+ .compare:
+     jsr import_byte
+     cmp emitter_imports,y
++!if intern_typed_imports {
++    bne .marker_mismatch
++} else {
+     bne .skip
++}
+     iny
+     inx
+     cpx #17
+     bne .compare
+     beq .found
++!if intern_typed_imports {
++.marker_mismatch:
++    cpx #16
++    bne .skip
++    jsr equivalent_import_signature
++    bcc .found
++}
+ .skip:
+     lda import_record
+     clc
+@@ -144,10 +155,7 @@
+     adc #1
+     rts
+ 
+-import_byte:
+-import_read:
+-    lda $ffff,x
+-    rts
++!if intern_typed_imports = 0 { !source "src/emitimportbyte.asm" }
+ 
+ use_boolean_signature:
+     cmp #signature_boolean_setter
+@@ -159,12 +167,18 @@
+ .setter:
+     lda #object_boolean_state
+ .select:
++!if intern_typed_imports {
++    jmp require_control_version
++.done:
++    rts
++} else {
+ require_control_version:
+     cmp emit_control_abi
+     bcc .done
+     sta emit_control_abi
+ .done:
+     rts
++}
+ 
+ import_saved_x: !byte 0
+ import_saved_y: !byte 0
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -9,7 +9,11 @@
+                     host_resident_tail_bytes = $d30
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+                     host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2
+-                    host_shell_token_bytes = $298-2*public_pointer_var_calls
++                    !if intern_typed_imports {
++                        host_shell_token_bytes = $3a4
++                    } else {
++                        host_shell_token_bytes = $298-2*public_pointer_var_calls
++                    }
+                 } else {
+                     host_resident_token_bytes = $18d0-$60*public_pointer
+                 }
+--- a/src/shellmessages.asm
++++ b/src/shellmessages.asm
+@@ -29,39 +29,4 @@
+ } else {
+ no_reu: !text 13,msg_runtime," NEEDS AN REU",13,0
+ }
+-published: !text 13,"PUBLISH",msg_ed,0
+-selected: !text 13,msg_unit," ",0
+-source_status: !text 13,msg_source," ",0
+-untitled: !text "UNTITL",msg_ed,0
+-edited: !text " (EDIT",msg_ed,")",0
+-no_selection: !text 13,"NO ",msg_dll,"SELECT",msg_ed,13,0
+-library_title: !text 13,msg_dll,msg_library,13,0
+-empty_library: !text 13,msg_dll,msg_library," EMPTY",13,0
+-resident_dll: !text " RESIDENT",13,0
+-parked_dll: !text " PARK",msg_ed,13,0
+-parked: !text 13,"LINK",msg_ed," RAM",msg_release,"D",13,0
+-parked_one: !text 13,msg_dll,"RAM",msg_release,"D",13,0
+-unloaded: !text 13,msg_dll,"UN",msg_load,msg_ed,13,0
+-cleared: !text 13,msg_source," CLEAR",msg_ed,13,0
+-procedure_done: !text 13,"PROCEDURE COMPLETE",0
+-result: !text 13,"RESULT $",0
+-error_text: !text 13,"ERROR $",0
+-library_file_text: !text 13,"FILE ",0
+-import_error_text: !text " IM",msg_port," ",0
+-expected_export_text: !text 13,"EXPECT",msg_ed," EX",msg_port," ",0
+-link_reason_lo:
+-    !byte <unit_missing_text,<export_missing_text,<signature_mismatch_text,<self_reference_text
+-    !byte <dependency_cycle_text,<disk_name_text,<export_name_text,<signature_mismatch_text,<export_removed_text
+-link_reason_hi:
+-    !byte >unit_missing_text,>export_missing_text,>signature_mismatch_text,>self_reference_text
+-    !byte >dependency_cycle_text,>disk_name_text,>export_name_text,>signature_mismatch_text,>export_removed_text
+-unit_missing_text: !text msg_unit,msg_not,msg_load,msg_ed,0
+-export_missing_text: !text "EX",msg_port,msg_not,"FOUND",0
+-signature_mismatch_text: !text "SIGNATURE MISMATCH",0
+-self_reference_text: !text "IM",msg_port,"S ITS OWN ",msg_unit,0
+-export_name_text: !text "NAME OR ORDER CHANG",msg_ed,0
+-export_removed_text: !text "EX",msg_port," REMOV",msg_ed,0
+-dependency_cycle_text: !text msg_dependency,"CYCLE",0
+-disk_name_text: !text "INVALID ",msg_dependency,"FILENAME",0
+-uses_ambiguous_text: !text 13,"AMBIGUOUS ROUTINE IN USES",0
+-uses_missing_text: !text 13,"USES ",msg_unit,msg_not,msg_load,msg_ed,0
++!if intern_typed_imports = 0 { !source "src/shellstatusmessages.asm" }
+--- /dev/null
++++ b/src/shellstatusmessages.asm
+@@ -0,0 +1,36 @@
++published: !text 13,"PUBLISH",msg_ed,0
++selected: !text 13,msg_unit," ",0
++source_status: !text 13,msg_source," ",0
++untitled: !text "UNTITL",msg_ed,0
++edited: !text " (EDIT",msg_ed,")",0
++no_selection: !text 13,"NO ",msg_dll,"SELECT",msg_ed,13,0
++library_title: !text 13,msg_dll,msg_library,13,0
++empty_library: !text 13,msg_dll,msg_library," EMPTY",13,0
++resident_dll: !text " RESIDENT",13,0
++parked_dll: !text " PARK",msg_ed,13,0
++parked: !text 13,"LINK",msg_ed," RAM",msg_release,"D",13,0
++parked_one: !text 13,msg_dll,"RAM",msg_release,"D",13,0
++unloaded: !text 13,msg_dll,"UN",msg_load,msg_ed,13,0
++cleared: !text 13,msg_source," CLEAR",msg_ed,13,0
++procedure_done: !text 13,"PROCEDURE COMPLETE",0
++result: !text 13,"RESULT $",0
++error_text: !text 13,"ERROR $",0
++library_file_text: !text 13,"FILE ",0
++import_error_text: !text " IM",msg_port," ",0
++expected_export_text: !text 13,"EXPECT",msg_ed," EX",msg_port," ",0
++link_reason_lo:
++    !byte <unit_missing_text,<export_missing_text,<signature_mismatch_text,<self_reference_text
++    !byte <dependency_cycle_text,<disk_name_text,<export_name_text,<signature_mismatch_text,<export_removed_text
++link_reason_hi:
++    !byte >unit_missing_text,>export_missing_text,>signature_mismatch_text,>self_reference_text
++    !byte >dependency_cycle_text,>disk_name_text,>export_name_text,>signature_mismatch_text,>export_removed_text
++unit_missing_text: !text msg_unit,msg_not,msg_load,msg_ed,0
++export_missing_text: !text "EX",msg_port,msg_not,"FOUND",0
++signature_mismatch_text: !text "SIGNATURE MISMATCH",0
++self_reference_text: !text "IM",msg_port,"S ITS OWN ",msg_unit,0
++export_name_text: !text "NAME OR ORDER CHANG",msg_ed,0
++export_removed_text: !text "EX",msg_port," REMOV",msg_ed,0
++dependency_cycle_text: !text msg_dependency,"CYCLE",0
++disk_name_text: !text "INVALID ",msg_dependency,"FILENAME",0
++uses_ambiguous_text: !text 13,"AMBIGUOUS ROUTINE IN USES",0
++uses_missing_text: !text 13,"USES ",msg_unit,msg_not,msg_load,msg_ed,0
+--- a/src/sparseinitial.asm
++++ b/src/sparseinitial.asm
+@@ -6,7 +6,11 @@
+     bcs .bad_count
+     asl
+     adc initial_count
+-    sta .record_bytes
++    !if intern_typed_imports {
++        sta .record_bytes+1
++    } else {
++        sta .record_bytes
++    }
+     lda #$ff
+     ldx magic+2
+     cpx #object_array_initial
+@@ -22,7 +26,12 @@
+ .ready:
+     sta initial_record_end
+     sec
+-    sbc .record_bytes
++    !if intern_typed_imports {
++.record_bytes:
++        sbc #0
++    } else {
++        sbc .record_bytes
++    }
+     ldx #0
+     stx initial_slot_floor
+     clc
+@@ -30,6 +39,8 @@
+ .bad_count:
+     sec
+     rts
++!if intern_typed_imports = 0 {
+ .record_bytes: !byte 0
++}
+ initial_record_end: !byte 0
+ 
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -477,6 +477,7 @@
+ 
+ !if hosted & public_pointer_use {
+     !source "src/scannerload.asm"
++    !if intern_typed_imports { !source "src/shellstatusmessages.asm" }
+ host_shell_end:
+ }
+ !zone shell_output
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -404,7 +404,17 @@
+                                 if unpack_stream_block(tokens, 2) != (code, len(tokens)):
+                                     raise ValueError("Packed compiler tool changes decoded bytes")
+                                 wire.extend(tokens)
+-                            compiler = checked_header(wire, symbols["public_compiler_token_bytes"],
++                            capacity = symbols["public_compiler_token_bytes"]
++                            if "seed_import_signature_tool" in symbols:
++                                match_begin = symbols["seed_import_signature_tool"] - origin
++                                match_end = symbols["end_import_signature_tool"] - origin
++                                matcher = raw[match_begin:match_end]
++                                limit = capacity - len(matcher) - 2
++                                if len(wire) > limit:
++                                    raise ValueError(f"Packed compiler needs {len(wire)} bytes, with {limit} reserved before Emit matching")
++                                # Parse checks all bytes. Emit later fetches just the raw matcher.
++                                wire = wire.ljust(limit, b"\0") + matcher
++                            compiler = checked_header(wire, capacity,
+                                                       symbols["public_compiler_stage"] & 255)
+                         head_bytes = symbols.get("public_compiler_head_bytes", len(compiler))
+                         shadow_additions.append((symbols["public_array_compiler_reu"], compiler[:head_bytes]))
+@@ -415,6 +425,10 @@
+                             tail = compiler[head_bytes:]
+                             if tail_start + len(tail) != symbols["host_shell_end"]:
+                                 raise ValueError("Compiler tail exceeds the shell snapshot")
++                            if "seed_import_signature_tool" in symbols:
++                                matching = symbols["emit_import_signature_reu"] + 0x1000
++                                if matching != symbols["host_shell_end"] - len(matcher) - 2:
++                                    raise ValueError("Emit import tool differs from its checked packet")
+                             packed[tail_start - origin:tail_start + len(tail) - origin] = tail
+                     if resident_compare_tail:
+                         shadow_additions.append((symbols["compare_tool_tail_reu"], compare_tail))
+@@ -504,7 +518,7 @@
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
+                      symbols.get("seed_public_pointer_tool"), symbols.get("seed_imported_routine_tool"),
+-                     symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
++                     symbols.get("seed_import_signature_tool"), symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
+                      symbols.get("seed_parse_state_ref"), symbols.get("seed_asm_typed"),
+                      symbols.get("seed_boolean_tool"), symbols.get("seed_compare_tool")):
+             continue                   # Packed directly into REU with the tool seeds.

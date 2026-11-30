@@ -1,0 +1,177 @@
+--- a/src/framearrayvar.asm
++++ b/src/framearrayvar.asm
+@@ -8,7 +8,7 @@
+     beq .array
+     cpx #frame_string_bound|array_element_bound|string_element_address_flag
+     beq .frame_string
+-    cpx #string_reference_bound|array_element_bound|string_element_address_flag
++    cpx #addressed_string_bound
+     beq .module_string
+     jmp classify_wide_bound
+ .frame_string:
+@@ -23,6 +23,8 @@
+ .module_string:
+     lda wide_array_mode
+     and #$fe
++    cmp #array_element_address|$40
++    beq .string_mode
+     cmp #array_element_address
+     beq .capture_string
+     and #$f0
+@@ -34,6 +36,7 @@
+     lda #$80
+     ora wide_array_slot
+     sta wide_array_slot
++.string_mode:
+     lda wide_array_mode
+     and #1
+     ora #array_string_mode|array_element_address
+--- a/src/frameelementargument.asm
++++ b/src/frameelementargument.asm
+@@ -1,3 +1,50 @@
++; A stored address may name a character in this module's arena only.
++!zone parse_owned_string_pointer
++parse_owned_string_pointer:
++    bit value+1
++    bmi .invalid
++    lda var_kinds,x
++    cmp #var_array|var_string|type_byte
++    bne .invalid
++    lda #type_byte
++    jsr match_pointer_type
++    stx array_reference_id
++    jsr record_term_source
++    ldx array_reference_id
++    lda #$80|array_address_signature|string_element_address_flag|string_pointer_descriptor
++    jsr array_call
++    lda #term_owned_string_pointer
++    rts
++.invalid:
++    jmp syntax_at_name
++
++!zone prepare_wide_array_mode
++prepare_wide_array_mode:
++    lda array_base_hi,x
++    and #1
++    sta value+1
++    lda actual_signature
++    and #2
++    beq +
++    lda value+1
++    ora #$40
++    sta value+1
+++   lda actual_signature
++    and #array_address_signature
++    beq .ordinary
++    lda value+1
++    ora #array_element_address
++    sta value+1
++    rts
++.ordinary:
++    lda actual_signature
++    and #4
++    beq +
++    lda value+1
++    ora #$80
++    sta value+1
+++   jmp mark_string_shape
++
+ ; Reuse the open-array address operation for an indexed frame actual.
+ ; The callee receives an invocation handle to the checked element.
+ !zone parse_owned_string_character
+@@ -14,7 +61,7 @@
+     lda #string_element_address_flag
+     bit actual_signature
+     beq .ordinary
+-    lda #string_reference_bound|array_element_bound|string_element_address_flag
++    lda #addressed_string_bound
+     bne .bound
+ .ordinary:
+     lda array_span_hi,x
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -242,6 +242,7 @@
+ term_frame_array_copy = 26
+ term_mixed_word_array_copy = 27
+ term_string_element_address = 30
++term_owned_string_pointer = 31
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+@@ -295,6 +296,10 @@
+ array_element_address = $04
+ array_strided_index = $08
+ string_element_address_flag = $10 ; indexed string lvalue and capacity tag
++; ReadXW's word mode distinguishes an owner-relative string address.
++; String address gates always normalize the element width to one byte.
++string_pointer_descriptor = type_byte|type_word
++addressed_string_bound = string_reference_bound|array_element_bound|string_element_address_flag
+ array_address_signature = array_element_bound ; copy this flag to the borrowed bound
+ object_version = 7
+ object_extended = 8
+@@ -355,7 +360,8 @@
+ object_frame_array_var = object_mixed_word_array_copy+2
+ object_frame_string_element = object_frame_array_var+2
+ object_string_element_address = object_frame_string_element+2
+-object_typed_end = object_string_element_address+2
++object_owned_string_pointer = object_string_element_address+2
++object_typed_end = object_owned_string_pointer+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -1636,6 +1642,7 @@
+ !if object_typed_pointer+2*(term_frame_array_copy-term_pointer_read) <> object_frame_array_copy { !error "frame array copy version is out of order" }
+ !if object_typed_pointer+2*(term_mixed_word_array_copy-term_pointer_read) <> object_mixed_word_array_copy { !error "mixed word array copy version is out of order" }
+ !if object_typed_pointer+2*(term_string_element_address-term_pointer_read) <> object_string_element_address { !error "string element address version is out of order" }
++!if object_typed_pointer+2*(term_owned_string_pointer-term_pointer_read) <> object_owned_string_pointer { !error "stored string address version is out of order" }
+ !if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -186,7 +186,10 @@
+     beq .indexed_field
+     cmp #var_array
+     beq .element
+-    tya
++    cmp #var_array|var_string
++    bne +
++    jmp parse_owned_string_pointer
+++   tya
+     jsr match_pointer_type
+     cpy #type_boolean            ; a Boolean reference requires an explicit type
+     bne .type
+@@ -250,33 +253,6 @@
+     sta expression_type
+     rts
+ 
+-!zone prepare_wide_array_mode
+-prepare_wide_array_mode:
+-    lda array_base_hi,x
+-    and #1
+-    sta value+1
+-    lda actual_signature
+-    and #2
+-    beq +
+-    lda value+1
+-    ora #$40
+-    sta value+1
+-+   lda actual_signature
+-    and #array_address_signature
+-    beq .ordinary
+-    lda value+1
+-    ora #array_element_address
+-    sta value+1
+-    rts
+-.ordinary:
+-    lda actual_signature
+-    and #4
+-    beq +
+-    lda value+1
+-    ora #$80
+-    sta value+1
+-+   jmp mark_string_shape
+-
+ ; Bare pointers, nil and address expressions select pointer comparison.
+ ; Indexed or dereferenced expressions are handled by scalar comparison.
+ !zone try_pointer_comparison

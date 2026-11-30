@@ -1,0 +1,12 @@
+--- a/src/parsecase.asm
++++ b/src/parsecase.asm
+@@ -7,8 +7,7 @@
+     pha
+     lda case_exits
+     pha
+-    lda #type_word
+-    jsr infer_expression_type
++    jsr infer_case_selector_width
+     lda expression_type
+     cmp #type_boolean
+     bne +

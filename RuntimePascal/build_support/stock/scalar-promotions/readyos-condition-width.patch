@@ -1,0 +1,176 @@
+--- a/src/stringexpressionprobe.asm
++++ b/src/stringexpressionprobe.asm
+@@ -122,8 +122,9 @@
+     jsr name
+     jmp .suffix
+ .opaque:
+-    jsr .skip_suffix
+-    jmp .suffix
++    jsr scan_ordinal_suffix
++    bcc .suffix
++    bcs .stop
+ .operator:
+     jsr peek
+     cmp #')'
+@@ -150,46 +151,6 @@
+     sta .marks
+     jmp .signed
+ 
+-; Skip a scalar call or subscript without inspecting its argument types.
+-.skip_suffix:
+-    ldx #0
+-.skip:
+-    cmp #0
+-    beq .end
+-    cmp #';'
+-    beq .end
+-    cmp #literal_quote
+-    beq .quote
+-    cmp #'('
+-    beq .open_nested
+-    cmp #'['
+-    beq .open_nested
+-    cmp #')'
+-    beq .close_nested
+-    cmp #']'
+-    beq .close_nested
+-.advance:
+-    jsr bump
+-.peek:
+-    jsr peek
+-    jmp .skip
+-.open_nested:
+-    inx
+-    bne .advance
+-.close_nested:
+-    dex
+-    bne .advance
+-    jmp bump
+-.quote:
+-    txa
+-    pha
+-    jsr skip_string_literal
+-    pla
+-    tax
+-    bpl .peek
+-.end:
+-    rts
+-
+ .groups: !byte 0
+ .marks: !byte 0
+ string_expression_left_kind: !byte 0
+@@ -203,3 +164,17 @@
+     clc
+     rts
+ +   jmp boolean_group
++!source "src/comparison-width.asm"
++
++!zone scan_record_subscript
++scan_record_subscript:
++    jsr peek
++    cmp #'['
++    bne .invalid
++    jsr scan_ordinal_suffix
++    bcc .done
++.invalid:
++    jmp syntax
++.done:
++    rts
++
+--- a/src/scancondition.asm
++++ b/src/scancondition.asm
+@@ -28,23 +28,8 @@
+ literal_condition_left:
+     cmp #literal_quote
+     beq .character
+-    cmp #'$'
+-    beq .prefixed
+-    cmp #'%'
+-    beq .prefixed
+-    cmp #'0'
+-    bcc .try_name
+-    cmp #'9'+1
+-    bcs .try_name
+-    lda #type_word
+-    sta literal_type
+-    jsr number
+-    jmp .close
+-.prefixed:
+-    ldx #type_word
+-    stx literal_type
+-    jsr prefixed_number
+-    jmp .close
++    jsr scan_ordinal_literal
++    bcc .close
+ .try_name:
+     jsr consume_constant_prefix
+     bcc .close
+@@ -78,3 +63,5 @@
+     sec
+     rts
+ 
++
++!source "src/ordinal-literal.asm"
+--- a/src/recordindex.asm
++++ b/src/recordindex.asm
+@@ -143,24 +143,30 @@
+     pla
+     tax
+     jmp parse_record_array_field
+-scan_record_subscript:
+-    +punctuation '['
++scan_ordinal_suffix:
+     ldx #0
+ .next:
+     jsr peek
+     beq .missing
+     cmp #literal_quote
+     beq .string
++    cmp #'('
++    beq .open
+     cmp #'['
+-    bne +
+-    inx
+-    bmi .missing
+-+   cmp #']'
++    beq .open
++    cmp #')'
++    beq .close
++    cmp #']'
++    bne .advance
++.close:
++    dex
+     bne .advance
+     jsr bump
+-    dex
+-    bpl .next
++    clc
+     rts
++.open:
++    inx
++    beq .missing
+ .advance:
+     jsr bump
+     jmp .next
+@@ -172,4 +178,5 @@
+     tax
+     jmp .next
+ .missing:
+-    jmp syntax
++    sec
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1932,6 +1932,12 @@
+ checksum_staged_seed:
+     ldx #>declaration_names
+     jmp checksum_through_page
++
++infer_case_selector_width:
++    ; Probe before choosing the type of the saved selector.
++    jsr probe_string_expression
++    lda #type_word
++    jmp infer_comparison_width
+ }
+ end_app_high:
+ seed_term_archive:

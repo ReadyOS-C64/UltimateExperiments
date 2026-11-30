@@ -1,0 +1,122 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -55,11 +55,7 @@
+     ldy #>record_init_helpers_ram
+     ldx #2
+     jsr .copy_pages
+-!if hosted {
+-    lda #>(boot_high_stage+host_banked_bytes)
+-    ldy #>(compiler_high_ram+host_banked_bytes)
+-    ldx #(library_disk_ram-compiler_high_ram-host_banked_bytes)/$100
+-} else {
++!if hosted = 0 {
+     lda #>boot_mid_stage
+     ldy #>for_parser_ram
+     ldx #(array_upper_ram-for_parser_ram)/$100
+@@ -67,8 +63,8 @@
+     lda #>boot_high_stage
+     ldy #>compiler_high_ram
+     ldx #(library_disk_ram-compiler_high_ram)/$100
+-}
+     jsr .copy_pages
++}
+ !if hosted {
+     lda #>host_high_stage
+     ldy #>(host_high_token_bytes+$ff)
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -80,11 +80,15 @@
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $69f
+     host_mid_reu = for_parser_ram-$1000
+-    host_banked_bytes = $600
+-    host_banked_token_bytes = $4e4
++    ; Include the compiler tail, borrowed pointers, and the Array helpers.
++    ; The launcher maps their entire BASIC-shadow extent before the library.
++    host_banked_bytes = library_disk_ram-compiler_high_ram
++    host_banked_token_bytes = $681
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = host_banked_bytes-host_banked_token_bytes
++    asm_typed_banked_bytes = $11c
++    host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
++    !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+     host_library_token_bytes = $500-asm_typed_library_bytes
+ }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -257,32 +257,35 @@
+         return wire.ljust(size, b"\0")
+ 
+     hosted = "host_mid_reu" in symbols
+-    mid_seeds = set()
++    snapshot_seeds = set()
++
++    def combined_snapshot(target, size, capacity, images):
++        target = symbols[target]
++        image = bytearray(symbols[size])
++        previous_end = 0
++        for name, destination in images:
++            begin, end = symbols[f"seed_{name}"], symbols[f"end_{name}"]
++            offset = symbols[destination] - target
++            code = raw[begin - origin:end - origin]
++            if not 0 <= previous_end <= offset <= offset + len(code) <= len(image):
++                raise ValueError(f"{name} overlaps another helper or leaves the {size} snapshot")
++            snapshot_seeds.add(begin)
++            image[offset:offset + len(code)] = code
++            previous_end = offset + len(code)
++        return snapshot_packet_data(bytes(image), target, capacity, size)
++
+     if hosted:
+-        mid_ram = symbols["for_parser_ram"]
+-        mid_size = symbols["host_mid_bytes"]
+-        mid_image = bytearray(mid_size)
+-        for begin, end, destination in (
+-            ("seed_for_parser", "end_for_parser", "for_parser_ram"),
+-            ("seed_array_reference", "end_array_reference", "array_reference_ram"),
+-            ("seed_array_image", "end_array_image", "array_image_ram"),
+-            ("seed_array_wide", "end_array_wide", "array_wide_ram"),
+-        ):
+-            mid_seeds.add(symbols[begin])
+-            offset = symbols[destination] - mid_ram
+-            code = raw[symbols[begin] - origin:symbols[end] - origin]
+-            if not 0 <= offset <= offset + len(code) <= mid_size:
+-                raise ValueError(f"{begin} leaves the banked mid-RAM snapshot")
+-            mid_image[offset:offset + len(code)] = code
+-        mid_packet = snapshot_packet_data(bytes(mid_image), mid_ram, "host_mid_token_bytes",
+-                                          "ReadyOS mid-RAM helpers")
+-        banked_size = symbols["host_banked_bytes"]
+-        high_start = symbols["seed_compiler_high"] - origin
+-        if banked_size >= symbols["compiler_high_size"]:
+-            raise ValueError("The banked snapshot leaves no compiler-high tail for cold install")
+-        banked_packet = snapshot_packet_data(raw[high_start:high_start + banked_size],
+-                                             symbols["compiler_high_ram"],
+-                                             "host_banked_token_bytes", "ReadyOS banked helpers")
++        mid_packet = combined_snapshot("for_parser_ram", "host_mid_bytes", "host_mid_token_bytes", (
++            ("for_parser", "for_parser_ram"),
++            ("array_reference", "array_reference_ram"),
++            ("array_image", "array_image_ram"),
++            ("array_wide", "array_wide_ram"),
++        ))
++        banked_packet = combined_snapshot("compiler_high_ram", "host_banked_bytes", "host_banked_token_bytes", (
++            ("compiler_high", "compiler_high_ram"),
++            ("borrowed_pointer", "borrowed_pointer_ram"),
++            ("array_code", "array_code_ram"),
++        ))
+ 
+     cursor = stream
+     cpu_blocks = []
+@@ -386,11 +389,8 @@
+             continue                   # Both bootstrap paths install this packed seed.
+         if "host_parse_reu" in symbols and start == symbols["seed_parse_helpers"]:
+             continue
+-        if hosted and (start in mid_seeds or start == symbols["seed_app_high"]):
++        if hosted and (start in snapshot_seeds or start == symbols["seed_app_high"]):
+             continue                   # Packed directly into the ReadyOS snapshot.
+-        if hosted and start == symbols["seed_compiler_high"]:
+-            target += banked_size
+-            data = data[banked_size:]
+         end = target + len(data)
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))

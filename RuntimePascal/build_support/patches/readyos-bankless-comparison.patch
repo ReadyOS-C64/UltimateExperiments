@@ -1,0 +1,792 @@
+--- a/src/asmlayout.asm
++++ b/src/asmlayout.asm
+@@ -164,11 +164,11 @@
+     jmp load_asm_seed
+ 
+ !if hosted {
+-; The app snapshot is inactive until the launcher suspends this task.
+-; Keep bankless per-slot CPU buffers here while the assembler uses them.
++; Macro expansion has returned its workspace and library input.
++; The ABI pass reuses those app-bank pages for the bankless buffers.
+ transfer_asm_buffers:
+     pha
+-    lda #>(asm_abi_ram-$1000)
++    lda #>asm_abi_backup_reu
+     jsr source_reu_setup
+     lda #>asm_abi_ram
+     sta dma_c64+1
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -11,7 +11,8 @@
+     boot_array_gate_seed = boot_boolean_seed+1
+     boot_compare_head_seed = boot_array_gate_seed+1
+     boot_key_snapshot_seed = boot_compare_head_seed+1
+-    boot_direct_seeds = boot_key_snapshot_seed+1
++    boot_provider_seed = boot_key_snapshot_seed+1
++    boot_direct_seeds = boot_provider_seed+1
+ } else {
+     boot_asm_typed_seed = boot_extra_seed+1
+     boot_boolean_seed = boot_asm_typed_seed+1
+@@ -207,7 +208,7 @@
+ !if hosted {
+     !byte <(boolean_tool_reu-readyos_tail)
+     !byte <(array_gate_packet_reu-readyos_tail),<(compare_tool_head_reu-readyos_tail)
+-    !byte <(host_key_snapshot_reu-readyos_tail)
++    !byte <(host_key_snapshot_reu-readyos_tail),<(host_provider_reu-readyos_tail)
+ } else {
+     !byte <boolean_tool_reu
+ }
+@@ -228,7 +229,7 @@
+ !if hosted {
+     !byte >(boolean_tool_reu-readyos_tail)
+     !byte >(array_gate_packet_reu-readyos_tail),>(compare_tool_head_reu-readyos_tail)
+-    !byte >(host_key_snapshot_reu-readyos_tail)
++    !byte >(host_key_snapshot_reu-readyos_tail),>(host_provider_reu-readyos_tail)
+ } else {
+     !byte >boolean_tool_reu
+ }
+@@ -246,10 +247,14 @@
+ seed_owned_comparison_parser:
+     jsr allocate_parser_bank
+     sta parser_helpers_bank
+-    cmp #$ff
+-    beq .done_seed
+     lda #>comparison_parse_reu
+     jsr source_reu_setup
++    lda dma_reu+2
++    cmp #$ff
++    bne +
++    lda host_reu_bank
++    sta dma_reu+2
+++   sta comparison_bank
+     lda #<seed_comparison_parse
+     sta dma_c64
+     lda #>seed_comparison_parse
+@@ -260,17 +265,9 @@
+     sta dma_len+1
+     lda #$90
+     jmp dma
+-.done_seed:
+-    rts
+-
+ !zone seed_parser_helpers
+ seed_parser_helpers:
+ !if hosted {
+-    lda parser_helpers_bank
+-    cmp #$ff
+-    beq .resident               ; the unpacked image is the fallback copy
+-    lda #>source_limit
+-    sta source_limit_page
+     ldx #phase_run
+     jsr overlay_cache_descriptor
+     lda #<seed_comparison_tool
+@@ -279,6 +276,17 @@
+     sta dma_c64+1
+     lda #$90
+     jsr dma
++    lda parser_helpers_bank
++    cmp #$ff
++    beq .resident
++    ldx #comparison_keys_descriptor
++    jsr overlay_cache_descriptor
++    lda #>comparison_tool_ram
++    sta dma_c64+1
++    lda #$90
++    jsr dma
++    lda #>source_limit
++    sta source_limit_page
+ } else {
+     lda #0
+ }
+@@ -289,7 +297,7 @@
+     ldx #parse_scanner_descriptor
+     jsr expand_parse_scanner
+     lda #$90
+-    ldx #comparison_keys_descriptor
++    ldx #scanner_cache_descriptor
+     ldy #high_parser_cache_descriptor
+     jsr transfer_parser_cache
+     jmp seed_editor_cache
+--- /dev/null
++++ b/src/comparisonfile.asm
+@@ -0,0 +1,53 @@
++; Read a fixed five-page tool packet through the launch device. This
++; runs only after a bankless launcher resume, in otherwise idle scratch.
++!zone load_comparison_file
++load_comparison_file:
++    lda #.end_name-.name
++    ldx #<.name
++    ldy #>.name
++    jsr $ffbd
++    jsr host_source_drive
++    lda #2
++    tay
++    jsr $ffba
++    jsr $ffc0
++    ldx #2
++    jsr $ffc6
++    bcs .close
++.next:
++    jsr $ffcf
++.index:
++    ldx #0
++.store:
++    sta comparison_disk_stage,x
++    inc .index+1
++    bne +
++    inc .store+2
+++   jsr $ffb7
++    ldx .store+2
++    cpx #>comparison_disk_end
++    beq .last
++    cmp #0
++    beq .next
++    bne .close
++.last:
++    cmp #$40
++    bne .close
++    lda #>comparison_parse_reu
++    ldy #>comparison_disk_bytes
++    jsr prepare_snapshot_pages
++    lda #>comparison_disk_stage
++    sta dma_c64+1
++    ldx #>comparison_disk_end
++    jsr checksum_through_page
++    bne .close
++    lda #$90
++    jsr dma
++    lda host_reu_bank
++    sta comparison_bank
++.close:
++    jsr $ffcc
++    lda #2
++    jmp $ffc3
++.name: !text "RPCMP1,S"
++.end_name:
+--- a/src/compilecomparison.asm
++++ b/src/compilecomparison.asm
+@@ -2,8 +2,7 @@
+ ; uses the arena across both Parse attempts. Restore it before Emit.
+ !zone compile_with_comparison
+ compile_with_comparison:
+-    ; Bankless Parse retains the original call targets. Patch the borrowed
+-    ; frontend targets for this backed build, including a paged retry.
++    ; Install these calls for the whole Parse and any paged retry.
+     lda #<classify_string_or_boolean_group
+     sta classify_group_target
+     lda #>classify_string_or_boolean_group
+@@ -37,6 +36,5 @@
+ 
+ try_compound_string_comparison:
+     jsr probe_string_expression
+-    bcc +
+-    jmp parse_string_expression_comparison
+-+   jmp try_string_comparison
++    bcs parse_string_expression_comparison
++    jmp try_string_comparison
+--- a/src/loadcomparison.asm
++++ b/src/loadcomparison.asm
+@@ -2,14 +2,25 @@
+ ; Parse fetches those same bytes before using the key codec.
+ !zone load_comparison_tool
+ load_comparison_tool:
+-    ldy parser_helpers_bank
+-    iny
+-    beq .resident
++    lda comparison_bank
++    beq .done
++    jsr fetch_comparison_prefix
++.done:
++    clc
++    rts
++
++restore_comparison_keys:
++    ldx parser_helpers_bank
++    inx
++    beq .bankless
++    ldx #comparison_keys_descriptor
++fetch_comparison_prefix:
+     jsr overlay_cache_descriptor
+     lda #>comparison_tool_ram
+     sta dma_c64+1
+     lda #$91
+-    jsr dma
+-.resident:
+-    clc
+-    rts
++    jmp dma
++.bankless:
++    lda #>host_key_snapshot_reu
++    ldy #2
++    jmp restore_snapshot_packet
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -71,7 +71,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $63+2*public_array_native
++    asm_typed_parse_bytes = $60+2*public_array_native
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -105,7 +105,7 @@
+     link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a0
++    host_mid_token_bytes = $69f
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+@@ -418,7 +418,11 @@
+ cache_overflow_reu = (compiler_cache_end+$800) & $f800
+ source_extension_reu = cache_overflow_reu+max_modules*$100
+ source_reu_end = source_extension_reu+source_extension_pages*$100
+-buffer_backing_reu = source_extension_reu+$e00
++!if hosted {
++    buffer_backing_reu = $e000
++} else {
++    buffer_backing_reu = source_extension_reu+$e00
++}
+ source_stage_end = load_stage+source_cpu_pages*$100
+ ; Emit initializes its branch modes after unpacking. The packed image can
+ ; stage over the stale Parse links and routine names above the code window.
+@@ -487,12 +491,13 @@
+     ; Macro text is temporary. The launcher saves the live resident
+     ; CPU pages over this app-bank scratch when the app suspends.
+     !if public_array_callers {
+-        asm_macro_library_reu = $6200
++        asm_macro_library_reu = $6500
+     } else {
+         asm_macro_library_reu = $2a00
+     }
+-    asm_macro_backup_reu = $5800
+-    asm_initializer_reu = $6e00
++    asm_macro_backup_reu = $5c00
++    asm_abi_backup_reu = asm_macro_backup_reu
++    asm_initializer_reu = $5800
+     !if disk_snapshot_ram+disk_seed_capacity+asm_owned_token_bytes > host_high_stage { !error "assembly tools cross ReadyOS high staging" }
+     asm_layout_reu = (asm_layout_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_abi_reu = (asm_abi_snapshot_ram-$1000-readyos_tail) & $ffff
+@@ -546,11 +551,18 @@
+ buffer_ram = $7000
+ buffer_pages = 2
+ buffer_bytes = buffer_pages*$100
+-parse_flow_reu = buffer_backing_reu+max_modules*buffer_bytes
+-comparison_tool_reu = $d200
+-comparison_keys_reu = comparison_tool_reu+$200
++parse_flow_reu = $7000
++; The two bank modes use the same offsets. In the app bank these
++; replace stale snapshot bytes until the launcher next suspends us.
++comparison_parse_reu = $6b00
++comparison_tool_reu = comparison_parse_reu+$300
++comparison_keys_reu = $d400
++host_provider_token_bytes = $292
++comparison_disk_stage = window
++comparison_disk_bytes = $500
++comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
++comparison_file_ram = load_stage+host_provider_token_bytes
+ comparison_tool_ram = compiler_key_ram & $ff00
+-comparison_parse_reu = comparison_keys_reu+$200
+ comparison_parse_ram = compiler_high_ram-$300
+ source_stage_extension = buffer_ram+buffer_bytes
+ term_archive_ram = source_stage_extension+source_extension_pages*$100 ; after the backed disk staging area
+@@ -718,6 +730,9 @@
+ module_deps = module_compact_size+max_modules
+ far_var_ram = $6f00
+ provider_ram = $6900
++host_provider_reu = provider_ram-$1000
++host_provider_bytes = $300
++host_provider_limit_reu = host_provider_reu+host_provider_bytes
+ single_execution_pages = max_modules
+ upper_execution_pairs = 5
+ fixed_execution_pages = single_execution_pages+upper_execution_pairs
+@@ -930,17 +945,24 @@
+ seed_comparison_parse:
+ !pseudopc comparison_parse_ram {
+     !source "src/compilecomparison.asm"
++    !source "src/stringexpressioncmp.asm"
+     !source "src/stringexpressionprobe.asm"
+-    !source "src/stringexpressioncmp.asm"
+ }
+ end_comparison_parse:
+ comparison_parse_bytes = end_comparison_parse-seed_comparison_parse
+ !if parse_source_arena+source_extension_pages*$100 > comparison_parse_ram { !error "comparison parser overlaps the extended source" }
+ !if comparison_parse_ram < array_data_ram { !error "comparison parser is outside the private array arena" }
+ !if end_comparison_parse > load_stage { !error "cold allocation scratch overlaps comparison stock" }
+-!if comparison_keys_reu+comparison_tool_bytes > comparison_parse_reu { !error "compiler key stock overlaps comparison Parse" }
++!if comparison_parse_reu+comparison_parse_bytes > comparison_tool_reu { !error "comparison Parse stock overlaps Run" }
+ !if comparison_parse_bytes > $300 { !error "comparison parser exceeds the three-page loan" }
+ !if comparison_parse_reu+comparison_parse_bytes > $10000 { !error "comparison parser exceeds the compiler bank" }
++
++seed_comparison_file:
++!pseudopc comparison_file_ram {
++    !source "src/comparisonfile.asm"
++}
++end_comparison_file:
++!if end_comparison_file-seed_comparison_file + host_provider_token_bytes > $300 { !error "comparison file reader exceeds its snapshot" }
+ 
+ boot_stream:
+ 
+@@ -990,12 +1012,12 @@
+ emitter_size = end_emitter-seed_emitter
+ shell_help_descriptor = phase_count
+ parse_scanner_descriptor = phase_count+1
+-comparison_keys_descriptor = phase_count
+-scanner_cache_descriptor = comparison_keys_descriptor+1
++scanner_cache_descriptor = phase_count
+ lookup_cache_descriptor = scanner_cache_descriptor+1
+ high_parser_cache_descriptor = lookup_cache_descriptor+1
+ extra_parser_cache_descriptor = high_parser_cache_descriptor+1
+ comparison_parse_descriptor = flow_parser_cache_descriptor+1
++comparison_keys_descriptor = comparison_parse_descriptor+1
+ flow_parser_cache_descriptor = extra_parser_cache_descriptor+1
+ end_parser_cache_descriptors = flow_parser_cache_descriptor+1
+ !if emit_packed_end > argument_end { !error "Emit input overlaps live argument endpoints" }
+@@ -1224,7 +1246,7 @@
+ !if source_stage_extension+source_extension_pages*$100 > source { !error "extended text staging overlaps the source buffer" }
+ !if source+source_pages*$100 > extended_ram { !error "source window overlaps fixed DLL execution pairs" }
+ !if (asm_abi_snapshot_ram < window) | (<asm_abi_ram) | (<asm_abi_end) { !error "assembler ABI backing or buffer loan crosses a protected range" }
+-!if source_reu_end > buffer_backing_reu { !error "parked source overlaps REU buffer backing" }
++!if source_reu_end > comparison_parse_reu { !error "parked source overlaps comparison stock" }
+ !if term_workspace_ram < extended_ram { !error "term workspace must occupy an upper DLL pair" }
+ !if term_attributes+max_terms > emitter_imports { !error "term lanes overlap unpacked imports" }
+ !if (array_initial_work < module_ram) | (array_initial_work+$100 > var_names) { !error "lower initializer must borrow a low DLL page outside the Parse workspace" }
+@@ -1397,13 +1419,12 @@
+ ; The compiler bank provides the retry and extended-source paths.
+ parse_loaded:
+ !if hosted {
+-    ldx parser_helpers_bank
+-    inx
++    lda comparison_bank
+     bne +
+     jmp window
+ +
+ }
+-    jmp compile_backed
++    jmp compile_comparison_candidate
+ compile_candidate:
+     jsr overlay_load
+     jmp compile_loaded_candidate
+@@ -1557,8 +1578,15 @@
+ editor_arena_size = end_editor_arena-seed_editor_arena
+ !if editor_arena_size > $ff { !error "editor arena seed exceeds one page" }
+ !if editor_arena_stage+$100 > term_archive_ram { !error "editor arena staging overlaps archive helpers" }
+-!if edit_arena_reu+array_arena_bytes > comparison_tool_reu { !error "comparison stock overlaps Edit backing" }
+-!if comparison_keys_reu+comparison_tool_bytes > $10000 { !error "comparison seeds exceed the compiler bank" }
++!if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > comparison_parse_reu { !error "comparison stock overlaps macro libraries" }
++!if comparison_parse_reu+comparison_disk_bytes > parse_flow_reu { !error "comparison stock overlaps owned compiler flow backing" }
++!if comparison_parse_reu+comparison_disk_bytes > asm_macro_text_reu { !error "comparison stock overlaps macro text" }
++!if asm_initializer_reu+$100 > host_provider_reu { !error "initializer overlaps provider stock" }
++!if host_provider_limit_reu > asm_macro_backup_reu { !error "provider packet overlaps macro backup" }
++!if asm_abi_backup_reu+asm_abi_end-asm_abi_ram > comparison_parse_reu { !error "ABI backup overlaps comparison stock" }
++!if comparison_disk_end > load_stage { !error "comparison file overlaps its reader" }
++!if edit_arena_reu+array_arena_bytes > comparison_keys_reu { !error "Edit arena overlaps the owned key stock" }
++!if comparison_keys_reu+comparison_tool_bytes > buffer_backing_reu { !error "owned key stock overlaps buffer backing" }
+ !if (edit_arena_reu & $ff) | (edit_arena_reu+array_arena_bytes > $10000) { !error "editor arena crosses its REU bank" }
+ !if array_upper_ram+array_arena_bytes <> compiler_high_ram { !error "editor loan must cover exactly the aggregate arena" }
+ !if parse_source_arena+source_extension_pages*$100 > compiler_high_ram { !error "extended source exceeds the aggregate arena" }
+@@ -1660,7 +1688,7 @@
+ !if asm_macro_control_ram+asm_macro_control_loan > $8000 { !error "macro control exceeds DLL buffer pages" }
+ !if hosted {
+     !if asm_macro_backup_reu < asm_validate_snapshot_ram-$1000+asm_validate_token_bytes { !error "macro workspace backup overlaps validator seed" }
+-    !if asm_macro_backup_reu+asm_macro_control_loan > asm_abi_ram-$1000 { !error "macro workspace backup overlaps ABI loan" }
++    !if asm_macro_backup_reu+asm_macro_control_loan > asm_macro_library_reu { !error "macro workspace backup overlaps macro libraries" }
+     !if asm_header_snapshot_ram+asm_header_token_bytes+link_header_fragment > asm_macro_control_snapshot_ram { !error "assembly header shadow overlaps macro control" }
+     !if asm_macro_map_snapshot_ram <> parse_lookup_ram { !error "macro seed shadows must be contiguous" }
+     !if asm_macro_map_snapshot_ram+$100 > record_init_helpers_ram { !error "macro map seed overlaps record initialization helpers" }
+@@ -1781,7 +1809,9 @@
+     ; The reader backup is temporary and follows the macro workspace backup.
+     compare_tool_backup_reu = asm_macro_backup_reu+asm_macro_control_loan
+     compare_tool_size = end_compare_tool-seed_compare_tool
+-    !if compare_tool_backup_reu+compare_tool_size > asm_abi_ram-$1000 { !error "comparison loan overlaps the assembler ABI loan" }
++    !if public_pointer = 0 {
++        !if compare_tool_backup_reu+compare_tool_size > asm_abi_ram-$1000 { !error "comparison loan overlaps the assembler ABI loan" }
++    }
+     !if boolean_tool_ram+boolean_tool_size+compare_tool_size > prepare_typed_run { !error "comparison loan overlaps typed Run" }
+ }
+ !if public_array_native {
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -85,7 +85,8 @@
+     rts
+ 
+ ; Preserve the result while returning the borrowed aggregate bytes.
+-compile_backed:
++compile_comparison_candidate:
++    jsr restore_comparison_keys
+     jsr swap_comparison_parse
+     jsr compile_with_comparison
+     php
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -1,27 +1,3 @@
+-!macro transfer_descriptors .table {
+-    pha
+-    txa
+-    tay
+-    ldx #0
+-.next:
+-    lda .table,y
+-    sta dma_c64,x
+-    iny
+-    inx
+-!if hosted {
+-    cpx #4
+-    bne +
+-    lda host_reu_bank
+-    sta dma_reu+2
+-    inx
+-+
+-}
+-    cpx #7
+-    bcc .next
+-    pla
+-    jmp dma
+-}
+-
+ ; Only the lower initializer page overlaps the assembler Layout input.
+ asm_transfer_initializer:
+     ldx #phase_transfer_asm_initializer
+@@ -31,7 +7,10 @@
+ ; Macro expansion has returned before this disk-only loan is acquired.
+ !zone transfer_phase_data
+ transfer_phase_data:
+-    +transfer_descriptors phase_transfer_descriptors
++    pha
++    lda #<phase_transfer_descriptors
++    ldy #>phase_transfer_descriptors
++    bne transfer_selected_descriptor
+ 
+ !if host_resident_snapshot {
+ read_phase_data:
+@@ -44,7 +23,36 @@
+     lda #$91
+     bne transfer_dispatch_data
+ transfer_dispatch_data:
+-    +transfer_descriptors dispatch_descriptors
++    pha
++    lda #<dispatch_descriptors
++    ldy #>dispatch_descriptors
++; A command addresses a complete descriptor. Y returns the offset of
++; the following descriptor, and X returns the register count.
++dma_transfer_registers = 7
++!zone transfer_selected_descriptor
++transfer_selected_descriptor:
++    sta .next+1
++    sty .next+2
++    txa
++    tay
++    ldx #0
++.next:
++    lda $ffff,y
++    sta dma_c64,x
++    iny
++    inx
++!if hosted {
++    cpx #4
++    bne +
++    lda host_reu_bank
++    sta dma_reu+2
++    inx
+++
++}
++    cpx #dma_transfer_registers
++    bcc .next
++    pla
++    jmp dma
+ 
+ dispatch_descriptors:
+ dispatch_snapshot = *-dispatch_descriptors
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -7,7 +7,7 @@
+     ; Repopulate the contiguous tool seeds before the host snapshots RAM.
+     jsr stage_macro_control_seed
+     jsr stage_fragmented_seeds
+-    ldx #5
++    dex                          ; X returned the number of DMA registers
+ .stage:
+     lda .pages,x
+     ldy .lengths,x
+@@ -29,11 +29,13 @@
+     }
+ }
+ .pages:
+-    !byte >asm_abi_snapshot_ram,>asm_record_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram,>array_gate_ram
++    !byte >asm_abi_snapshot_ram,>asm_record_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram,>array_gate_ram,>provider_ram
+ .lengths:
+     !byte >(reloc_work-asm_abi_snapshot_ram)
+     !byte >(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
+-    !byte >(library_disk_limit-library_disk_ram),>host_mid_bytes,>host_banked_bytes,1
++    !byte >(library_disk_limit-library_disk_ram),>host_mid_bytes,>host_banked_bytes,1,3
++!if .lengths-.pages <> dma_transfer_registers { !error "suspend pages differ from the returned register count" }
++!if *-.lengths <> .lengths-.pages { !error "suspend page counts do not match their extents" }
+ 
+ ; After parking the library, its execution pages also carry tool seeds.
+ stage_compiler_seeds:
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -28,7 +28,7 @@
+     pha
+     and #$fe
+     sta $01
+-    ldx #4
++    ldx #5
+ .next_snapshot:
+     txa
+     pha
+@@ -50,10 +50,10 @@
+     jmp park_library
+ 
+ .snapshot_page:
+-    !byte >host_key_snapshot_reu,>host_banked_reu,>host_mid_reu
++    !byte >host_provider_reu,>host_key_snapshot_reu,>host_banked_reu,>host_mid_reu
+     !byte (>host_parse_packet_ram)-$10,(>host_library_packet_ram)-$10
+ .snapshot_pages:
+-    !byte 2,>host_banked_bytes,>host_mid_bytes
++    !byte 3,2,>host_banked_bytes,>host_mid_bytes
+     !byte >(parse_helpers_end-host_parse_packet_ram),>(library_disk_limit-host_library_packet_ram)
+ 
+ stage_array_gate_packet:
+@@ -74,12 +74,15 @@
+ 
+ ; A is the REU page. Y counts pages. The caller supplies the CPU page.
+ fetch_snapshot_pages:
++    jsr prepare_snapshot_pages
++    lda #$91
++    jmp dma
++prepare_snapshot_pages:
+     jsr source_reu_setup
+     lda host_reu_bank
+     sta dma_reu+2
+     sty dma_len+1
+-    lda #$91
+-    jmp dma
++    rts
+ 
+ stage_dispatch_and_leave:
+     ldx #dispatch_snapshot
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -220,10 +220,9 @@
+     rts
+ 
+ fetch_overlay:
++    stx active_overlay
+     lda #$91
+-    jsr dma
+-    stx active_overlay
+-    rts
++    jmp dma
+ 
+ !zone load_packed_overlay
+ load_packed_overlay:
+@@ -248,7 +247,7 @@
+ !zone overlay_cache_descriptor
+ overlay_cache_descriptor:
+ !if hosted {
+-    lda parser_helpers_bank
++    lda comparison_bank
+ } else {
+     lda #0
+ }
+@@ -264,14 +263,14 @@
+     sta dma_len+1
+     rts
+ .cache_pages: !byte >edit_cache_reu,>parse_cache_reu,>emit_cache_reu,>comparison_tool_reu,>disk_cache_reu
+-    !byte >comparison_keys_reu,>scanner_cache_reu,>lookup_cache_reu,>parser_helpers_reu,>parse_helpers_reu
+-    !byte >parse_flow_reu,>comparison_parse_reu
++    !byte >scanner_cache_reu,>lookup_cache_reu,>parser_helpers_reu,>parse_helpers_reu
++    !byte >parse_flow_reu,>comparison_parse_reu,>comparison_keys_reu
+ .size_lo: !byte <editor_cached_size,<parser_size,<emitter_size,<comparison_tool_bytes,<disk_size
+-    !byte <comparison_tool_bytes,<parse_scanner_size,<parse_lookup_cache_size,<compiler_high_size,<parse_helpers_size
+-    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes
++    !byte <parse_scanner_size,<parse_lookup_cache_size,<compiler_high_size,<parse_helpers_size
++    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes,<comparison_tool_bytes
+ .size_hi: !byte >editor_cached_size,>parser_size,>emitter_size,>comparison_tool_bytes,>disk_size
+-    !byte >comparison_tool_bytes,>parse_scanner_size,>parse_lookup_cache_size,>compiler_high_size,>parse_helpers_size
+-    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes
++    !byte >parse_scanner_size,>parse_lookup_cache_size,>compiler_high_size,>parse_helpers_size
++    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes,>comparison_tool_bytes
+ 
+ !zone parser_image_transfers
+ load_parser_helpers:
+@@ -286,15 +285,15 @@
+ flow_fetch_end = *+1
+     ldy #flow_parser_cache_descriptor ; patched when code is linked into high Run RAM
+     lda #$91
+-    ldx #comparison_keys_descriptor
++    ldx #scanner_cache_descriptor
+ transfer_parser_cache:
+     sta .command+1
+     sty .end+1
+ .next:
+     jsr overlay_cache_descriptor
+-    lda .cpu_lo-comparison_keys_descriptor,x
++    lda .cpu_lo-scanner_cache_descriptor,x
+     sta dma_c64
+-    lda .cpu_hi-comparison_keys_descriptor,x
++    lda .cpu_hi-scanner_cache_descriptor,x
+     sta dma_c64+1
+ .command:
+     lda #0
+@@ -306,8 +305,8 @@
+     lda #flow_parser_cache_descriptor
+     sta flow_fetch_end
+     rts
+-.cpu_lo: !byte <comparison_tool_ram,<parse_scanner_ram,<parse_lookup_ram,<compiler_high_ram,<parse_helpers_ram,<app_high_ram
+-.cpu_hi: !byte >comparison_tool_ram,>parse_scanner_ram,>parse_lookup_ram,>compiler_high_ram,>parse_helpers_ram,>app_high_ram
++.cpu_lo: !byte <parse_scanner_ram,<parse_lookup_ram,<compiler_high_ram,<parse_helpers_ram,<app_high_ram
++.cpu_hi: !byte >parse_scanner_ram,>parse_lookup_ram,>compiler_high_ram,>parse_helpers_ram,>app_high_ram
+ 
+ ; Overlay descriptors are relative to the host-owned REU extent.
+ overlay_descriptor:
+@@ -468,7 +467,7 @@
+ edit_cached: !byte 0
+ parse_cached: !byte 0
+ emit_cached: !byte 0
+-!byte 0                         ; Run is stored raw in the primary extent
++comparison_bank: !byte 0       ; Run itself is stored raw in the primary extent
+ disk_cached: !byte 0
+ current_slot: !byte $ff
+ last_error: !byte 0
+@@ -486,6 +485,7 @@
+ dma_reu: !byte 0,0,0
+ dma_len: !word 0
+ !if dma_len-dma_reu <> 3 { !error "DMA register shadow must be contiguous" }
++!if dma_len+2-dma_c64 <> dma_transfer_registers { !error "DMA descriptor size differs from its register shadow" }
+ host_reu_page: !byte 0
+ host_reu_bank: !byte 0
+ !if hosted {
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -32,6 +32,12 @@
+     ; Restoring the full Parse packet borrows the high helper's staging page.
+     jsr restore_high_helpers
+     jsr restore_library_helpers
++    ldx parser_helpers_bank
++    inx
++    bne +
++    stx comparison_bank
++    jsr load_comparison_file
+++
+     lda #$ff
+     sta active_overlay
+     ldx #<resumed
+--- a/src/termarchive.asm
++++ b/src/termarchive.asm
+@@ -2,6 +2,9 @@
+ ; in a later body, reuse both CPU record windows for each routine.
+ !zone paged_parse
+ paged_parse:
++    ldx parser_helpers_bank
++    inx
++    beq .limit
+     ldx active_body
+     cpx #max_bodies
+     bcs .limit
+@@ -12,11 +15,8 @@
+     beq .limit
+     ora body_stmts,x
+     beq .limit
+-    lda #0
++    jsr clear_link_diagnostic
+     sta source_diagnostic
+-    sta last_error
+-    sta error_at
+-    sta error_at+1
+     lda #$80
+     bit term_paging
+     bvc +
+--- a/src/typedshapes.asm
++++ b/src/typedshapes.asm
+@@ -9,8 +9,7 @@
+     bcc .shapes_ready
+     cmp #object_string_expression
+     bcc +
+-    ldx parser_helpers_bank
+-    inx
++    ldx comparison_bank
+     beq .shape_invalid
+ +   lda .initializer_low
+     sec
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -200,7 +200,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], typed_tail, emit_tail
+ 
+ 
+-def pack_boot(raw, symbols, *, seed_file=None):
++def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None):
+     file_index = symbols.get("boot_file_seed")
+     if (seed_file is None) != (file_index is None):
+         raise ValueError("Seed file output must match the bootstrap configuration")
+@@ -302,6 +302,20 @@
+         return wire.ljust(size, b"\0")
+ 
+     hosted = "host_mid_reu" in symbols
++    if ("seed_comparison_file" in symbols) != (comparison_file is not None):
++        raise ValueError("Comparison file output must match the bootstrap configuration")
++
++    def code_image(name):
++        return raw[symbols[f"seed_{name}"]-origin:symbols[f"end_{name}"]-origin]
++
++    if comparison_file is not None:
++        parse = code_image("comparison_parse")
++        run = code_image("comparison_tool")
++        boundary = symbols["comparison_tool_reu"]-symbols["comparison_parse_reu"]
++        size = symbols["comparison_disk_bytes"]
++        if len(parse) > boundary or len(run) > size-boundary-2:
++            raise ValueError("Comparison tool leaves its combined packet")
++        comparison_file.extend(checked_header(parse.ljust(boundary, b"\0") + run, size, 0))
+     snapshot_seeds = set()
+ 
+     def combined_snapshot(target, size, capacity, images):
+@@ -320,6 +334,17 @@
+         return snapshot_packet_data(bytes(image), target, capacity, size)
+ 
+     if hosted:
++        provider_packet = combined_snapshot("provider_ram", "host_provider_bytes",
++                                            "host_provider_token_bytes", (
++            ("counter_helpers", "provider_ram"),
++            ("aggregate_declarations", "aggregate_declarations_ram"),
++            ("string_compare", "string_compare_ram"),
++        ))
++        provider_packet += code_image("comparison_file")
++        provider_bytes = symbols["host_provider_bytes"]
++        if len(provider_packet) > provider_bytes:
++            raise ValueError("Comparison reader exceeds its snapshot")
++        provider_packet = provider_packet.ljust(provider_bytes, b"\0")
+         mid_packet = combined_snapshot("for_parser_ram", "host_mid_bytes", "host_mid_token_bytes", (
+             ("for_parser", "for_parser_ram"),
+             ("array_reference", "array_reference_ram"),
+@@ -503,7 +528,8 @@
+                     gates_shadow = compare_head + raw[stub_end:end]
+                     key_packet = snapshot_packet("seed_compiler_keys", "end_compiler_keys", "compiler_key_ram",
+                                                  "host_key_token_bytes")
+-                    seeds += (gates_packet, gates_shadow.ljust(256, b"\0"), key_packet + library_asm)
++                    seeds += (gates_packet, gates_shadow.ljust(256, b"\0"), key_packet + library_asm,
++                              provider_packet)
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+@@ -594,11 +620,16 @@
+     parser.add_argument("symbols", type=Path)
+     parser.add_argument("output", type=Path)
+     parser.add_argument("--seed-output", type=Path)
++    parser.add_argument("--comparison-output", type=Path)
+     args = parser.parse_args()
+     symbols = {name: int(value, 16) for name, value in re.findall(
+         r"\b(\w+)\s*=\s*\$(\w+)", args.symbols.read_text())}
+     seed_file = None if args.seed_output is None else bytearray()
+-    packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file)
++    comparison_file = None if args.comparison_output is None else bytearray()
++    packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file,
++                       comparison_file=comparison_file)
++    if args.comparison_output is not None:
++        args.comparison_output.write_bytes(comparison_file)
+     if args.seed_output is not None:
+         args.seed_output.write_bytes(seed_file)
+     args.output.write_bytes(packed)

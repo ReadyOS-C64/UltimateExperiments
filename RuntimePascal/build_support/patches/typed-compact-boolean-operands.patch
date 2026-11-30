@@ -1,0 +1,245 @@
+--- a/src/booleanvalueemit.asm
++++ b/src/booleanvalueemit.asm
+@@ -6,7 +6,24 @@
+     pha
+     lda term_low,x
+     sta emit_stmt
++    tax
++    ; A lone implicit predicate is followed by two results, a jump and
++    ; the join. Its operand already has the canonical Boolean width.
++    sec
++    adc #4
++    cmp statement_target-1,x
++    bne .range
++    lda statement_kind,x
++    cmp #stmt_ne|stmt_boolean_atom
++    bne .range
++    lda statement_mid,x
++    sta expr_end
++    lda statement_first,x
++    jsr emit_expression
++    jmp .restore
++.range:
+     jsr emit_statement_range
++.restore:
+     pla
+     sta emit_term_index
+     lda #type_byte
+--- a/src/librarydisk.asm
++++ b/src/librarydisk.asm
+@@ -40,10 +40,7 @@
+     jsr read_object
+ +   jsr close_source
+     lda last_error
+-    beq +
+-    sec
+-    rts
+-+   clc
++    cmp #1
+     rts
+ 
+ library_full:
+@@ -60,19 +57,24 @@
+     jsr validate_library_node
+     php
+     pla
+-    sta library_validation
++    tay
+     ldx #0
+ -   pla
+     sta ptr,x
+     inx
+     cpx #4
+     bne -
+-    lsr library_validation
++    tya
++    lsr
+     bcc +
++.rejected:
+     rts
+ +
+-    ldx library_depth
+-    ldy library_name_offsets,x
++    lda library_depth
++    asl
++    asl
++    asl
++    tay
+     ldx #0
+ .name:
+     lda m_unit,x
+@@ -90,10 +92,7 @@
+     jmp link_with_saved_zp
+ +
+     lda last_error
+-    beq +
+-    sec
+-    rts
+-+
++    bne .rejected
+     lda module_count
+     clc
+     adc library_depth            ; each staged child needs a slot too
+@@ -238,17 +237,16 @@
+     lda slot_bits,x
+     sta library_root_mask
+     jsr check_exports
+-    bcc .valid
+     bcs .incompatible
++.valid:
++    clc
++    rts
+ .new_root:
+     inc library_new_root
+     lda module_count
+     cmp #max_modules
+     bcc .valid
+     jmp library_full
+-.valid:
+-    clc
+-    rts
+ .incompatible:
+     jmp link_error
+ 
+@@ -258,7 +256,11 @@
+ library_child_name:
+     ldx library_depth
+ .frame:
+-    ldy library_name_offsets,x
++    txa
++    asl
++    asl
++    asl
++    tay
+     stx library_frame
+     ldx #0
+ .compare:
+@@ -279,8 +281,6 @@
+     lda library_missing
+     cmp #'a'
+     bcc .bad
+-    cmp #'z'+1
+-    bcs .bad
+     ldx #0
+ .next:
+     lda library_missing,x
+@@ -397,6 +397,4 @@
+     rts
+ 
+ library_depth: !byte 0
+-library_name_offsets:
+-    !byte 0,8,16,24,32,40,48,56
+ library_suffix: !text ".RPD"
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -44,7 +44,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $65
++    asm_typed_parse_bytes = $66
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -86,7 +86,7 @@
+     host_banked_token_bytes = $686
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $11f
++    asm_typed_banked_bytes = $103
+     host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+     !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+@@ -556,7 +556,8 @@
+ stmt_ge = 9
+ stmt_call = 10
+ stmt_return = 11
+-stmt_kind_mask = $3f
++stmt_boolean_atom = $20        ; implicit test of a Boolean operand
++stmt_kind_mask = $1f
+ stmt_for = $40
+ stmt_word = $80
+ stmt_continue = $80          ; temporary flag on pending loop jumps
+--- a/src/objectio.asm
++++ b/src/objectio.asm
+@@ -12,21 +12,12 @@
+     lda #0
+     sta object_index
+     sta disk_compact_size
+-    sta checksum
+-    sta checksum+1
+ .next:
+     jsr $ffcf                    ; CHRIN
+ .store:
+     ldx object_index
+ object_store:
+     sta object,x
+-    ; Fold canonical bytes into the same fingerprint used for REU restore.
+-    clc
+-    adc checksum
+-    sta checksum
+-    clc
+-    adc checksum+1
+-    sta checksum+1
+     jsr $ffb7                    ; READST
+     bne .early_status
+     inc object_index
+@@ -42,6 +33,8 @@
+     sta object_store+2
+     bne .next
+ +
++    ; Use the same fingerprint routine as the cache for a full object.
++    jsr object_checksum
+ .verify:
+     jsr object_byte
+     bcs object_io_error
+@@ -122,12 +115,8 @@
+     jsr $ffb7
+     sta disk_status
+     and #$bf
+-    beq +
++    cmp #1
+     pla
+-    sec
+-    rts
+-+   pla
+-    clc
+     rts
+ 
+ !zone stage_saved_object
+@@ -221,8 +210,7 @@
+     ldx object_index
+ object_read:
+     lda object,x
+-    jsr $ffd2
+-    jsr $ffb7
++    jsr .write_byte
+     bne .error
+     inc object_index
+     bne .next
+--- a/src/parseboolvalue.asm
++++ b/src/parseboolvalue.asm
+@@ -88,7 +88,7 @@
+     jsr boolean_operand_type
+     bcs .done
+     tay
+-    lda #stmt_ne
++    lda #stmt_ne|stmt_boolean_atom
+     jsr add_statement
+     txa
+     pha
+--- a/src/typeddisk.asm
++++ b/src/typeddisk.asm
+@@ -32,7 +32,6 @@
+     bcc -
+     lda #0
+     sta library_filenames,x
+-    lda #0
+     rts
+ 
+ library_stage_pages:
+@@ -46,4 +45,3 @@
+ library_root_mask: !byte 0
+ library_frame: !byte 0
+ library_import_index: !byte 0
+-library_validation: !byte 0

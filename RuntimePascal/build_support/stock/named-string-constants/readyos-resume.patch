@@ -1,0 +1,34 @@
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -35,12 +35,11 @@
+-    jsr restore_library_helpers
++    jsr restore_named_strings_on_resume
+     lda #$90
+     jsr transfer_frame_shadow
+     ldx parser_helpers_bank
+     inx
+     bne +
+     stx comparison_bank
+     stx record_tool_bank
+-    jsr load_comparison_file
+-+
+++   jsr restore_named_strings_from_disk
+     lda #$ff
+     sta active_overlay
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -96,4 +96,4 @@
+     jsr read_dispatch_data    ; returns the DMA read command in A
+     jsr transfer_frame_shadow
+-    jmp host_leave
++    jmp save_named_strings_for_launcher
+ 
+--- a/src/bankless_gateway_loan.asm
++++ b/src/bankless_gateway_loan.asm
+@@ -11,5 +11,5 @@
+     bcs .return
+ .valid:
+-    jsr compile_current
++    jsr build_with_named_strings
+ .return:
+     php

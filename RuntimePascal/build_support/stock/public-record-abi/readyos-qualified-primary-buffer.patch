@@ -1,0 +1,93 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -666,6 +666,9 @@
+ ; parameter overlays are returned. Bankless loads them with the nested file.
+ readyos_assembly_signatures = 1
+ record_frame_arg_cache_reu = $4600
++qualified_buffer_app_reu = nested_record_cache_reu+(nested_record_pages-1)*$100
++qualified_buffer_owned_reu = record_frame_arg_cache_reu+$100
++!if qualified_buffer_owned_reu+$100 > cache_overflow_reu { !error "qualified buffer shadow crosses DLL overflow" }
+ !if record_frame_arg_cache_reu < compiler_cache_end | record_frame_arg_cache_reu+$100 > cache_overflow_reu { !error "frame argument stock crosses cached compiler phases or DLL overflow" }
+ record_copy_packet_pages = 2
+ record_child_address_stock = 1
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -41,29 +41,38 @@
+ .return:
+     php
+     pha
+-    txa
+-    pha
+     jsr swap_qualified_tool
+-    pla
+-    tax
+     pla
+     plp
+     rts
+ 
++!if record_workspace_reu <> buffer_ram { !error "remaining qualifier pages must retain the Record backup addresses" }
+ !zone swap_qualified_tool
+ swap_qualified_tool:
+-    lda #>(record_workspace_reu+qualified_tool_ram-local_record_tool_ram)
+-    ldy #>qualified_tool_head
++    ; The parked runtime Buffer must survive the qualifier's first decode.
++    ; The last packed nested page is spent while bankless Parse runs.
++    ldy #0
++    lda #>qualified_buffer_app_reu
+     jsr prepare_snapshot_pages
+-    lda #<qualified_tool_ram
++    ldy parser_helpers_bank
++    iny
++    beq +
++    dey
++    sty dma_reu+2
++    lda #>qualified_buffer_owned_reu
++    sta dma_reu+1
+++   lda #<qualified_tool_ram
+     sta dma_c64
+-    sta dma_reu
+-    lda #<qualified_tool_head
+-    sta dma_len
+     lda #>qualified_tool_ram
+     sta dma_c64+1
++    lda #<(buffer_ram+buffer_bytes-qualified_tool_ram)
++    sta dma_len
+     lda #$92
+     jsr dma
++    lda #>(buffer_ram+buffer_bytes)
++    sta dma_c64+1
++    ldy #>(local_record_tool_ram+record_workspace_head-buffer_ram-buffer_bytes)
++    jsr .transfer
+     lda #>(local_record_tool_ram+record_workspace_head)
+     sta dma_c64+1
+     lda #>record_workspace_tail_reu
+@@ -129,15 +138,11 @@
+ qualified_file_rolling = *+1
+     cmp #0
+     bne .bad
+-    lda #0
+-    sta dma_c64
++    ; The window exchange and the cache fetch both leave a zero low byte.
+     lda #>qualified_stock_stage
+     sta dma_c64+1
+     ldx #>qualified_tool_end
+-    jsr checksum_through_page
+-    bne .bad
+-    clc
+-    rts
++    jmp check_qualifier_packet
+ .bad:
+     sec
+     rts
+--- a/src/recordexternselector.asm
++++ b/src/recordexternselector.asm
+@@ -69,3 +69,9 @@
+     jsr parse_record_call_by_row
+     ldx #0
+     jmp save_term
++
++; The qualifier checkout leaves this parser page in place.
++check_qualifier_packet:
++    jsr checksum_through_page
++    cmp #1
++    rts

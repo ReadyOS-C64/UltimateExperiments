@@ -1,0 +1,388 @@
+--- a/src/asmguard.asm
++++ b/src/asmguard.asm
+@@ -65,3 +65,12 @@
+ asm_seed_count = 10
+ asm_seed_sum_lo: !fill asm_seed_count,0
+ asm_seed_sum_hi: !fill asm_seed_count,0
++
++; Save the source cursor before implementation headers look ahead.
++bookmark_asm_body:
++    lda cursor
++    sta asm_bookmark_low
++    lda source_read+2
++    sta asm_bookmark_page
++    rts
++
+--- a/src/asmheader.asm
++++ b/src/asmheader.asm
+@@ -1,21 +1,14 @@
+ ; Header-only helper. The assembler body span includes its source text
+ ; and excludes the first dot of its line-leading terminator.
+ !zone collect_asm_body
+-bookmark_asm_body:
+-    lda cursor
+-    sta .begin_low
+-    lda source_read+2
+-    sta .begin_page
+-    rts
+-
+ collect_asm_body:
+     stx active_body
+     lda #0
+     sta body_start,x
+-    lda .begin_low
++    lda asm_bookmark_low
+     sta cursor
+     sta asm_body_begin_lo,x
+-    lda .begin_page
++    lda asm_bookmark_page
+     sta source_read+2
+     eor #>source
+     sta asm_body_begin_hi,x
+@@ -107,8 +100,8 @@
+     sty cursor
+ .bad:
+     jmp syntax
+-.begin_low: !byte 0
+-.begin_page: !byte 0
++asm_bookmark_low: !byte 0
++asm_bookmark_page: !byte 0
+ .line_low: !byte 0
+ .line_high: !byte 0
+ .parameter_base:
+@@ -130,6 +123,28 @@
+     jsr parse_body
+     clc
+ +   rts
++
++
++; Heap pages are only a disposable cache. The application allocator
++; can reclaim them between Builds, so every checkout also checks the packet.
++!zone transfer_qualified_heap
++transfer_qualified_heap:
++    pha
++    ldx #heap_pages-1
++-   lda heap_page_end,x
++    bne .occupied
++    dex
++    bne -
++    lda #qualified_heap_ready
++    sta asm_graph_helpers_dirty
++    lda #qualified_heap_page
++    ldy #qualified_stock_pages
++    jsr prepare_snapshot_pages
++    jmp transfer_qualified_stage
++.occupied:
++    pla
++    sec
++    rts
+ 
+ !zone match_asm_terminator
+ match_asm_terminator:
+--- a/src/localarraycopy.asm
++++ b/src/localarraycopy.asm
+@@ -8,7 +8,18 @@
+     txa
+     pha
+     lda destination
+-    bpl .unit_target
++    bmi .frame_target
++    tax
++    lda array_base_hi,x
++    and #1
++    ora #array_record_copy
++    sta value+1
++    lda array_base_by_var,x
++    sta value
++    jsr array_literal_argument
++    ldy #0
++    beq .target_bound
++.frame_target:
+     and #max_routine_locals-1
+     tay
+     ldx routine_local_packed_base,y
+@@ -19,18 +30,7 @@
+ +   lda #array_record_copy|1
+     jsr reference_parameter_argument
+     ldy #frame_string_bound
+-    jsr .bound
+-    jmp .source
+-.unit_target:
+-    tax
+-    lda array_base_hi,x
+-    and #1
+-    ora #array_record_copy
+-    sta value+1
+-    lda array_base_by_var,x
+-    sta value
+-    jsr array_literal_argument
+-    ldy #0
++.target_bound:
+     jsr .bound
+ .source:
+     bit string_operand_shape+1
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -497,13 +497,14 @@
+ asm_opcode_token_bytes = $286+hosted
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+-    asm_header_token_bytes = $1ad
++    ; The extra header bytes move the same Link bytes into the gap before Validate.
++    asm_header_token_bytes = $1c2
+     asm_macro_map_token_bytes = $100
+     asm_validate_token_bytes = $da
+     link_header_fragment = $200-asm_header_token_bytes
+     link_map_fragment = $58
+     link_validate_fragment = $100-asm_validate_token_bytes
+-    link_macro_fragment = $29
++    link_macro_fragment = $3e
+ } else {
+     asm_header_token_bytes = $1c0
+     asm_macro_map_token_bytes = $a9
+@@ -1176,6 +1177,12 @@
+ qualified_object = term_archive_ram-$200
+ qualified_tool_end = term_archive_ram
+ qualified_stock_pages = 7
++qualified_heap_ready = $80   ; resident graph flags, high bit only
++qualified_heap_first = heap_pages-qualified_stock_pages
++qualified_heap_page = >(readyos_tail+(heap_data_page+qualified_heap_first)*$100)
++!if qualified_heap_first <> 1 { !error "the type cache must leave the first heap page free" }
++; Cross-overlay tail in the parameter packet, including its stack return.
++transfer_qualified_stage = record_parameter_main_ram+record_parameter_main_pages*$100-9
+ qualified_cache_reu = $a900
+ qualified_stock_stage = qualified_tool_end-qualified_stock_pages*$100
+ qualified_candidate_reu = asm_initializer_reu
+@@ -1301,13 +1308,16 @@
+ phase_seed_delta = end_disk-seed_editor-phase_token_budget ; Disk has a separate backing address
+ disk_packed_end = window+((disk_size+$ff)/$100)*$100
+ !if disk_packed_end > library_stage_deep { !error "packed disk phase overlaps library staging" }
++; The Assembly-only header lives between the Parse code and its term links.
++asm_header_ram = branch_mode-$0e
+ seed_asm_header:
+-!pseudopc branch_mode {
++!pseudopc asm_header_ram {
+     !source "src/asmheader.asm"
+ }
+ end_asm_header:
+ asm_header_size = end_asm_header-seed_asm_header
+-!if branch_mode > asm_header_packed_ram { !error "assembly header starts within its packed input" }
++!if asm_header_ram > asm_header_packed_ram { !error "assembly header starts within its packed input" }
++!if window+parser_size > asm_header_ram | asm_header_ram+asm_header_size > term_next { !error "assembly header crosses live Parse RAM" }
+ !if asm_header_packed_ram+asm_header_token_bytes > declaration_names { !error "assembly header input overlaps declarations" }
+ asm_guard_ram = asm_body_end_hi+max_bodies
+ seed_asm_guard:
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -19,10 +19,9 @@
+     cmp #err_syntax
+     beq .unknown
+     jmp abort
+-.unknown:
+-    rts                         ; CMP set carry for err_syntax
+ .found:
+     stx lookup_index
++.unknown:
+     rts
+ 
+ invoke_record_qualifier:
+@@ -30,7 +29,7 @@
+     lda record_qualifier_loaded
+     bne .invoke
+     jsr load_qualified_stock
+-    bcs .io
++    bcs .return
+     inc record_qualifier_loaded
+ .invoke:
+     jsr qualified_tool_ram
+@@ -40,12 +39,7 @@
+     jsr swap_qualified_tool
+     pla
+     plp
+-.done:
+     rts
+-.io:
+-    lda #err_source_io
+-    bcs .return
+-qualifier_return = .done
+ 
+ !if record_workspace_reu <> buffer_ram { !error "remaining qualifier pages must retain the Record backup addresses" }
+ !zone swap_qualified_tool
+@@ -90,27 +84,26 @@
+     lda #$92
+     jmp dma
+ 
+-; The owned compiler bank can retain the checked packed bytes across
+-; Build and launcher suspend. Bankless compilation reads once per Build.
++; Backed ReadyOS keeps the packet in its compiler bank. Bankless Assembly
++; can reuse it in unallocated heap pages through late qualification.
+ !zone load_qualified_stock
+ load_qualified_stock:
+-    ldx parser_helpers_bank
+-    inx
+-    beq .disk
++    clc
+     lda #$91
+     jsr transfer_qualified_cache
++    bcs .disk
+     jsr check_qualified_stock
+     bcc .decode
+ .disk:
+     jsr read_qualified_file
+-    bcs qualifier_return
+-    ldx parser_helpers_bank
+-    inx
+-    beq .decode
++    bcs .io
+     lda #$90
+     jsr transfer_qualified_cache
+ .decode:
+     jmp unpack_staged_block
++.io:
++    lda #err_source_io
++    rts
+ 
+ !zone read_qualified_file
+ read_qualified_file:
+@@ -120,6 +113,7 @@
+     jsr open_record_stock
+     bcs .close
+     lda #>qualified_stock_stage
++    sta dma_c64+1
+     ldx #>qualified_tool_end
+     jsr read_record_pages_at
+     bcs .close
+@@ -144,10 +138,18 @@
+     cmp #0
+     bne .bad
+     ; The window exchange and the cache fetch both leave a zero low byte.
+-    lda #>qualified_stock_stage
+-    sta dma_c64+1
+     ldx #>qualified_tool_end
+     jmp check_qualifier_packet
+ .bad:
+     sec
+     rts
++
++
++!zone transfer_bankless_type_cache
++transfer_bankless_type_cache:
++    ldx assembly_source
++    beq .ordinary
++    jmp transfer_qualified_heap
++.ordinary:
++    sec
++    rts
+--- /dev/null
++++ b/src/qualifiedtransfer.asm
+@@ -0,0 +1,18 @@
++transfer_qualified_cache:
++    ldx parser_helpers_bank
++    inx
++    bne .owned
++    jmp transfer_bankless_type_cache
++.owned:
++    pha
++    lda #>qualified_cache_reu
++    jsr source_reu_setup
++    lda #qualified_stock_pages
++    sta dma_len+1
++; Both routes arrive with the DMA command on the stack. The Assembly
++; header arrives here after setting the app-bank descriptor.
++!if * <> transfer_qualified_stage { !error "qualifier transfer tail moved" }
++    ldy #>qualified_stock_stage
++    sty dma_c64+1
++    pla
++    jmp dma
+--- a/src/recordimplicit.asm
++++ b/src/recordimplicit.asm
+@@ -1,11 +1,4 @@
+ ; The helper runs in the banked Parse loan until comparison returns.
+-reset_implicit_record_calls:
+-    ldx #0
+-    stx qualified_import_gate
+-    ldx #max_imports
+-    stx implicit_frontier
+-    jmp park_compiler_tables
+-
+ lookup_qualified_record_call:
+     jsr lookup_raw_qualified_call
+     bcc resolve_published_record_call
+@@ -153,13 +146,18 @@
+     ldx #0
+     stx qualified_declaration_open
+     stx public_record_forward
++    stx qualified_import_gate
++    ; The scanner has already used the resident flag for its restore.
++    stx asm_graph_helpers_dirty
+     dex
+     stx schema_public_bound
+     lda #max_named_declarations
+     sta record_import_declaration_floor
+     lda #record_field_bytes
+     sta record_import_field_floor
+-    jmp reset_implicit_record_calls
++    ldx #max_imports
++    stx implicit_frontier
++    jmp park_compiler_tables
+ 
+ ; X is the nominal row of the local public or imported routine.
+ parse_published_record_result_term:
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -49,7 +49,8 @@
+     bne .ordinary
+     stx record_result_row
+ .record:
+-    lda array_reference_id
++    ldy array_reference_id
++    tya
+     pha
+     lda expression_type
+     pha
+@@ -57,8 +58,7 @@
+     pha
+     lda term_count
+     pha
+-    lda array_reference_id
+-    cmp #pointer_external_record_tag
++    cpy #pointer_external_record_tag
+     bne .local_call
+     jsr parse_projected_published_handle
+     jmp .restore_handle
+@@ -129,14 +129,3 @@
+ qualified_import_wire: !word 0
+ implicit_gate: !byte 0
+ 
+-transfer_qualified_cache:
+-    pha
+-    lda #>qualified_cache_reu
+-    jsr source_reu_setup
+-    lda #>qualified_stock_stage
+-    sta dma_c64+1
+-    lda #qualified_stock_pages
+-    sta dma_len+1
+-    pla
+-    jmp dma
+-
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -119,6 +119,7 @@
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpathselect.asm"
+     !source "src/localrecordroutes.asm"
++    !source "src/qualifiedtransfer.asm"
+ }
+ end_record_parameter_tool:
+ !if end_record_parameter_tool-seed_record_parameter_tool > record_parameter_main_pages*$100 { !error "record parameter code exceeds its checked packet" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -186,7 +186,7 @@
+         offset = symbols[name] - symbols["asm_guard_ram"]
+         guard[offset:offset + len(sums)] = bytes(value[digit] for value in sums)
+     header, _ = pack_phase("asm_header", [
+-        (symbols["branch_mode"], data[header_start:header_end]),
++        (symbols.get("asm_header_ram", symbols["branch_mode"]), data[header_start:header_end]),
+         (symbols["asm_guard_ram"], bytes(guard)),
+     ], fixed=True, pad=False)
+     header = checked_header(header, symbols["asm_header_token_bytes"], symbols["asm_header_packed_ram"] & 255)

@@ -1,0 +1,366 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -94,6 +94,11 @@
+     ldy #1
+     jsr stage_compiler_seeds
+     jsr stage_array_gate_packet
++!if host_resident_snapshot {
++    lda #$90
++    ldx #phase_transfer_resident_snapshot
++    jsr transfer_phase_data
++}
+     jsr restore_library_helpers
+ } else {
+     lda #<load_stage
+--- a/src/comparetool.asm
++++ b/src/comparetool.asm
+@@ -6,12 +6,22 @@
+     ldx #phase_transfer_compare_backup
+     jsr transfer_phase_data
+     ; Fetch the head last so the shared decoder sees the packet start.
++!if host_resident_snapshot {
++    ldx #phase_transfer_compare_tail
++    jsr read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_compare_tail
+     jsr transfer_phase_data
++}
++!if host_resident_snapshot {
++    ldx #phase_transfer_compare_head
++    jsr read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_compare_head
+     jsr transfer_phase_data
++}
+     jsr checksum_staged_seed
+     bne .damaged
+     jmp unpack_staged_block
+@@ -22,6 +32,11 @@
+ ; Successful builds and checksum failures both return the complete loan.
+ return_compiler_tool:
+     jsr swap_boolean_tool
++!if host_resident_snapshot {
++    ldx #phase_transfer_compare_backup
++    jmp read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_compare_backup
+     jmp transfer_phase_data
++}
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -44,16 +44,25 @@
+     lda #$90
+     ldx #phase_transfer_validator_backup
+     jsr transfer_phase_data
++!if host_resident_snapshot {
++    ldx #phase_transfer_validator_fetch
++    jsr read_phase_data
++} else {
+     ldx #phase_transfer_validator_fetch
+     lda #$91
+     jsr transfer_phase_data
++}
+ !if hosted {
+     ldx #phase_transfer_link_fragments
+ .next_fragment:
+     txa
+     pha
++!if host_resident_snapshot {
++    jsr read_phase_data
++} else {
+     lda #$91
+     jsr transfer_phase_data
++}
+     pla
+     clc
+     adc #phase_transfer_stride
+@@ -77,9 +86,14 @@
+ .restore:
+     php
+     pha
++!if host_resident_snapshot {
++    ldx #phase_transfer_validator_backup
++    jsr read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_validator_backup
+     jsr transfer_phase_data
++}
+     pla
+     plp
+     rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1,6 +1,8 @@
+ !cpu 6510
+ !ifndef hosted { hosted = 0 }
+ !ifndef host_seed_file { host_seed_file = 0 }
++!ifndef host_resident_snapshot { host_resident_snapshot = 0 }
++!if host_resident_snapshot & (hosted = 0) { !error "resident shadow packet uses ReadyOS" }
+ !if host_seed_file & (hosted = 0) { !error "the cold seed file uses the ReadyOS launch disk" }
+ !source "src/usedlookup.asm"
+ window_pages = $10
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -28,3 +28,9 @@
+     bcc .next
+     pla
+     jmp dma
++
++!if host_resident_snapshot {
++read_phase_data:
++    lda #$91
++    bne transfer_phase_data
++}
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -146,6 +146,12 @@
+ phase_transfer_compare_head = *-phase_transfer_descriptors
+     !word compare_tool_stage, compare_tool_head_reu
+     !word compare_tool_head_bytes
++!if host_resident_snapshot {
++phase_transfer_resident_snapshot = *-phase_transfer_descriptors
++    !word host_resident_begin,host_resident_begin-$1000,host_resident_end-host_resident_begin
++phase_transfer_resident_restore = *-phase_transfer_descriptors
++    !word host_resident_stage,host_resident_begin-$1000,host_resident_token_bytes
++}
+ phase_transfer_compare_tail = *-phase_transfer_descriptors
+     !word compare_tool_stage+compare_tool_head_bytes, compare_tool_tail_reu
+     !word compare_tool_tail_bytes
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -341,8 +341,12 @@
+ ; Both compressed Run images share one exclusive staging end.
+ !zone load_packed_provider
+ load_packed_provider:
++!if host_resident_snapshot {
++    jsr read_phase_data
++} else {
+     lda #$91
+     jsr transfer_phase_data
++}
+     ldx #>run_provider_packed_end
+     jsr checksum_through_page
+     bne .damaged
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -14,7 +14,11 @@
+     jsr stage_compiler_seeds
+     dex
+     bpl .stage
++!if host_resident_snapshot {
++    jmp stage_resident_and_leave
++} else {
+     jmp host_leave
++}
+ .pages:
+     !byte >asm_abi_snapshot_ram,>asm_record_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram,>array_gate_ram
+ .lengths:
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -3,6 +3,11 @@
+ ; Hide BASIC while restoring banked helper data with decoded backreferences.
+ ; The inactive DLL gate table carries the packed Array stubs on entry.
+ restore_library_helpers:
++!if host_resident_snapshot {
++    ldx #phase_transfer_resident_restore
++    jsr read_phase_data
++    jsr unpack_staged_block
++}
+     lda $01
+     pha
+     and #$fe
+@@ -30,9 +35,14 @@
+     jmp park_library
+ 
+ stage_array_gate_packet:
++!if host_resident_snapshot {
++    ldx #phase_transfer_array_gate_packet
++    jmp read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_array_gate_packet
+     jmp transfer_phase_data
++}
+ 
+ restore_snapshot_packet:
+     ldx #>load_stage
+--- /dev/null
++++ b/src/readyos_resident.asm
+@@ -0,0 +1,13 @@
++; The snapshot holds a packed copy of these resident routines. Their
++; work variables are local to a Build, Run, or Disk operation.
++host_resident_token_bytes = $8a0
++host_resident_stage_end = $5900
++host_resident_stage = host_resident_stage_end-host_resident_token_bytes
++host_resident_available = host_resident_end-host_resident_begin-host_resident_token_bytes
++!if host_resident_stage < load_stage { !error "resident packet exceeds inactive compiler scratch" }
++!if host_resident_available < $140 { !error "resident shadow has insufficient tool space" }
++!if host_resident_end-$1000 > asm_macro_library_reu { !error "resident shadow overlaps macro libraries" }
++stage_resident_and_leave:
++    ldx #phase_transfer_resident_snapshot
++    jsr read_phase_data
++    jmp host_leave
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -188,9 +188,14 @@
+ +
+     cpx #phase_run
+     bne load_packed_overlay
++!if host_resident_snapshot {
++    ldx #phase_transfer_run_support_tail
++    jsr read_phase_data
++} else {
+     ldx #phase_transfer_run_support_tail
+     lda #$91
+     jsr transfer_phase_data
++}
+     ldx #phase_transfer_run_support
+     jsr load_packed_provider
+     bcs .failed
+@@ -470,6 +475,9 @@
+ !source "src/scan.asm"
+ !source "src/phasetransfer.asm"
+ !source "src/sourceswap.asm"
++!if host_resident_snapshot {
++host_resident_begin:
++}
+ !source "src/pointers.asm"
+ !source "src/scanident.asm"
+ 
+@@ -480,6 +488,10 @@
+ !source "src/stringreference.asm"
+ !source "src/updatesource.asm"
+ !source "src/branches.asm"
++!if host_resident_snapshot {
++host_resident_end:
++    !source "src/readyos_resident.asm"
++}
+ !source "src/relocations.asm"
+ !source "src/bodysummary.asm"
+ !source "src/importpack.asm"
+--- a/src/typedlink.asm
++++ b/src/typedlink.asm
+@@ -14,9 +14,14 @@
+     lda #$90
+     ldx #phase_transfer_typed_backup
+     jsr transfer_phase_data
++!if host_resident_snapshot {
++    ldx #phase_transfer_typed_tool
++    jsr read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_typed_tool
+     jsr transfer_phase_data
++}
+     jsr checksum_staged_seed
+     bne .bad
+     jsr unpack_staged_block
+@@ -25,9 +30,14 @@
+     jsr $ffff
+ .return:
+     php
++!if host_resident_snapshot {
++    ldx #phase_transfer_typed_backup
++    jsr read_phase_data
++} else {
+     lda #$91
+     ldx #phase_transfer_typed_backup
+     jsr transfer_phase_data
++}
+     plp
+     rts
+ 
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -105,16 +105,26 @@
+     lda #>extended_ram
+     ldy #>statement_workspace
+     jsr park_execution_range
++!if host_resident_snapshot {
+     ldx #phase_transfer_parse_state_ref
+-    lda #$91
+-    jsr transfer_phase_data
++    jsr read_phase_data
++} else {
++    ldx #phase_transfer_parse_state_ref
++    lda #$91
++    jsr transfer_phase_data
++}
+     ldx #>emitter_imports
+     jsr checksum_through_page
+     bne .bad
+ !if hosted {
++!if host_resident_snapshot {
+     ldx #phase_transfer_typed_parse_extra
+-    lda #$91
+-    jsr transfer_phase_data
++    jsr read_phase_data
++} else {
++    ldx #phase_transfer_typed_parse_extra
++    lda #$91
++    jsr transfer_phase_data
++}
+ }
+     ldx #phase_transfer_typed_parse
+ !if hosted {
+@@ -124,8 +134,12 @@
+     lda #>typed_parse_packed_ram
+     sta dma_c64+1
+ } else {
+-    lda #$91
+-    jsr transfer_phase_data
++!if host_resident_snapshot {
++    jsr read_phase_data
++} else {
++    lda #$91
++    jsr transfer_phase_data
++}
+ }
+     ldx #>statement_workspace
+     jsr checksum_through_page
+@@ -149,11 +163,19 @@
+ fetch_typed_parse_seed:
+     jsr .fragment
+     jsr .fragment
++!if host_resident_snapshot {
++    jmp read_phase_data
++} else {
+     lda #$91
+     jmp transfer_phase_data
++}
+ .fragment:
+-    lda #$91
+-    jsr transfer_phase_data
++!if host_resident_snapshot {
++    jsr read_phase_data
++} else {
++    lda #$91
++    jsr transfer_phase_data
++}
+     tya
+     tax
+     rts
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -211,6 +211,17 @@
+         raise ValueError("Expected the direct REU seed and staged tail before CPU helpers")
+ 
+     packed = bytearray(raw[:stream - origin])
++    if "host_resident_begin" in symbols:
++        target, end = symbols["host_resident_begin"], symbols["host_resident_end"]
++        capacity = symbols["host_resident_token_bytes"]
++        if not load <= target < end <= stream or not 2 < capacity <= end - target:
++            raise ValueError("Invalid resident tool snapshot bounds")
++        code = raw[target - origin:end - origin]
++        wire = struct.pack("<H", target) + pack_block(code)
++        if unpack_stream_block(wire, 2) != (code, len(wire)):
++            raise ValueError("Packed resident tools change decoded bytes")
++        packet = checked_header(wire, capacity, symbols["host_resident_stage"] & 255)
++        packed[target - origin:end - origin] = packet.ljust(end - target, b"\0")
+     link_fragments = {}
+     link_seed = b""
+     for tool in ("link_validator",):

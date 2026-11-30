@@ -1,0 +1,185 @@
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -41,6 +41,7 @@
+ key_or = key_for+1
+ key_downto: !text "downt",'o'|$80
+ key_to = key_downto+4
++key_step: !text "ste",'p'|$80
+ key_case: !text "cas",'e'|$80
+ key_boolean: !text "boolea",'n'|$80
+ key_true: !text "tru",'e'|$80
+--- a/src/parsefor.asm
++++ b/src/parsefor.asm
+@@ -1,5 +1,8 @@
+ ; Lower an inclusive counted loop to existing assignments and branches.
+ ; The final value has a private slot so calls in a loop cannot change it.
++; Case and for controls never own the same syntactic nesting level.
++for_step_lo = case_selectors
++for_step_hi = case_labels
+ !zone parse_for
+ parse_for:
+     jsr enter_nesting
+@@ -37,6 +40,7 @@
+     sta var_kinds,x
+     txa
+     jsr .assignment
++    jsr .read_step
+     +kw key_do
+     lda .entry_kind
+     ldx .bound
+@@ -73,11 +77,17 @@
+ 
+     ; Continue reaches the strict test. It exits at the bound before
+     ; incrementing or decrementing, including zero and the maximum value.
++    ldx nesting
++    lda for_step_lo,x
++    ora for_step_hi,x
++    beq .default_test
++    jsr .distance_test
++    jmp .update
++.default_test:
+     lda statement_kind,y
+     sec
+     sbc #1                       ; LE becomes LT, GE becomes GT
+     jsr add_statement
+-    stx .step_test
+     lda statement_first,y
+     sta statement_first,x
+     lda statement_mid,y
+@@ -85,25 +95,30 @@
+     lda statement_end,y
+     sta statement_end,x
+ 
++.update:
++    stx .step_test
+     lda .control
+     jsr .store
+     txa
+     pha
+     lda .control
+     jsr .variable
+-    ldy .entry_test
+-    lda statement_kind,y
++    jsr .load_step
++    ora value+1
++    bne +
++    inc value
+++   ldx .entry_test
++    lda statement_kind,x
+     and #stmt_kind_mask
+     cmp #stmt_ge
+-    lda #1
+-    ldx #0
+     bcc +
+-    lda #$ff
+-    tax
+-+   sta value
+-    stx value+1
+-    lda #term_literal
+-    jsr .term
++    lda #0
++    sbc value
++    sta value
++    lda #0
++    sbc value+1
++    sta value+1
+++   jsr .literal
+     pla
+     tax
+     jsr .end_terms
+@@ -181,6 +196,95 @@
+ .entry_kind: !byte 0
+ .entry_test: !byte 0
+ .step_test: !byte 0
++
++.read_step:
++    lda #0
++    ldx nesting
++    sta for_step_lo,x
++    sta for_step_hi,x
++    +try_kw key_step
++    bcs .step_done
++    jsr peek
++    cmp #'-'
++    beq .invalid_step
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    lda .control_type
++    sta literal_type
++    jsr parse_scalar_value
++    lda value
++    ora value+1
++    beq .zero_step
++    pla
++    pla
++    lda value+1
++    bne .keep_magnitude
++    lda value
++    cmp #1
++    beq .step_done                 ; use the ordinary one-step lowering
++.keep_magnitude:
++    ldx nesting
++    lda value
++    sta for_step_lo,x
++    lda value+1
++    sta for_step_hi,x
++.step_done:
++    rts
++.zero_step:
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++.invalid_step:
++    jmp syntax
++
++.load_step:
++    ldx nesting
++    lda for_step_hi,x
++    sta value+1
++    lda for_step_lo,x
++    sta value
++    rts
++
++; The entry test and every previous step keep the control within its
++; final bound. Subtract in the matching order and compare to the step
++; before modifying the control. This also covers machine-width wrap.
++.distance_test:
++    lda statement_kind,y
++    and #stmt_word
++    ora #stmt_ge
++    jsr add_statement
++    stx .step_test
++    ldx statement_mid,y
++    lda statement_kind,y
++    and #stmt_kind_mask
++    cmp #stmt_ge
++    lda term_low,x
++    ldx .control
++    bcc +
++    ldy .control
++    tax
++    tya
+++   stx .right+1
++    jsr .variable
++.right:
++    lda #0
++    jsr .variable
++    lda #term_subtract
++    sta term_flags,x
++    ldx .step_test
++    lda term_count
++    sta statement_mid,x
++    jsr .load_step
++    jsr .literal
++    ldx .step_test
++    jmp .end_terms
++
++.literal:
++    lda #term_literal
++    jmp .term
+ 
+ enter_nesting:
+     inc nesting

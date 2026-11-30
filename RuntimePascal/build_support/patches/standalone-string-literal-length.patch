@@ -1,0 +1,123 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -380,7 +380,7 @@
+ heap_code_pages = 2
+ heap_token_bytes = $159
+ buffer_token_bytes = $b1+2*hosted
+-run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls
++run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls-9
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -431,7 +431,7 @@
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+ scanner_token_bytes = $34f
+-phase_token_budget = $21f4+2*bare_pointer_calls-scanner_token_bytes-asm_opcode_token_bytes
++phase_token_budget = $21f4+2*bare_pointer_calls+9-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted
+ asm_owned_token_bytes = $1b1-13*hosted
+@@ -1454,6 +1454,7 @@
+     !source "src/parsecallkey.asm"
+     !source "src/stringoperands.asm"
+     !source "src/pointerchecks.asm"
++    !source "src/stringparamheader.asm"
+ header_descriptor: !word 0
+ }
+ end_compiler_keys:
+--- a/src/parsebool.asm
++++ b/src/parsebool.asm
+@@ -172,21 +172,23 @@
+     sta cursor
+     rts
+ 
+-; Return 1 for a character token and 2 for empty or longer text.
++; Share the decoded length with the parser for Length('...').
+ !zone skip_string_literal
+ skip_string_literal:
+-    jsr bump
+-    ldx #0
+-.next:
+-    jsr read_string_character
+-    bcs .done
+-    cpx #2
+-    beq .next
+-    inx
+-    bne .next
+-.done:
+-    txa
++    jsr count_string_literal
+     cmp #1
+     beq +
+     lda #2
+ +   rts
++count_string_literal:
++    jsr bump
++    ldx #0
++.next:
++    jsr read_initializer_character
++    bcs .done
++    inx
++    bne .next
++    jmp limit
++.done:
++    txa
++    rts
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -941,6 +941,16 @@
+ +
+     jmp syntax
+ 
++parse_literal_length:
++    jsr count_string_literal
++    pha
++    +punctuation ')'
++    pla
++    sta value
++    lda #0
++    sta value+1
++    rts
++
+ ; Arguments follow the call term. Store each end at that argument's
+ ; first term. An inner call's arguments start on later terms.
+ !zone call_arguments
+--- /dev/null
++++ b/src/stringparamheader.asm
+@@ -0,0 +1,6 @@
++string_parameter_header:
++    txa
++    and #$7f
++    tax
++    lda #$40
++    jmp array_parameter_words
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -39,7 +39,11 @@
+     lda #type_word
+     jsr require_operand_type
+     +punctuation '('
+-    jsr name
++    jsr peek
++    cmp #literal_quote
++    bne +
++    jmp parse_literal_length
+++   jsr name
+     jsr lookup_string_target
+     bcs .syntax
+     stx array_reference_id
+@@ -73,13 +77,6 @@
+     jmp finish_reserved_call
+ .syntax:
+     jmp syntax_at_name
+-
+-string_parameter_header:
+-    txa
+-    and #$7f
+-    tax
+-    lda #$40
+-    jmp array_parameter_words
+ 
+ !zone lookup_string_target
+ lookup_string_target:

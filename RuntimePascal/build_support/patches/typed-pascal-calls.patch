@@ -1,0 +1,863 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -315,6 +315,7 @@
+     ldx expression_type
+     dex                          ; type_byte = 1
+     bne +
++mark_byte_argument:
+     lda term_flags,y
+     ora #argument_byte
+     sta term_flags,y
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -1,6 +1,7 @@
+ ; Cold-only code. Once seeding is done, the phase windows can overwrite
+ ; this routine and its input bytes.
+-boot_direct_seeds = 14
++boot_typed_seed = 13
++boot_direct_seeds = 15+hosted
+ !zone seed_runtime
+ seed_runtime:
+     lda $01
+@@ -12,7 +13,9 @@
+     pha
+     dex
+     bpl -
++!if hosted {
+     jsr install_link_validator
++}
+     ; Install the primary spans and tool seeds before unpacking any CPU
+     ; helpers that can reuse their launch addresses.
+     ldx #0
+@@ -53,6 +56,13 @@
+     ldy #>compiler_high_ram
+     ldx #(library_disk_ram-compiler_high_ram)/$100
+     jsr .copy_pages
++!if hosted {
++    lda #>host_high_stage
++    ldy #>(host_high_token_bytes+$ff)
++    jsr stage_compiler_seeds
++    jsr restore_high_helpers
++    jsr restore_library_helpers
++}
+     jsr seed_parser_helpers
+ 
+     ldx #0
+@@ -85,7 +95,7 @@
+ !if hosted = 0 {
+     cpx #2
+     bcc +
+-    cpx #boot_direct_seeds
++    cpx #boot_typed_seed+1
+     bcs +
+     lda #1
+ +
+@@ -103,8 +113,20 @@
+     sta dma_len+1
+     lda #$90
+     jmp dma
+-.reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_pointer_reu,<asm_record_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<typed_abi_reu,<tail_seed_reu
+-.reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu,>tail_seed_reu
++.reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_pointer_reu,<asm_record_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<typed_abi_reu
++!if hosted {
++    !byte <host_high_seed_reu,<host_library_seed_reu
++} else {
++    !byte <link_validator_reu
++}
++    !byte <tail_seed_reu
++.reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
++!if hosted {
++    !byte >host_high_seed_reu,>host_library_seed_reu
++} else {
++    !byte >link_validator_reu
++}
++    !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+ boot_seed_source_lo: !fill boot_direct_seeds+1,0
+ boot_seed_source_hi: !fill boot_direct_seeds+1,0
+@@ -113,6 +135,7 @@
+ boot_seed_length_hi: !fill boot_direct_seeds,0
+     !byte >(end_tail_seed-seed_runner)
+ 
++!if hosted {
+ install_link_validator:
+     lda #<link_validator_shadow
+     sta dma_c64
+@@ -122,11 +145,7 @@
+     sta dma_reu
+     lda #>link_validator_reu
+     sta dma_reu+1
+-!if hosted {
+     lda host_reu_bank
+-} else {
+-    lda #link_validator_bank
+-}
+     sta dma_reu+2
+     lda #<link_validator_head_bytes
+     sta dma_len
+@@ -134,6 +153,7 @@
+     sta dma_len+1
+     lda #$90
+     jmp dma
++}
+ 
+ !zone seed_parser_helpers
+ seed_parser_helpers:
+--- a/src/callsignature.asm
++++ b/src/callsignature.asm
+@@ -30,24 +30,24 @@
+     sta source_read+2
+     jmp syntax
+ 
+-; A qualified call can still name an unavailable DLL in dead code.
+-; Resolve a published byte signature when a subscript can promote it.
+-!zone qualified_subscript_call
+-qualified_subscript_call:
+-    jsr qualified_signature
+-    bcs .default
+-    tay
+-    and #(signature_array|signature_pointer|boolean_type_flag)
+-    bne .typed
+-    lda subscript_promotion
+-    beq .default
+-    tya
+-    and #signature_type_mask
+-    cmp #type_byte
+-    bne .default
+-.typed:
+-    tya
+-    jmp typed_call_operand
+-.default:
+-    jmp qualified_call
++; Translate an owned declaration to its reference signature.
++!zone owned_reference_kind
++owned_reference_kind:
++    lda var_kinds,x
++    and #(var_array|var_string|var_pointer|signature_type_mask)
++    cmp #(var_array|var_string|type_byte)
++    beq .string
++    cmp #(var_array|type_word)
++    beq .word
++    cmp #(var_array|type_byte)
++    bne .done
++    lda #signature_array
++.done:
++    rts
++.word:
++    lda #signature_array|signature_array_word
++    rts
++.string:
++    lda #signature_array|signature_string
++    rts
+ 
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -66,9 +66,7 @@
+     jsr qualified_signature
+     bcs .unknown
+ .return_type:
+-    and #(signature_type_mask|boolean_type_flag)
+-    cmp #type_procedure
+-    beq .unknown
++    jmp compile_return_type
+ .known:
+     clc
+     rts
+--- a/src/emitmetadata.asm
++++ b/src/emitmetadata.asm
+@@ -14,11 +14,7 @@
+     lda #0
+     jsr put
+     jsr put
+-    lda magic+2
+-    cmp #object_array_initial
+-    bcc +
+-    jsr append_array_initial
+-+
++    jsr append_candidate_trailers
+     sty m_size
+     lda code_page
+     beq .pad
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -3,7 +3,7 @@
+ link_validator_ram = library_stage_window
+ link_validator_end = link_validator_ram+$500
+ link_validator_token_bytes = $382
+-link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment
++link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment-link_high_fragment-link_library_fragment
+ link_validator_packed_ram = link_validator_end-link_validator_token_bytes
+ compare_signature_right = next_operand
+ link_validator_backup_reu = asm_macro_backup_reu+$200
+@@ -115,10 +115,20 @@
+     !word (asm_macro_reu+readyos_tail+asm_macro_token_bytes)&$ffff
+     !byte 1
+     !word link_macro_fragment
++    !word link_validator_end-link_library_fragment-link_high_fragment
++    !word (host_high_seed_reu+readyos_tail+host_high_token_bytes) & $ffff
++    !byte 1
++    !word link_high_fragment
++    !word link_validator_end-link_library_fragment
++    !word (host_library_seed_reu+readyos_tail+host_library_token_bytes) & $ffff
++    !byte 1
++    !word link_library_fragment
+ phase_transfer_link_end = *-phase_transfer_descriptors
+ }
+ 
+ ; This immutable prefix is also the ReadyOS snapshot shadow. Decoding
+ ; never changes it, so suspend can preserve it with the rest of the app.
+ link_validator_shadow:
++!if hosted {
+     !fill link_validator_head_bytes,0
++}
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -45,11 +45,23 @@
+ parse_metadata_ram = $6500
+ library_disk_ram = $c000      ; visible RAM inside the ReadyOS app snapshot
+ library_disk_limit = $c600    ; start of the ReadyOS shim
++!if hosted {
++    host_library_token_bytes = $500
++    host_library_seed_reu = (library_disk_ram-$1000-readyos_tail) & $ffff
++    link_library_fragment = $100
++} else {
++    link_library_fragment = 0
++}
+ app_high_ram = $ca00         ; app-managed RAM above the ReadyOS shim
+ app_high_end = $d000
+ high_run_end = $ce00          ; Parse reloads the part of high RAM borrowed by Run
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ host_high_stage = $5700      ; candidate, call, and library scratch are idle on suspend
++!if hosted {
++    host_high_token_bytes = $4b0
++    link_high_fragment = $150
++    host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
++}
+ load_stage = $5000              ; aliases idle compiler scratch
+ string_concat_buffer = load_stage ; page stack used only during Run
+ string_concat_pages = 12       ; $5000-$5bff while compiled code runs
+@@ -284,7 +296,7 @@
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+ asm_opcode_token_bytes = $2ce
+ !if hosted {
+-    ; Existing snapshot gaps carry the tail of the checked Link validator.
++    ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1ac
+     asm_macro_map_token_bytes = $a8
+     asm_validate_token_bytes = $e0
+@@ -300,6 +312,7 @@
+     link_map_fragment = 0
+     link_validate_fragment = 0
+     link_macro_fragment = 0
++    link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+ scanner_token_bytes = $356
+@@ -665,6 +678,10 @@
+ !source "src/standalone.asm"
+ !source "src/resident.asm"
+ !source "src/compilerunpack.asm"
++!source "src/typedsource.asm"
++!if hosted {
++    !source "src/readyos_library.asm"
++}
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+ !source "src/bootstrap_unpack.asm"
+@@ -1024,6 +1041,11 @@
+ end_library_seed:
+ library_seed_size = end_library_seed-seed_library
+ !if library_disk_ram+library_seed_size > library_disk_limit { !error "library disk code overlaps ReadyOS shim" }
++!if hosted {
++    !if host_library_token_bytes+link_library_fragment <> library_disk_limit-library_disk_ram { !error "packed library seed must fill its snapshot" }
++    !if (library_disk_ram-$1000) < asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "packed library overlaps macro library scratch" }
++    !if load_stage+host_library_token_bytes > meta { !error "packed library staging overlaps object metadata" }
++}
+ seed_compiler_high:
+ !pseudopc compiler_high_ram {
+     !source "src/scanradix.asm"
+@@ -1249,6 +1271,9 @@
+ }
+ app_high_size = end_app_high-seed_app_high
+ app_high_pages = (app_high_size+$ff)/$100
++!if hosted {
++    !if host_high_token_bytes+link_high_fragment > app_high_pages*$100 { !error "packed high and Link seeds exceed their snapshot" }
++}
+ !if high_run_end > choose_extension { !error "Run pairs overlap the resident extension allocator" }
+ !if high_run_end-app_high_ram > app_high_size { !error "flow cache extends past initialized code" }
+ !if (high_run_end-app_high_ram) & $1ff { !error "high flow cache splits a Run pair" }
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -88,7 +88,7 @@
+     jsr find_module
+     bcs .restore
+     ldx found_slot
+-    jsr lookup_export_name
++    jsr lookup_compile_export
+ .restore:
+     tax
+     pla
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -1,19 +1,20 @@
+ ; KERNAL and the ReadyOS shim leave this code inside the app snapshot.
+ ; On handoff, the parser and linker are idle, so their staging pages
+-; can carry the app-managed high RAM through the ordinary snapshot.
++; carry the packed high helper seed through the ordinary snapshot.
+ suspend_host:
+     jsr park_library
+     jsr invalidate_run_providers
+     ; Repopulate the contiguous tool seeds before the host snapshots RAM.
+     lda #>asm_abi_snapshot_ram
+-    ldy #>(host_high_stage-asm_abi_snapshot_ram)
++    ldy #>(host_high_stage+host_high_token_bytes+link_high_fragment+$ff-asm_abi_snapshot_ram)
+     jsr stage_compiler_seeds
+     lda #>asm_record_snapshot_ram
+     ldy #>(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
+     jsr stage_compiler_seeds
+     jsr stage_macro_control_seed
+-    lda #>app_high_ram
+-    jsr copy_high_helpers
++    lda #>library_disk_ram
++    ldy #>(library_disk_limit-library_disk_ram)
++    jsr stage_compiler_seeds
+     jmp host_leave
+ 
+ ; After parking the library, its execution pages also carry tool seeds.
+@@ -28,23 +29,10 @@
+     lda #$91
+     jmp dma
+ 
++; Both cold boot and launcher resume have the packed seed in CPU scratch.
+ restore_high_helpers:
++    lda #<host_high_stage
++    sta dma_c64
+     lda #>host_high_stage
+-!zone copy_high_helpers
+-copy_high_helpers:
+-    sta .read+2
+-    eor #(>app_high_ram) XOR (>host_high_stage)
+-    sta .write+2
+-    ldx #app_high_pages
+-    ldy #0
+-.read:
+-    lda app_high_ram,y
+-.write:
+-    sta host_high_stage,y
+-    iny
+-    bne .read
+-    inc .read+2
+-    inc .write+2
+-    dex
+-    bne .read
+-    rts
++    sta dma_c64+1
++    jmp unpack_staged_block
+--- /dev/null
++++ b/src/readyos_library.asm
+@@ -0,0 +1,18 @@
++; The launcher uses the library's CPU pages to carry the packed snapshot.
++; Stage the stream below the destination before decoding it on entry.
++restore_library_helpers:
++    lda #0
++    sta dma_c64
++    sta dma_reu
++    sta dma_len
++    lda #>load_stage
++    sta dma_c64+1
++    lda #>((host_library_seed_reu+readyos_tail)&$ffff)
++    sta dma_reu+1
++    lda host_reu_bank
++    sta dma_reu+2
++    lda #>host_library_token_bytes
++    sta dma_len+1
++    lda #$91
++    jsr dma
++    jmp unpack_staged_block
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -111,6 +111,12 @@
+ !zone call_arguments
+ call_arguments:
+     tax
++    beq .scalar
++    and #signature_type_mask
++    bne .legacy
++    jmp compile_typed_arguments
++.legacy:
++    txa
+     and #signature_array
+     beq .possibly_pointer
+     txa
+@@ -121,7 +127,9 @@
+     beq +
+     txa
+     jmp pointer_call_arguments
+-+   jsr enter_expression
+++
++.scalar:
++    jsr enter_expression
+     lda expression_type
+     pha
+     lda #type_word
+@@ -202,6 +210,26 @@
+     pla
+     pha
+     and #signature_array_mask
++    jsr parse_array_argument
++finish_typed_arguments:
++    +punctuation ')'
++    pla
++    and #signature_array_mask|signature_arity_mask
++    sta actual_signature
++    and #signature_arity_mask
++    lsr
++    lsr
++    ldx current_term
++    jsr set_term_arity
++    pla
++    sta expression_type
++    ora actual_signature
++    sta actual_signature
++    dec expression_depth
++    rts
++
++!zone parse_array_argument
++parse_array_argument:
+     sta .expected
+     jsr name
+     jsr lookup_parameter
+@@ -217,8 +245,7 @@
+     ldx .forwarded_slot
+     inx
+     lda #0
+-    jsr reference_parameter_argument
+-    jmp .finish
++    jmp reference_parameter_argument
+ .variable:
+     jsr lookup_variable
+     bcs .bad
+@@ -243,49 +270,11 @@
+     lda #string_reference_bound
+ +
+     sta value+1
+-    jsr array_literal_argument
+-.finish:
+-finish_typed_arguments:
+-    +punctuation ')'
+-    pla
+-    and #signature_array_mask|signature_arity_mask
+-    sta actual_signature
+-    and #signature_arity_mask
+-    lsr
+-    lsr
+-    ldx current_term
+-    jsr set_term_arity
+-    pla
+-    sta expression_type
+-    ora actual_signature
+-    sta actual_signature
+-    dec expression_depth
+-    rts
++    jmp array_literal_argument
+ .bad:
+     jmp syntax_at_name
+ .expected: !byte 0
+ .forwarded_slot: !byte 0
+-
+-; Translate an owned declaration to its reference signature.
+-!zone owned_reference_kind
+-owned_reference_kind:
+-    lda var_kinds,x
+-    and #(var_array|var_string|var_pointer|signature_type_mask)
+-    cmp #(var_array|var_string|type_byte)
+-    beq .string
+-    cmp #(var_array|type_word)
+-    beq .word
+-    cmp #(var_array|type_byte)
+-    bne .done
+-    lda #signature_array
+-.done:
+-    rts
+-.word:
+-    lda #signature_array|signature_array_word
+-    rts
+-.string:
+-    lda #signature_array|signature_string
+-    rts
+ 
+ ; The capture returns one word: a shape bound to this DLL's arena.
+ ; The second word passed to the callee is the inclusive zero-based bound.
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -29,6 +29,7 @@
+ !if hosted {
+     jmp .welcome
+ .resume:
++    jsr restore_library_helpers
+     jsr restore_high_helpers
+     lda #$ff
+     sta active_overlay
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -228,6 +228,13 @@
+ string_character_operation: !byte 0
+ 
+ use_call_signature:
++    pha
++    and #signature_type_mask
++    bne +
++    pla
++    lda #object_typed_signature
++    jmp require_control_version
+++   pla
+     jsr use_reference_signature
+     jmp use_boolean_signature
+ 
+--- /dev/null
++++ b/src/typedsource.asm
+@@ -0,0 +1,245 @@
++; Source call keys use a one-based published gate in the typed marker field.
++; During a build the selected ABI survives execution page moves.
++!zone lookup_compile_export
++lookup_compile_export:
++    jsr lookup_export_name
++    bcs .done
++    tay
++    and #signature_type_mask
++    bne .legacy
++    txa
++    adc #1
++    asl
++    asl
++    rts
++.legacy:
++    tya
++.done:
++    rts
++
++compile_gate_descriptor:
++    lsr
++    lsr
++    tax
++    dex
++    jmp typed_registry_read
++
++!zone compile_return_type
++compile_return_type:
++    tay
++    and #signature_type_mask
++    bne .legacy
++    tya
++    jsr compile_gate_descriptor
++    txa
++    jsr compile_typed_result
++    jmp .known
++.legacy:
++    tya
++    and #signature_type_mask|boolean_type_flag
++.known:
++    cmp #type_procedure
++    beq .procedure
++    clc
++.procedure:
++    rts
++
++compile_typed_result:
++    lsr
++    lsr
++    lsr
++    lsr
++    cmp #typed_result_boolean
++    bne +
++    lda #type_boolean
+++   rts
++
++; A qualified call can still name an unavailable DLL in dead code.
++; Resolve a published byte signature when a subscript can promote it.
++!zone qualified_subscript_call
++qualified_subscript_call:
++    jsr qualified_signature
++    bcs .default
++    tay
++    and #signature_type_mask
++    beq .typed
++    tya
++    and #(signature_array|signature_pointer|boolean_type_flag)
++    bne .typed
++    lda subscript_promotion
++    beq .default
++    tya
++    and #signature_type_mask
++    cmp #type_byte
++    bne .default
++.typed:
++    tya
++    jmp typed_call_operand
++.default:
++    jmp qualified_call
++
++; Each depth saves its remaining logical kinds and consumed physical
++; words. The reserved Link address lanes are idle throughout Parse.
++compile_arg_low = resolved_lo
++compile_arg_high = compile_arg_low+max_expression_depth
++compile_arg_words = compile_arg_high+max_expression_depth
++!if compile_arg_words+max_expression_depth > validation_work { !error "typed call frames overlap registry read scratch" }
++
++!zone compile_typed_arguments
++compile_typed_arguments:
++    jsr enter_expression
++    lda expression_type
++    pha
++    txa
++    pha
++    jsr compile_gate_descriptor
++    ldy expression_depth
++    sta compile_arg_low-1,y
++    txa
++    and #$0f
++    sta compile_arg_high-1,y
++    lda #0
++    sta compile_arg_words-1,y
++    txa
++    jsr compile_typed_result
++    jsr require_operand_type
++    jsr peek
++    cmp #'('
++    beq .open
++    jsr .kind
++    beq .finish
++.bad:
++    jmp syntax
++.open:
++    jsr bump
++    jsr .kind
++    beq .close
++.next:
++    pha
++    ldx expression_depth
++    ldy #4
++.shift:
++    lsr compile_arg_high-1,x
++    ror compile_arg_low-1,x
++    dey
++    bne .shift
++    inc compile_arg_words-1,x
++    pla
++    cmp #typed_argument_byte_pointer
++    bcc .scalar
++    cmp #typed_argument_byte_array
++    bcc .pointer
++    cmp #typed_argument_var_word
++    bcs .bad
++    tay
++    lda .arrays-typed_argument_byte_array,y
++    inc compile_arg_words-1,x
++    jsr parse_array_argument
++    jmp .following
++.pointer:
++    sec
++    sbc #typed_argument_byte_pointer-type_byte
++    sta expression_type
++    jsr pointer_call_argument
++    jmp .following
++.scalar:
++    eor #3
++    beq .boolean
++    sta expression_type
++    jsr argument_expression
++    jsr finish_array_argument
++    jmp .following
++.boolean:
++    lda term_count
++    pha
++    jsr boolean_operand_type
++    bcs .bad
++    jsr append_boolean_operand
++    pla
++    tay
++    lda term_count
++    sta argument_end,y
++    jsr mark_byte_argument
++.following:
++    jsr .kind
++    beq .close
++    +punctuation ','
++    jsr .kind
++    bne .next
++.close:
++    +punctuation ')'
++.finish:
++    ldy expression_depth
++    lda compile_arg_words-1,y
++    ldx current_term
++    jsr set_term_arity
++    dec expression_depth
++    pla
++    sta actual_signature
++    pla
++    sta expression_type
++    rts
++.kind:
++    ldy expression_depth
++    lda compile_arg_low-1,y
++    and #$0f
++    rts
++.arrays:
++    !byte signature_array,signature_array|signature_array_word,signature_array|signature_string
++
++; Names have already been interned and reachability is final. Rewrite
++; each temporary gate marker to the next canonical ordinal and append the
++; checked descriptor before any aggregate initial data.
++!zone append_candidate_trailers
++append_candidate_trailers:
++    lda magic+2
++    cmp #object_typed_signature
++    bcc .arrays
++    sty .cursor+1
++    jsr compact_symbol_start
++    adc #9
++    tax
++    lda #4
++    sta .ordinal+1
++    lda m_imports
++    sta .left
++.next:
++    lda meta,x
++    and #signature_type_mask
++    bne .advance
++    txa
++    pha
++    lda meta,x
++    jsr compile_gate_descriptor
++    stx .high+1
++.cursor:
++    ldy #0
++    jsr put
++.high:
++    lda #0
++    jsr put
++    sty .cursor+1
++    pla
++    tax
++.ordinal:
++    lda #4
++    sta meta,x
++    clc
++    adc #4
++    sta .ordinal+1
++.advance:
++    txa
++    clc
++    adc #10
++    tax
++    dec .left
++    bne .next
++    ldy .cursor+1
++    lda magic+2
++.arrays:
++    cmp #object_array_initial
++    bcc .done
++    jmp append_array_initial
++.done:
++    rts
++.left: !byte 0
+--- a/src/usedlookup.asm
++++ b/src/usedlookup.asm
+@@ -25,7 +25,11 @@
+     lsr used_search
+     bcc .advance
+     ldx used_slot
+-    jsr lookup_export_name
++    !if .emit_phase {
++        jsr lookup_export_name
++    } else {
++        jsr lookup_compile_export
++    }
+     bcs .advance
+     ldx used_match
+     bpl .ambiguous
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -186,6 +186,7 @@
+ 
+     packed = bytearray(raw[:stream - origin])
+     link_fragments = {}
++    link_seed = b""
+     for tool in ("link_validator",):
+         if f"{tool}_shadow" not in symbols:
+             continue
+@@ -199,17 +200,19 @@
+         if check_in_place(wire, input_address, target) != code:
+             raise ValueError(f"{tool} seed changes decoded bytes")
+         sealed = checked_header(wire, limit, input_address & 255)
++        if "host_high_seed_reu" not in symbols:
++            link_seed = sealed
++            continue
+         shadow = symbols[f"{tool}_shadow"] - origin
+-        if tool == "link_validator":
+-            head = symbols["link_validator_head_bytes"]
+-            offset = head
+-            for target in ("header", "map", "validate", "macro"):
+-                extent = symbols[f"link_{target}_fragment"]
+-                link_fragments[target] = sealed[offset:offset + extent]
+-                offset += extent
+-            if offset != limit:
+-                raise ValueError("Link validator fragments do not cover its image")
+-            sealed = sealed[:head]
++        head = symbols["link_validator_head_bytes"]
++        offset = head
++        for target in ("header", "map", "validate", "macro", "high", "library"):
++            extent = symbols[f"link_{target}_fragment"]
++            link_fragments[target] = sealed[offset:offset + extent]
++            offset += extent
++        if offset != limit:
++            raise ValueError("Link validator fragments do not cover its image")
++        sealed = sealed[:head]
+         if not 2 <= shadow <= len(packed) - len(sealed):
+             raise ValueError(f"{tool} shadow must remain in the launch prefix")
+         packed[shadow:shadow + len(sealed)] = sealed
+@@ -221,6 +224,17 @@
+             raise ValueError(f"{field} table must be in the PRG prefix")
+         packed[low] = value & 0xff
+         packed[high] = value >> 8
++
++    def snapshot_packet(begin, end, destination, capacity, fragment):
++        code = raw[symbols[begin] - origin:symbols[end] - origin]
++        wire = struct.pack("<H", symbols[destination]) + pack_block(code)
++        size = symbols[capacity]
++        if len(wire) > size:
++            raise ValueError(f"Packed {begin} needs {len(wire)} bytes, with {size} reserved")
++        decoded, end = unpack_stream_block(wire, 2)
++        if decoded != code or end != len(wire):
++            raise ValueError(f"Packed {begin} changes decoded bytes")
++        return wire.ljust(size, b"\0") + link_fragments[fragment]
+ 
+     cursor = stream
+     cpu_blocks = []
+@@ -237,6 +251,15 @@
+                 typed_end = symbols["end_typed_abi"] - origin
+                 seeds, placements = pack_main_seed(data, start, symbols, raw[control_start:control_end],
+                                                    raw[typed_start:typed_end], link_fragments)
++                if "host_high_seed_reu" in symbols:
++                    seeds += (
++                        snapshot_packet("seed_app_high", "end_app_high", "app_high_ram",
++                                        "host_high_token_bytes", "high"),
++                        snapshot_packet("seed_library", "end_library_seed", "library_disk_ram",
++                                        "host_library_token_bytes", "library"),
++                    )
++                else:
++                    seeds += (link_seed,)
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+@@ -253,6 +276,9 @@
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_link_validator")):
+             continue                   # Packed directly into REU with the tool seeds.
++        if (start in (symbols.get("seed_app_high"), symbols.get("seed_library"))
++                and "host_high_seed_reu" in symbols):
++            continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))

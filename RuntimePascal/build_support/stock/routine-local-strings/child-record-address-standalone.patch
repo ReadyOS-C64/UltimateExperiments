@@ -1,0 +1,532 @@
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -183,7 +183,7 @@
+ 
+ ; The packed byte projection becomes a stack ordinal.
+ resolve_stack_record_field:
+-    jsr record_field_from_local
++    jsr record_field_from_id
+     pha
+     lda routine_local_record_widths-local_stack_tag,x
+     ldy record_offset
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -744,7 +744,7 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
+-typed_parse_bytes = $15e-5*public_pointer_var_calls
++typed_parse_bytes = $15f-5*public_pointer_var_calls
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+@@ -1899,6 +1899,7 @@
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+     !source "src/recordlayout.asm"
++    !source "src/recordaddress.asm"
+     !source "src/localrecordvalue.asm"
+     !source "src/localarray.asm"
+     !source "src/localarrayinitializer.asm"
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -228,27 +228,6 @@
+ 
+ ; The address marker was pushed before looking up the name. Stack locals
+ ; can hold an owned handle, but their storage cannot produce one.
+-!zone parse_frame_pointer
+-parse_frame_pointer:
+-    tay
+-    pla
+-    bne .invalid
+-    tya
+-    cmp #var_record_pointer
+-    bne +
+-    jmp local_record_pointer_value
+-+
+-    and #var_pointer
+-    beq .invalid
+-    tya
+-    and #signature_type_mask
+-    jsr match_pointer_type
+-    jmp stack_local_term
+-.invalid:
+-    jmp pointer_syntax
+-
+-; Nil has the same representation in both namespaces. A comparison of
+-; two non-nil operands has to use one representation throughout.
+ !zone borrowed_comparison_operand
+ borrowed_comparison_operand:
+     bne .invalid                 ; cannot take the address of a parameter
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -219,14 +219,7 @@
+     lda #0
+     beq .address
+ .field:
+-    stx array_reference_id
+-    jsr peek
+-    cmp #'.'
+-    beq +
+-    jmp take_record_pointer
+-+   jsr record_field_from_id
+-    jsr match_pointer_type
+-    lda #record_access_signature
++    jmp parse_owned_record_address
+ .address:
+     pha
+     stx array_reference_id
+--- /dev/null
++++ b/src/recordaddress.asm
+@@ -0,0 +1,46 @@
++; A named child gets the same nominal identity as its declaration.
++match_record_child_pointer:
++    lda array_lower
++    jsr check_record_type_id
++    lda #var_record_pointer
++    rts
++
++!zone read_record_address_shape
++read_record_address_shape:
++    jsr record_root_shape
++    jsr select_record_path
++    cmp #var_record|type_byte
++    bne .scalar
++    jsr match_record_child_pointer
++    lda #type_byte
++    rts
++.scalar:
++    jmp match_pointer_type
++
++; A record pointer in a local slot owns an arena handle, not a stack address.
++take_local_record_dereference:
++    jsr mark_frame_pointer
++take_record_dereference:
++    stx array_reference_id
++    +punctuation '^'
++    jsr read_record_address_shape
++    jsr record_term_source
++    lda array_reference_id
++    cmp #pointer_frame_tag
++    bcc +
++    eor #pointer_frame_tag|local_stack_tag
+++   jsr checked_record_pointer
++    lda #term_pointer_read
++    rts
++
++parse_owned_record_address:
++    stx array_reference_id
++    jsr read_record_address_shape
++    ora #$80|array_address_signature|record_access_signature|2*4
++    pha
++    jsr record_term_source
++    ldx array_reference_id
++    pla
++    jsr array_call
++    lda #term_pointer_address
++    rts
+--- a/src/recordcopypath.asm
++++ b/src/recordcopypath.asm
+@@ -18,10 +18,7 @@
+     sty .kind
+     txa
+     ora #local_stack_tag
+-    sta .owner
+-    ldy routine_local_record_end,x
+-    lda routine_local_record_first,x
+-    jmp .shape
++    bne .direct_shape
+ .unit:
+     jsr lookup_unit_variable
+     bcs .miss
+@@ -37,8 +34,18 @@
+     bne .miss
+ .direct:
+     sty .kind
+-    ldy array_origin_hi,x
+-    lda array_origin_lo,x
++    txa
++.direct_shape:
++    sta .owner
++    sta array_reference_id
++    jsr record_root_shape
++    lda .kind
++    cmp #record_copy_pointer
++    bne .shape
++    jsr peek
++    cmp #'^'
++    bne .miss
++    jsr bump
+     jmp .shape
+ .miss:
+     lda #0
+@@ -56,43 +63,17 @@
+     sta copy_index_page,x
+     jsr scan_record_subscript
+     ldx .owner
+-    jsr record_array_layout_index
+-    lda declaration_shapes,y
+-    pha
+-    lda declaration_shapes+1,y
+-    tay
++    stx array_reference_id
++    jsr load_record_row_shape
+     lda #record_copy_row
+     sta .kind
+-    pla
+ .shape:
+-    sta .first
+-    sty array_lower+1
+-    lda #0
+-    sta record_offset
+-    jsr peek
+-    ldx .kind
+-    cpx #record_copy_pointer
+-    bne .select
+-    cmp #'^'
+-    bne .miss
+-    jsr bump
+-    jsr peek
+-.select:
+-    cmp #'.'
+-    bne .whole
+-    jsr bump
+-    jsr name
+-    ldx .first
+-    jsr resolve_record_path
++    jsr select_record_path
+     cmp #var_record|type_byte
+     bne .not_record
+-    lda declaration_shapes-1,y
+-    sta .first
+-.whole:
+     ldx copy_side
+-    lda .first
++    lda array_lower
+     sta copy_type,x
+-    sta array_lower
+     lda .owner
+     sta copy_owner,x
+     lda record_offset
+@@ -126,4 +107,3 @@
+     rts
+ .kind: !byte 0
+ .owner: !byte 0
+-.first: !byte 0
+--- a/src/recordfields.asm
++++ b/src/recordfields.asm
+@@ -5,13 +5,7 @@
+     jsr lookup_record_variable
+     bcc .qualified
+ record_field_from_id:
+-    +punctuation '.'
+-    jsr name
+-    ldx array_reference_id
+-    lda array_origin_hi,x
+-    sta array_lower+1
+-    lda array_origin_lo,x
+-    tax
++    jsr record_root_shape
+     jmp resolve_record_field
+     ; Carry is set only if the unit record is visible in this routine.
+ lookup_record_variable:
+@@ -54,3 +48,12 @@
+     lda #stmt_call
+     rts
+ 
++record_frame_shape:
++    txa
++    and #max_routine_locals-1
++    tax
++    lda routine_local_record_end,x
++    sta array_lower+1
++    lda routine_local_record_first,x
++    sta array_lower
++    rts
+--- a/src/recordindex.asm
++++ b/src/recordindex.asm
+@@ -45,21 +45,15 @@
+     lda #var_record_pointer
+     bne .set_type
+ .ordinary:
++    jsr load_record_row_shape
++    jsr select_record_path
++    cmp #var_record|type_byte
++    bne .set_type
++    lda .operation
+     cmp #array_element_address
+-    bne .field
+-    jsr peek
+-    cmp #'.'
+-    beq .field
+-    ldx array_reference_id
+-    jsr record_array_layout_index
+-    lda declaration_shapes,y
+-    jsr check_record_type_id
+-    lda #0
+-    sta record_offset
+-    lda #var_record_pointer
+-    bne .set_type
+-.field:
+-    jsr parse_record_array_field
++    beq +
++    jmp syntax_at_name
+++   jsr match_record_child_pointer
+ .set_type:
+     sta .field_type
+ 
+@@ -169,3 +163,8 @@
+     pla
+     tax
+     jmp parse_record_array_field
++
++parse_record_array_field:
++    stx array_reference_id
++    jsr load_record_row_shape
++    jmp resolve_record_field
+--- a/src/recordinitrows.asm
++++ b/src/recordinitrows.asm
+@@ -114,14 +114,10 @@
+     lda #term_strided_pointer
+     rts
+ 
+-parse_record_array_field:
+-    stx array_reference_id
+-    +punctuation '.'
+-    jsr name
+-    ldx array_reference_id
++load_record_row_shape:
+     jsr record_array_layout_index
+     lda declaration_shapes+1,y
+     sta array_lower+1
+-    ldx declaration_shapes,y
+-    jmp resolve_record_field
+-
++    lda declaration_shapes,y
++    sta array_lower
++    rts
+--- a/src/recordlayout.asm
++++ b/src/recordlayout.asm
+@@ -72,16 +72,25 @@
+ ; Resolve each selector against its own record and accumulate byte offsets.
+ !zone resolve_record_field
+ resolve_record_field:
+-    jsr resolve_record_path
++    jsr select_record_path
+     cmp #var_record|type_byte
+     beq .unknown
+     clc
+     rts
+ 
+-resolve_record_path:
++; array_lower holds the shape of the original owner. At an aggregate
++; endpoint it names the selected child, while the packed offset stays
++; relative to the owner.
++select_record_path:
+     lda #0
+     sta record_offset
+-.next:
++.more:
++    jsr peek
++    cmp #'.'
++    bne .aggregate
++    jsr bump
++    jsr name
++    ldx array_lower
+     jsr find_record_field
+     bcs .unknown
+     lda record_names,x
+@@ -97,25 +106,15 @@
+     bcc +
+     asl
+ +   ldx array_reference_id
+-    clc
+     rts
+ .nested:
+     lda declaration_shapes,y
+     sta array_lower+1
+-    tya
+-    pha
+-    jsr peek
+-    cmp #'.'
+-    bne .aggregate
+-    jsr bump
+-    jsr name
+-    pla
+-    tay
+-    ldx declaration_shapes-1,y
+-    jmp .next
++    lda declaration_shapes-1,y
++    sta array_lower
++    jmp .more
+ .aggregate:
+-    pla
+-    tay
++    ldx array_reference_id
+     lda #var_record|type_byte
+     rts
+ .unknown:
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -47,58 +47,35 @@
+     rts
+ record_pointer_identity: !byte 0
+ 
++record_root_shape:
++    ldx array_reference_id
++    cpx #pointer_frame_tag
++    bcc +
++    jmp record_frame_shape
+++   lda array_origin_hi,x
++    sta array_lower+1
++    lda array_origin_lo,x
++    sta array_lower
++    rts
+ copy_record_pointer:
+     pla
+-    bne bad_record_pointer
+-    sta value+1
++    beq +
++    jmp take_record_dereference
+++   sta value+1
+     jsr check_record_pointer_type
+     stx value
+     lda #term_variable
+     rts
+ 
+-take_record_pointer:
+-    ldx array_reference_id
+-    jsr check_record_pointer_type
+-    lda #0
+-    sta record_offset
+-    jsr record_term_source
+-    ldx array_reference_id
+-    lda #$80|array_address_signature|record_access_signature|2*4|type_byte
+-    jsr array_call
+-    lda #term_pointer_address
+-    rts
+-
+ read_record_pointer_field:
+     stx array_reference_id
+     +punctuation '^'
+-record_pointer_field_after_caret:
+-    ldx array_reference_id
+-    cpx #pointer_frame_tag
+-    bcs record_field_from_local
+     jmp record_field_from_id
+-
+-; Keep the ordinal for frame loads while the field resolver uses X.
+-record_field_from_local:
+-    +punctuation '.'
+-    jsr name
+-    lda array_reference_id
+-    and #max_routine_locals-1
+-    tax
+-    lda routine_local_record_end,x
+-    sta array_lower+1
+-    lda routine_local_record_first,x
+-    tax
+-    jmp resolve_record_field
+ 
+ !zone parse_record_pointer_access
+ parse_record_pointer_access:
+     pha
+     jsr read_record_pointer_field
+-    jmp .field
+-parse_record_pointer_after_caret:
+-    pha
+-    jsr record_pointer_field_after_caret
+-.field:
+     tay
+     pla
+     sta .mode+1
+@@ -144,3 +121,29 @@
+     jmp append_generated_term
+ .plain:
+     jmp append_variable_term
++
++!zone parse_frame_pointer
++parse_frame_pointer:
++    tay
++    pla
++    beq .value
++    cpy #var_record_pointer
++    bne .invalid
++    jmp take_local_record_dereference
++.value:
++    tya
++    cmp #var_record_pointer
++    bne +
++    jmp local_record_pointer_value
+++
++    and #var_pointer
++    beq .invalid
++    tya
++    and #signature_type_mask
++    jsr match_pointer_type
++    jmp stack_local_term
++.invalid:
++    jmp pointer_syntax
++
++; Nil has the same representation in both namespaces. A comparison of
++; two non-nil operands has to use one representation throughout.
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -251,33 +251,35 @@
+     lda #term_strided_pointer
+     bne .address_done
+ .pointer:
+-    jsr .pointer_gate
+-    lda #term_pointer_read
+-.address_done:
+-    ldx #0
+-    jmp save_term
+-
+-; Validate the handle before doing either side of the bulk copy.
+-.pointer_gate:
+-    lda #array_element_address
+-    sta value+1
+-    lda #0
+-    sta value
+-    jsr array_literal_argument
+-    lda #$ff
+-    sta value
+-    lda #1
+-    sta value+1
+-    jsr array_literal_argument
+-    lda term_count
+-    pha
+     ldx copy_side
+     lda copy_offset,x
+     sta record_offset
+     lda copy_owner,x
++    jsr checked_record_pointer
++    lda #term_pointer_read
++.address_done:
++    ldx #0
++    jmp save_term
++
++; Validate the handle before doing either side of the bulk copy.
++checked_record_pointer:
++    pha
++    lda #array_element_address
++    sta value+1
++    lda #0
++    sta value
++    jsr array_literal_argument
++    lda #$ff
++    sta value
++    lda #1
++    sta value+1
++    jsr array_literal_argument
++    pla
++    ldx term_count
++    stx .handle_term+1
+     jsr append_pointer_handle
+-    pla
+-    tax
++.handle_term:
++    ldx #0
+     lda #$ff
+     jsr .bias_argument
+     jsr record_zero_argument

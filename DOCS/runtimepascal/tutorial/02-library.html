@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>2. Replace a dependency · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 2. Replace a dependency"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#read-the-graph-before-building">Read the graph before building</a></li><li><a href="#change-a-routine-while-a-caller-keeps-its-binding">Change a routine while a caller keeps its binding</a></li><li><a href="#watch-an-incompatible-replacement-fail">Watch an incompatible replacement fail</a></li><li><a href="#release-code-and-unload-deliberately">Release code and unload deliberately</a></li><li><a href="#save-and-reload-the-whole-graph">Save and reload the whole graph</a></li><li><a href="#exercises-and-checks">Exercises and checks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="02-library.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="2-replace-a-dependency">2. Replace a dependency</h1>
+<p><a href="01-editor.html">Previous chapter</a> · <a href="README.html">Workshop map</a> · <a href="03-pascal.html">Next chapter</a></p>
+<p>This lab moves through three different forms of the same library. First you compile source, then you release linked code while keeping published DLLs in the session, and finally you reconstruct the graph from disk in a new session. Watch the selected unit in the shell as you move among these forms.</p>
+<h2 id="read-the-graph-before-building">Read the graph before building</h2>
+<p>Start in a clean session. Each F2 loads a source file and each F1 builds the current buffer. Build in this order.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Declared unit</th>
+<th>What it exports or uses</th>
+<th>F3 if selected</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="../examples/a.pas">A.PAS</a></td>
+<td><code>A</code></td>
+<td><code>Value: byte</code> returns 10.</td>
+<td><code>$0A</code></td>
+</tr>
+<tr>
+<td><a href="../examples/b.pas">B.PAS</a></td>
+<td><code>B</code></td>
+<td><code>Value: byte</code> returns <code>A.Value() + 2</code>.</td>
+<td><code>$0C</code></td>
+</tr>
+<tr>
+<td><a href="../examples/c.pas">C.PAS</a></td>
+<td><code>C</code></td>
+<td><code>Value: byte</code> returns 9.</td>
+<td><code>$09</code></td>
+</tr>
+<tr>
+<td><a href="../examples/d.pas">D.PAS</a></td>
+<td><code>D</code></td>
+<td><code>Value: byte</code> calls <code>A</code>, <code>B</code>, and <code>C</code>, and adds one.</td>
+<td><code>$20</code></td>
+</tr>
+<tr>
+<td><a href="../examples/checkd.pas">CHECKD.PAS</a></td>
+<td><code>CheckD</code></td>
+<td><code>Value: byte</code> calls <code>D.Value()</code> twice.</td>
+<td><code>$40</code></td>
+</tr>
+</tbody></table>
+<p>Use Ctrl-W after the fifth build. All five declared unit names should appear. The selection marker should be on <code>CheckD</code>. If you run <code>D</code> and get <code>$20</code>, you have simply selected a different unit. F8 cycles through the registered slots. Ctrl-D can show a source name such as <code>CHECKD.PAS</code> and a different selected DLL after F8.</p>
+<p>Look at the arithmetic in <code>D</code>. Its direct call to <code>A</code> contributes 10. Its call to <code>B</code> contributes 12 because <code>B</code> also calls <code>A</code>. Add 9 and 1 and you get 32, or <code>$20</code>. <code>CheckD</code> doubles this to 64, or <code>$40</code>. Shared providers are resolved once per dependency closure even when the code calls them repeatedly.</p>
+<h2 id="change-a-routine-while-a-caller-keeps-its-binding">Change a routine while a caller keeps its binding</h2>
+<p>Load <code>D.PAS</code> again, open Edit with Ctrl-E, and replace the last <code>+ 1</code> in its result expression with <code>+ 2</code>. Press F1. The footer should read <code>BUILT</code>. F3 in the editor should produce <code>$21</code>. Leave Edit with RUN/STOP, select <code>CheckD</code> with F8, and press F3. It should return <code>$42</code>. The <code>CheckD</code> source has never changed during this part of the lab.</p>
+<p><img loading="lazy" decoding="async" width="352" height="232" src="../screenshots/02-built-d.png" alt="VICE capture of the Runtime Pascal editor after F1 published the changed D source. The footer reads BUILT."></p>
+<p>Load the original <code>D.PAS</code> again to recover its saved text, press F1, and run <code>CheckD</code> for <code>$40</code>. Then load <a href="../examples/d2.pas">D2.PAS</a>, press F1, and run <code>CheckD</code> for <code>$42</code> again. <code>D2.PAS</code> declares unit <code>D</code> and exports the same <code>Value: byte</code> in the same interface position. That is why the build replaces the same library entry.</p>
+<pre><code class="language-text">CheckD machine code ──► D slot, gate 0 ──► linked D body
+
+First publication        same gate 0        body returning $20
+Compatible replacement  same gate 0        body returning $21
+Release                  gate parked        restore before Run
+</code></pre>
+<p>The caller uses a resident gate associated with the provider&#39;s slot and export position. When the provider changes, the runtime can put the code at a different address and update that gate. The candidate still has to pass the published interface checks. A provider can append exports where space allows. Keep the names, order and signatures of all existing exported entries. An exported variable can occupy both a getter and a setter entry, so it also participates in this ordered contract.</p>
+<h2 id="watch-an-incompatible-replacement-fail">Watch an incompatible replacement fail</h2>
+<p>With the working <code>D</code> registered, load <code>D.PAS</code> into the editor. Change both declarations of <code>Value: byte</code> to <code>Value: word</code>. Both declarations must agree so the candidate gets as far as linking. Build from the shell for the full diagnostic. Expect error <code>$04</code>, with <code>D.VALUE</code> identified as the expected export and a signature mismatch. The previous <code>D</code> remains available. Select <code>CheckD</code> if needed and run for <code>$42</code>.</p>
+<p>If you change only the implementation header, the compiler can report a source declaration error earlier in the process. That is a useful second exercise. A syntax or declaration error proves that the candidate source has a local problem. A signature mismatch at publication proves that the candidate and the already published identity disagree.</p>
+<p>Restore <code>D2.PAS</code> and successfully build it again before saving your graph. The form just tested is worthwhile in production. Refactor a body freely, keep its public shape stable, and let the existing callers demonstrate compatibility.</p>
+<h2 id="release-code-and-unload-deliberately">Release code and unload deliberately</h2>
+<p>Run <code>CheckD</code>, display Ctrl-W, and then press F6. The registry remains available and the list can display parked units. Press F3 and expect <code>$42</code>. The runner checks the root&#39;s dependency closure, validates and places missing code, restores the gates and runs the root. Each unit&#39;s listed residence describes that unit alone. Its dependencies may need a restore on the next Run.</p>
+<p>Select <code>D</code> and press Ctrl-R to release only its linked code pages. Select <code>CheckD</code> and run. The caller causes <code>D</code> to activate again as part of its closure. A DLL can remain a valid compile-time provider while parked, because its name and signature remain in the registry.</p>
+<p>Ctrl-U removes the selected unit and frees its slot if the dependency graph permits it. While <code>CheckD</code> imports <code>D</code>, select <code>D</code> and try Ctrl-U. Expect <code>$11</code>. Parking <code>CheckD</code> still leaves it registered, so the protection continues to apply. To remove <code>D</code>, unload <code>CheckD</code> first. To remove <code>A</code>, remove both <code>D</code> and <code>B</code> first. Rebuild any unloaded parts before the disk section.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Source buffer</th>
+<th>Registry and canonical object</th>
+<th>Linked code</th>
+<th>Mutable state</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F5</td>
+<td>Clears source</td>
+<td>Retained</td>
+<td>Session can still run</td>
+<td>Retained</td>
+</tr>
+<tr>
+<td>Ctrl-R</td>
+<td>Retained</td>
+<td>Selected unit retained</td>
+<td>Selected code released</td>
+<td>Retained</td>
+</tr>
+<tr>
+<td>F6</td>
+<td>Retained</td>
+<td>All units retained</td>
+<td>All code released</td>
+<td>Retained</td>
+</tr>
+<tr>
+<td>Ctrl-U</td>
+<td>Retained</td>
+<td>Selected unit removed if unused</td>
+<td>Selected code released</td>
+<td>Owner state ends with removal</td>
+</tr>
+<tr>
+<td>Compatible F1 replacement</td>
+<td>Candidate remains as edited text</td>
+<td>New object published in same slot</td>
+<td>Gates update to new body</td>
+<td>New owner state initializes from the candidate</td>
+</tr>
+</tbody></table>
+<p>An application session can also hold Heap allocations and built-in provider state. See <a href="06-state.html">chapter 6</a> for their lifetime. The table&#39;s last column describes state owned by the DLL.</p>
+<h2 id="save-and-reload-the-whole-graph">Save and reload the whole graph</h2>
+<p>On a writable copy of the clean disk, select each unit and use Ctrl-O to save it. Use <code>A.RPD</code>, <code>B.RPD</code>, <code>C.RPD</code>, <code>D.RPD</code>, and <code>CHECKD.RPD</code>. The names of dependency files matter because the loader derives them from the import&#39;s unit name. The root file name is the one you explicitly type. Compiled objects are SEQ data files with metadata, code and an integrity trailer, so use the runtime&#39;s Save DLL command to create them.</p>
+<p>A source file and a DLL file can share a stem. <code>D.PAS</code> is still the original source even when <code>D.RPD</code> holds the implementation built from <code>D2.PAS</code>. If you use the demo disk, the five saved names are already present. Use the clean disk or a fresh workspace copy for the explicit save exercise. The loader makes no claim about who produced a file. Choose trusted DLLs, since their payload executes native instructions.</p>
+<p>Start a fresh session using the disk you saved or the published demo. Press Ctrl-L and enter <code>CHECKD.RPD</code>. The loader opens the requested root, discovers missing dependencies and publishes them in dependency order. It reuses any dependencies already registered in a warm session. Expect <code>CheckD</code> to be selected when the command succeeds. Run for <code>$42</code>, press F6, and run for <code>$42</code> again.</p>
+<p><img loading="lazy" decoding="async" width="352" height="232" src="../screenshots/05-cold-library.png" alt="VICE capture of the shell after a fresh CHECKD.RPD load. The display shows DLL LOADED and RESULT $42."></p>
+<p>Try Ctrl-I instead of Ctrl-L in a second fresh session. Ctrl-I loads a single named object and expects its dependencies to be registered. It is useful when you want to step through dependency admission explicitly. For example load <code>A.RPD</code>, <code>B.RPD</code>, <code>C.RPD</code>, and <code>D.RPD</code> in order, then use Ctrl-I on <code>CHECKD.RPD</code>. If a dependency is absent, use Ctrl-L or register the prerequisite before retrying. A source Build likewise expects the provider to be registered. Load or build the missing provider, then return to the source buffer and press F1.</p>
+<p>A failed Ctrl-L identifies the file and import that failed when that information is available. The loader rolls back new units from that load and restores the prior selection. A full library, mismatched ABI, corrupt object, or dependency cycle can all prevent admission. Check the specific line following the numeric error.</p>
+<h2 id="exercises-and-checks">Exercises and checks</h2>
+<ol>
+<li><strong>Touch a transitive provider.</strong> With <code>D2.PAS</code> registered, change <code>A.Value</code> in the editor to 11 and rebuild only <code>A</code>. Select <code>CheckD</code> and run. A&#39;s contribution rises both directly and through B. The expected result is <code>$46</code>. Restoring <code>A.PAS</code> by F2 and F1 returns the graph to <code>$42</code>.</li>
+<li><strong>Separate identity from filename.</strong> Save a source reading <code>unit D;</code> as <code>ALTD.PAS</code>. Build it while <code>D</code> is registered. Ctrl-W still lists <code>D</code>. Save the published result as <code>ALTD.RPD</code>; selecting this explicitly as a root can work, but another saved DLL that depends on <code>D</code> looks for <code>D.RPD</code> when the unit is absent.</li>
+<li><strong>Prove the disk dependency.</strong> On a disposable host-side copy, remove <code>C.RPD</code> while leaving <code>C.PAS</code> present. In a fresh session load <code>CHECKD.RPD</code> using Ctrl-L. Loading fails until a compatible <code>C</code> is registered or <code>C.RPD</code> is restored. Repeat with the original disk to check that the five-module closure works.</li>
+<li><strong>Account for directory slots.</strong> Try to unload a provider with a parked caller, then unload the caller first and retry. The order follows the graph, and code residence is independent of it.</li>
+</ol>
+<p><a href="03-pascal.html">Next chapter</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

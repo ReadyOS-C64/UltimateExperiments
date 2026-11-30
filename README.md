@@ -28,6 +28,12 @@ A reconstructed dual-bank character ROM, a Cyberpunk palette, and clean/CRT gall
 
 [Project README](C77Cyberpunk77/README.md) · [Clean gallery](C77Cyberpunk77/screenshots/c77-cyberpunk-77-charrom/README.md) · [Online galleries](https://readyos-c64.github.io/UltimateExperiments/c77/index.html)
 
+## Runtime Pascal
+
+A C64-native Pascal and 6510 assembler compiler, source editor, and live DLL runtime. Build and replace a library from the editor while its callers stay registered. REU-backed overlays share CPU RAM across editing, compiling, file operations, and execution. The demo disk boots standalone or ReadyOS and includes a saved five-DLL dependency graph.
+
+[Project README](RuntimePascal/README.md) · [Tutorial book](RuntimePascal/docs/tutorial/README.md) · [Language and editor reference](RuntimePascal/docs/reference/README.md) · [Online guides and downloads](https://readyos-c64.github.io/UltimateExperiments/runtimepascal/index.html)
+
 ## C64 LLM
 
 The Ultimate and REU editions run Tiny 2.1, C64PROGINFO, and English-to-Japanese translation in native 6502/6510 assembly. The BASIC Edition runs the C64PROGINFO model in interpreted Commodore BASIC V2.

@@ -1,0 +1,281 @@
+--- a/src/parsecase.asm
++++ b/src/parsecase.asm
+@@ -1,16 +1,12 @@
+-; Case state is indexed by syntactic nesting level. The arm match and
+-; label position are only needed until the arm's statement begins.
+-case_selectors = term_high+max_terms
+-case_labels = case_selectors+max_nesting+1
+-case_exits = case_labels+max_nesting+1
+-case_matches = case_exits+max_nesting+1
+-case_label_offset = case_matches+1
+-case_label_page = case_label_offset+1
+-!if case_label_page+1 > meta { !error "case state overlaps candidate metadata" }
+-
+ !zone parse_case
+ parse_case:
+     jsr enter_nesting
++    lda case_selector
++    pha
++    lda case_labels
++    pha
++    lda case_exits
++    pha
+     lda #type_word
+     jsr infer_expression_type
+     lda expression_type
+@@ -25,15 +21,13 @@
+ +   inc var_count
+     lda expression_type
+     sta var_kinds,x
+-    ldy nesting
+     txa
+-    sta case_selectors,y
++    sta case_selector
+     jsr parse_generated_assignment
+     +kw key_of
+-    ldx nesting
+     lda #0
+-    sta case_labels,x
+-    sta case_exits,x
++    sta case_labels
++    sta case_exits
+     +try_kw key_else
+     bcs .arm
+     jmp .default
+@@ -46,29 +40,34 @@
+     sta case_label_offset
+     lda source_read+2
+     sta case_label_page
+-    ldx nesting
+-    ldy case_selectors,x
+-    lda var_kinds,y
+-    sta literal_type
+-    cmp #type_word
+     lda #stmt_ne
+-    bcc +
+-    ora #stmt_word
+-+   jsr add_statement
+-    txa
+-    pha
+-    tya
+-    jsr append_variable_term
+-    jsr parse_scalar_value
++    jsr compare_case_label
++    sta case_lower
++    jsr peek
++    cmp #'.'
++    bne .record_label
++    jsr bump
++    jsr read_char
++    cmp #'.'
++    beq +
++    jmp case_label_error
+++
++    jsr bump
++
++    ; Below the lower bound skips both tests. The second branch hits
++    ; when the selector is at most the upper bound.
++    ldx case_test
++    lda statement_kind,x
++    eor #(stmt_ne XOR stmt_ge)
++    sta statement_kind,x
++    lda #stmt_gt
++    jsr compare_case_label
++    lda statement_count
++    sta statement_target-1,x
++
++.record_label:
+     jsr remember_case_label
+-    lda #term_literal
+-    jsr append_generated_term
+-    pla
+-    tax
+-    jsr finish_statement_terms
+-    sec
+-    sbc #1
+-    sta statement_mid,x
++    ldx case_test
+     lda case_matches
+     sta statement_target,x
+     inx
+@@ -84,6 +83,10 @@
+     ; needs one hit edge per label and a shared miss jump over the arm.
+     ldx case_matches
+     dex
++    lda statement_kind,x
++    and #stmt_kind_mask
++    cmp #stmt_ne
++    bne .many_labels
+     lda statement_target,x
+     bne .many_labels
+     dec statement_kind,x        ; NE (hit edge) becomes EQ (miss edge)
+@@ -101,12 +104,10 @@
+     jsr patch_condition_chain
+ .body:
+     jsr parse_statement
+-    ldx nesting
+-    lda case_exits,x
++    lda case_exits
+     jsr add_condition_jump
+     txa
+-    ldy nesting
+-    sta case_exits,y
++    sta case_exits
+     pla
+     tax
+     lda statement_count
+@@ -124,46 +125,27 @@
+ .default:
+     jsr parse_statement_sequence
+ .done:
+-    ldx nesting
+-    lda case_exits,x
++    lda case_exits
+     tax
+     lda statement_count
+     jsr patch_condition_chain
++    pla
++    sta case_exits
++    pla
++    sta case_labels
++    pla
++    sta case_selector
+     dec nesting
+     lda #stmt_assign
+     rts
+ 
+-; A label is a literal, so its otherwise unused argument endpoint can
+-; link to the preceding label. A zero link terminates the local list.
+-!zone remember_case_label
+-remember_case_label:
+-    ldx nesting
+-    lda case_labels,x
+-.next:
+-    beq .add
+-    tax
+-    dex
+-    lda term_low,x
+-    cmp value
+-    bne .advance
+-    lda term_high,x
+-    cmp value+1
+-    beq .duplicate
+-.advance:
+-    lda argument_end,x
+-    jmp .next
+-.add:
+-    ldx nesting
+-    ldy term_count
+-    lda case_labels,x
+-    sta argument_end,y
+-    iny
+-    tya
+-    sta case_labels,x
+-    rts
+-.duplicate:
+-    lda case_label_offset
+-    sta cursor
+-    lda case_label_page
+-    sta source_read+2
+-    jmp syntax
++; The three arm-scope values are preserved while parsing a nested case.
++case_selector: !byte 0
++case_labels: !byte 0
++case_exits: !byte 0
++case_matches: !byte 0
++case_label_offset: !byte 0
++case_label_page: !byte 0
++case_test: !byte 0
++case_lower: !byte 0
++case_upper: !byte 0
+--- /dev/null
++++ b/src/case-range-compare.asm
+@@ -0,0 +1,24 @@
++; Generate one comparison against the current case selector.
++case_range_compare_impl:
++    ldy case_selector
++    pha
++    lda var_kinds,y
++    sta literal_type
++    cmp #type_word
++    pla
++    bcc +
++    ora #stmt_word
+++   jsr add_statement
++    stx case_test
++    tya
++    jsr append_variable_term
++    jsr parse_scalar_value
++    lda #term_literal
++    jsr append_generated_term
++    ldx case_test
++    jsr finish_statement_terms
++    sec
++    sbc #1
++    sta statement_mid,x
++    rts
++
+--- /dev/null
++++ b/src/caseintervals.asm
+@@ -0,0 +1,61 @@
++!ifndef standalone_case_ranges { !source "src/case-range-compare.asm" }
++
++; Reuse the endpoint lanes of the lower comparison's generated literal
++; and selector. The literal links to the preceding label and the
++; selector records the upper endpoint, which can be the same literal.
++!zone case_range_remember_impl
++case_range_remember_impl:
++    ldx term_count
++    dex
++    stx case_upper
++    ldy case_lower
++    jsr compare_case_terms
++    bcc case_range_error_impl
++    lda case_labels
++.next:
++    beq .add
++    tay
++    dey
++    ldx case_upper
++    jsr compare_case_terms
++    bcc .advance                 ; new upper < old lower
++    tya
++    pha
++    ldx argument_end-1,y
++    ldy case_lower
++    jsr compare_case_terms
++    bcs case_range_error_impl         ; old upper >= new lower
++    pla
++    tay
++.advance:
++    lda argument_end,y
++    jmp .next
++.add:
++    ldy case_lower
++    lda case_labels
++    sta argument_end,y
++    lda case_upper
++    sta argument_end-1,y
++    iny
++    tya
++    sta case_labels
++    rts
++
++compare_case_terms:
++    lda term_low,x
++    cmp term_low,y
++    lda term_high,x
++    sbc term_high,y
++    rts
++
++case_range_error_impl:
++    lda case_label_offset
++    sta cursor
++    lda case_label_page
++    sta source_read+2
++    jmp syntax
++!ifndef case_range_worker_ram {
++    compare_case_label = case_range_compare_impl
++    remember_case_label = case_range_remember_impl
++    case_label_error = case_range_error_impl
++}

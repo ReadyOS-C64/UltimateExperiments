@@ -1,0 +1,878 @@
+--- /dev/null
++++ b/src/arraywordcopy.asm
+@@ -0,0 +1,54 @@
++; Packed frame words run high byte first. The module arena runs low
++; byte first and may jump from the lower to the upper physical page.
++!zone select_array_copy_order
++select_array_copy_order:
++    ldy string_pair_operation
++    cpy #frame_array_swap_module
++    beq .swap_words
++    cpy #frame_array_swap_frame
++    beq .swap_words
++    jmp packed_record_copy_count
++.swap_words:
++    lsr                         ; whole words have an odd inclusive byte bound
++    bcc .range
++    tax
++    lda string_left_address+1
++    sta aux+1
++    eor string_right_address+1
++    bpl .range                  ; exactly one endpoint must belong to the frame
++    lda string_right_address+1
++    sta ptr+1
++    lda string_left_address
++    sta aux
++    lda string_right_address
++    sta ptr
++    ldy #0
++.next:
++    lda (ptr),y
++    pha
++    jsr .advance_source
++    lda (ptr),y
++    sta (aux),y
++    jsr .advance_target
++    pla
++    sta (aux),y
++    dex
++    bmi .done
++    jsr .advance_source
++    jsr .advance_target
++    jmp .next
++.advance_source:
++    inc ptr
++    bne .done
++    lda string_right_upper_page
++    sta ptr+1
++    rts
++.advance_target:
++    inc aux
++    bne .done
++    lda string_left_upper_page
++    sta aux+1
++.done:
++    rts
++.range:
++    jmp string_range_error
+--- a/src/bootseedfile.asm
++++ b/src/bootseedfile.asm
+@@ -3,9 +3,9 @@
+ boot_file_seed = boot_mid_snapshot_seed
+ boot_file_buffer = app_high_ram
+ boot_file_logical = 2
+-boot_file_run_pages = 4
++boot_file_run_pages = 5
+ boot_file_pages = (>host_mid_bytes)+boot_file_run_pages
+-!if <frame_packed_reu | frame_run_span > boot_file_run_pages*$100 { !error "disk Run stock exceeds its reserved pages" }
++!if <frame_packed_reu | frame_run_span <> (boot_file_run_pages-1)*$100 { !error "disk Run stock exceeds its reserved pages" }
+ !if <host_mid_bytes | (host_mid_bytes < $100) { !error "disk seed is a whole number of pages" }
+ !if <host_mid_reu | (host_mid_reu+host_mid_bytes > $10000) { !error "disk seed must occupy whole pages in one bank" }
+ !if <boot_file_buffer | (boot_file_buffer+$100 > boot_stage) { !error "disk seed staging overlaps the cold Run page" }
+@@ -97,6 +97,14 @@
+     lda .rolling
+     cmp boot_file_checksum+1
+     bne .failed
++    lda #>word_copy_stock_reu
++    sta dma_reu+1
++    lda #<word_copy_stock_reu
++    sta dma_reu
++    lda #word_copy_stock_bytes
++    sta dma_len
++    lda #0
++    sta dma_len+1
+     jsr .transfer
+     clc
+     bcc .finish
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPJ,S"
++.name: !text "RPCMPK,S"
+ .end_name:
+--- a/src/framearenarun.asm
++++ b/src/framearenarun.asm
+@@ -135,4 +135,4 @@
+     lda string_right_capacity
+     cmp string_left_capacity
+     bne .invalid
+-    jmp packed_record_copy_count
++    jmp select_array_copy_order
+--- a/src/loadcomparison.asm
++++ b/src/loadcomparison.asm
+@@ -2,6 +2,9 @@
+ ; Parse fetches those same bytes before using the key codec.
+ !zone load_comparison_tool
+ load_comparison_tool:
++    ldx #dispatch_word_copy_shadow
++    jsr read_frame_stock
++    jsr unpack_staged_block
+     ldx #dispatch_comparison_run
+     jsr read_frame_stock
+     jmp unpack_two_staged_blocks
+--- a/src/localarraycopy.asm
++++ b/src/localarraycopy.asm
+@@ -1,61 +1,63 @@
+-; Compile the source shape of the checked copy.
+-!zone append_packed_array_copy_source
+-append_packed_array_copy_source:
++!zone packed_array_copy_arguments
++packed_array_copy_arguments:
++    ldy #18*8
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    lda destination
++    bpl .unit_target
++    and #max_routine_locals-1
++    tay
++    ldx routine_local_packed_base,y
++    lda local_group_type
++    lsr
++    bcs +
++    dex
+++   lda #array_record_copy|1
++    jsr reference_parameter_argument
++    ldy #frame_string_bound
++    jsr .bound
++    jmp .source
++.unit_target:
++    tax
++    lda array_base_hi,x
++    and #1
++    ora #array_record_copy
++    sta value+1
++    lda array_base_by_var,x
++    sta value
++    jsr array_literal_argument
++    ldy #0
++    jsr .bound
++.source:
+     bit string_operand_shape+1
+     bmi .source_frame
+     lda #0
+     jsr append_string_operand_base
+-    ldy #0
+-    beq .source_bound
++    jmp .source_bound
+ .source_frame:
+     ldx string_operand_shape
+     lda #array_reference|1
+     jsr reference_parameter_argument
+-    ldy #frame_string_bound
+ .source_bound:
+-    jsr append_packed_array_copy_bound
++    ldy packed_copy_source_bound
++    jsr .bound
+     jmp finish_string_arguments
+-; Only arrays with the same element type and index range share a layout.
+-!zone parse_local_array_assignment
+-parse_local_array_assignment:
+-    cmp #var_array|type_byte
+-    beq .packed
+-    cmp #var_array|type_word
+-    bne .bad
+-.packed:
+-    sta local_group_type
+-    stx destination
+-    jsr expect_assignment
+-    jsr name
+-    jsr lookup_routine_local
+-    bcs .bad
+-    cmp local_group_type
+-    bne .bad
+-    ldy destination
+-    lda routine_local_record_first,x
+-    cmp routine_local_record_first,y
+-    bne .bad
+-    lda routine_local_record_end,x
+-    cmp routine_local_record_end,y
+-    bne .bad
+-    lda routine_local_packed_count,x
+-    cmp routine_local_packed_count,y
+-    bne .bad
+-    ldy routine_local_packed_base,x
+-    pha
+-    lda local_group_type
+-    lsr
+-    pla
+-    bcs .size
+-    asl
+-    dey                     ; words begin one byte below the frame base
+-.size:
+-    tax
+-    dex
+-    stx string_operand_shape+2
+-    lda #$80
+-    sta string_operand_shape+1
+-    sty string_operand_shape
+-    jmp finish_local_array_copy_statement
+-.bad:
+-    jmp syntax_at_name
++.bound:
++    sty value+1
++    lda string_operand_shape+2
++    sta value
++    jmp array_literal_argument
++
++packed_copy_source_bound: !byte 0
++
++finish_packed_array_copy_term:
++    lda #term_frame_array_copy
++    ldy packed_copy_source_bound
++    cpy #frame_array_swap_module
++    adc #0
++    ldx #0
++    jmp save_term
+--- a/src/localarrayinitializer.asm
++++ b/src/localarrayinitializer.asm
+@@ -11,6 +11,8 @@
+     sec
+     rts
+ +   jsr prepare_array_initializer
++    lda #0
++    sta packed_copy_source_bound
+     lda local_group_type
+     and #signature_type_mask
+     sta declared_type
+@@ -67,33 +69,133 @@
+     pha
+     jsr reserve_term
+     jsr record_term_source
+-    jsr .arguments
+-    lda #term_frame_array_copy
+-    ldx #0
+-    jmp save_term
+-.arguments:
+-    ldy #18*8
+-    jsr reserve_array_key
++    jsr packed_array_copy_arguments
++    jmp finish_packed_array_copy_term
++; Validate both shapes in the compiler before lowering one bounded copy.
++!zone parse_local_array_assignment
++parse_local_array_assignment:
++    tay
++    txa
++    ora #frame_string_slot
+     tax
+     tya
+-    pha
+-    txa
+-    pha
++    bne .start
++parse_unit_array_assignment:
++    lda var_kinds,x
++.start:
++    cmp #var_array|type_byte
++    beq .packed
++    cmp #var_array|type_word
++    beq .packed
++.bad:
++    jmp syntax_at_name
++.packed:
++    sta local_group_type
++    stx destination
++    jsr expect_assignment
++    jsr name
++    jsr lookup_routine_local
++    bcs .unit_source
++    cmp local_group_type
++    bne .bad
++    lda destination
++    bpl .unit_target
++    and #max_routine_locals-1
++    tay
++    lda routine_local_record_first,x
++    cmp routine_local_record_first,y
++    bne .bad
++    lda routine_local_record_end,x
++    cmp routine_local_record_end,y
++    bne .bad
++    lda routine_local_packed_count,x
++    cmp routine_local_packed_count,y
++    bne .bad
++    ldy #frame_string_bound
++    bne .frame_shape
++.unit_target:
++    tay
++    jsr .match_unit
++    ldy #frame_string_bound
++    lda local_group_type
++    lsr
++    bcs .frame_shape
++    ldy #frame_array_swap_frame
++.frame_shape:
++    sty packed_copy_source_bound
++    lda #$80
++    sta string_operand_shape+1
++    lda local_group_type
++    lsr
++    lda routine_local_packed_base,x
++    bcs +
++    sbc #0
++    clc
+++   sta string_operand_shape
++    lda routine_local_packed_count,x
++    bcs .bound
++    asl
++    bcc .bound
++.unit_source:
++    lda destination
++    bpl .bad
++    jsr lookup_parameter
++    bcc .bad
++    jsr lookup_unit_variable
++    bcs .bad
++    txa
++    tay
+     lda destination
+     and #max_routine_locals-1
+-    tay
+-    ldx routine_local_packed_base,y
+-    lda local_group_type
+-    lsr
+-    bcs +
+-    dex
+-+   lda #array_record_copy|1
+-    jsr reference_parameter_argument
+-    ldy #frame_string_bound
+-    jsr append_packed_array_copy_bound
+-    jmp append_packed_array_copy_source
+-append_packed_array_copy_bound:
+-    sty value+1
+-    lda string_operand_shape+2
+-    sta value
+-    jmp array_literal_argument
++    tax
++    jsr .match_unit
++    lda array_base_by_var,y
++    sta string_operand_shape
++    lda array_base_hi,y
++    and #1
++    sta string_operand_shape+1
++    lda #0
++    sta packed_copy_source_bound
++    lda local_group_type
++    lsr
++    lda routine_local_packed_count,x
++    bcs .bound
++    asl
++    ldy #frame_array_swap_module
++    sty packed_copy_source_bound
++.bound:
++    sec
++    sbc #1
++    sta string_operand_shape+2
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr parse_local_array_initializer_term
++    pla
++    tax
++    jsr finish_statement_terms
++    lda #stmt_call
++    rts
++
++; X is the routine local and Y is the private module array.
++.match_unit:
++    lda var_kinds,y
++    cmp local_group_type
++    bne .mismatch
++    lda array_span_hi,y
++    bne .mismatch
++    lda routine_local_packed_count,x
++    sec
++    sbc #1
++    cmp array_span_by_var,y
++    bne .mismatch
++    lda routine_local_record_first,x
++    cmp array_origin_lo,y
++    bne .mismatch
++    lda routine_local_record_end,x
++    cmp array_origin_hi,y
++    bne .mismatch
++    rts
++.mismatch:
++    jmp syntax_at_name
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -132,7 +132,7 @@
+     compare_tool_head_reu = array_gate_ram-$1000
+     compare_tool_head_bytes = array_gate_stub_bytes
+     ; The tail occupies the reserved end of the primary packed phase span.
+-    compare_tool_tail_bytes = 130
++    compare_tool_tail_bytes = 127
+     !if pointer_postfix = 0 {
+         compare_tool_tail_reu = readyos_tail+phase_token_budget-compare_tool_tail_bytes
+     }
+@@ -247,6 +247,7 @@
+ term_record_copy = 22
+ term_frame_record_copy = 23
+ term_frame_array_copy = 26
++term_mixed_word_array_copy = 27
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+@@ -262,6 +263,8 @@
+ signature_array_mask = signature_array|signature_array_word|signature_string
+ array_element_bound = $20       ; high-byte flag for a checked borrowed element
+ frame_string_bound = $89
++frame_array_swap_module = $8a
++frame_array_swap_frame = $8b
+ frame_string_slot = $c0
+ string_reference_bound = $80     ; high byte of a reference's capacity word
+ string_character_bound = $81     ; right word contains a character and a zero high byte
+@@ -353,7 +356,8 @@
+ object_packed_frame = 95
+ object_frame_string = object_packed_frame+2
+ object_frame_array_copy = object_frame_string+2
+-object_typed_end = object_frame_array_copy+2
++object_mixed_word_array_copy = object_frame_array_copy+2
++object_typed_end = object_mixed_word_array_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -581,27 +585,29 @@
+ record_pointer_tool_reu = $a500
+ owned_record_stock_reu = $9c00 ; relocated archives vacated this owned-bank extent
+ record_pointer_disk_stage = comparison_disk_stage+$440
+-record_pointer_disk_bytes = $100
++record_pointer_disk_bytes = $ce
+ record_pointer_stock_bytes = record_pointer_disk_bytes
+ owned_local_record_reu = owned_record_stock_reu+record_pointer_stock_bytes
+-record_pointer_tool_ram = buffer_ram
++record_pointer_tool_ram = $b000
+ local_record_kind = var_array
+ ; Exchange the packed input briefly over the banked Array helpers.
+ ; Return those pages before Parse can call any of the helpers.
+-local_record_stock_ram = for_parser_ram+$100
+-; The entry swaps only its used buffer bytes. Preserve the second buffer
+-; page with the record workspace before decoding the expanded compiler.
+-local_record_tool_ram = $7100
++local_record_stock_ram = for_parser_ram
++; Swap entry control into one inactive lower Array page. The backed
++; scanner parks that page while it reads an extended source. Parse
++; helpers that run during the scan come from the decoded block.
++; Both Buffer pages can now join the record workspace.
++local_record_tool_ram = buffer_ram
+ record_workspace_reu = $7000  ; idle native expansion backing
+ record_workspace_head = host_parse_reu-record_workspace_reu
+ ; A bankless comparison build uses the first three macro backup pages.
+ ; The record frame loan ends before Link validation or native Emit.
+ record_workspace_tail_reu = asm_macro_backup_reu+$300
+-record_workspace_tail_capacity = $400
++record_workspace_tail_capacity = $500
+ local_record_stock_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
+ local_record_head_reu = $8e00
+ local_record_front_reu = record_pointer_tool_reu+record_pointer_disk_bytes
+-local_record_front_bytes = $200
++local_record_front_bytes = $232
+ local_record_middle_reu = $640a
+ local_record_tail_reu = $6ec0
+ local_record_head_bytes = $100
+@@ -614,12 +620,17 @@
+ local_record_spare_bytes = $14c
+ ; Near state is idle during Parse and Emit and restored before publication.
+ local_record_array_ram = $6e00
+-local_record_array_backup_reu = $6300
++local_record_array_backup_reu = $a000 ; native map page eight is idle during this loan
+ local_record_array_bytes = $80
+ ; The optional stock is reinstalled after each launcher resume.
+-local_record_app_tail_reu = $0cb1
+-local_record_app_tail_bytes = $60
+-local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes+local_record_app_tail_bytes
++local_record_app_tail_reu = $0c9f
++local_record_app_tail_bytes = $90
++local_record_app_front_reu = $0c00
++local_record_app_front_bytes = $3f
++; The live filename is in CPU RAM. Launcher return reinstalls stock.
++local_record_app_filename_reu = $4fa8
++local_record_app_filename_bytes = $11
++local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes+local_record_app_tail_bytes+local_record_app_front_bytes+local_record_app_filename_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_local_record_reu+local_record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_packed_disk_delta = local_record_stock_ram-local_record_stock_disk_stage
+@@ -658,6 +669,11 @@
+ run_string_tools_capacity = $210
+ run_string_tools_stage = string_concat_buffer+$900
+ frame_suspend_ram = source_stage_extension
++; The launcher snapshots the raw shell prefix over this stock. Stage
++; it after the ordinary frame packet before the launcher saves the app.
++word_copy_stock_reu = 0
++word_copy_stock_bytes = $88
++word_copy_suspend_ram = frame_suspend_ram+$400
+ frame_packed_size = $80
+ comparison_run_stock_reu = frame_packed_reu+frame_packed_size
+ access_frame_index = frame_packed_ram
+@@ -1690,6 +1706,7 @@
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
+ !if object_typed_pointer+2*(term_frame_array_copy-term_pointer_read) <> object_frame_array_copy { !error "frame array copy version is out of order" }
++!if object_typed_pointer+2*(term_mixed_word_array_copy-term_pointer_read) <> object_mixed_word_array_copy { !error "mixed word array copy version is out of order" }
+ !if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+@@ -1999,10 +2016,13 @@
+ !if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$400 { !error "record staging exceeds the temporary Array helper loan" }
+ !if comparison_disk_end > comparison_file_ram { !error "record installer exceeds the inactive overlay window" }
+ !if frame_packed_reu+frame_run_span > local_record_extra_reu { !error "record stock overlaps the Run transfer seed" }
+-!if record_pointer_tool_ram+record_pointer_disk_bytes > local_record_tool_ram { !error "record entry overlaps decoded workspace" }
++!if record_pointer_tool_ram <> array_data_ram | record_pointer_stock_bytes > $100 { !error "record entry exceeds one lower array arena page" }
++!if local_record_stock_ram+local_record_stock_bytes > record_pointer_tool_ram { !error "packed staging overlaps live record entry" }
++!if local_record_app_front_reu+local_record_app_front_bytes > gates-$1000 { !error "record stock crosses Array gate packet" }
++!if local_record_app_filename_reu <> source_filename-$1000 | local_record_app_filename_reu+local_record_app_filename_bytes > library_stack_names-$1000 { !error "record stock leaves the filename shadow" }
+ !if local_record_array_ram <> near_vars | local_record_array_ram+local_record_array_bytes > module_names { !error "record array loan overlaps the DLL directory" }
+ !if local_record_app_tail_reu < gates-$1000+array_gate_packet_bytes | local_record_app_tail_reu+local_record_app_tail_bytes > host_resident_begin-$1000 { !error "record stock exceeds the idle gate shadow" }
+-!if local_record_array_backup_reu < record_workspace_tail_reu+record_workspace_tail_capacity | local_record_array_backup_reu+local_record_array_bytes > local_record_middle_reu { !error "record array backup overlaps record tool stock or workspace" }
++!if local_record_array_backup_reu <> asm_macro_map_reu+$800 | local_record_array_bytes > $100 { !error "record near state must use the idle native map page" }
+ !if local_record_head_reu <> record_init_helpers_ram-$1000 { !error "record head must occupy the idle declaration shadow" }
+ !if local_record_head_reu+local_record_head_bytes > compare_tool_head_reu { !error "record head overlaps the Array gate snapshot" }
+ !if asm_macro_backup_reu+asm_macro_control_loan > local_record_middle_reu { !error "record middle overlaps macro backup" }
+@@ -2025,7 +2045,7 @@
+ !if macro_map_resident_reu < host_resident_end-$1000 | macro_map_resident_reu+$200 > $3000 { !error "macro scratch overlaps a packed resident or native ABI" }
+ !if (source_pages > 32) | (asm_macro_text_bytes > $1000) | (<asm_macro_text) | ((>asm_macro_text)&$0f) { !error "source pages exceed packed macro diagnostic fields" }
+ !if asm_macro_library+asm_macro_library_count*asm_macro_library_pages*$100 > $10000 { !error "library pages exceed packed macro diagnostic fields" }
+-!if frame_suspend_ram < buffer_ram+buffer_bytes | frame_suspend_ram+frame_run_span > term_archive_ram { !error "frame suspend copy exceeds disposable source staging" }
++!if frame_suspend_ram < buffer_ram+buffer_bytes | word_copy_suspend_ram+word_copy_stock_bytes > term_archive_ram { !error "frame suspend copy exceeds disposable source staging" }
+ !if record_workspace_reu <> asm_macro_text_reu { !error "record backup must use the idle native expansion extent" }
+ 
+ !if frame_packed_ram+frame_packed_size > heap_decoded_ram { !error "packed frame code overlaps decoded Heap" }
+@@ -2039,8 +2059,18 @@
+ }
+ end_comparison_tool:
+ comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
++word_copy_ram = comparison_tool_ram+comparison_tool_bytes
++seed_word_copy:
++!pseudopc word_copy_ram {
++    !source "src/arraywordcopy.asm"
++    !source "src/wordarraysource.asm"
++}
++end_word_copy:
++!if word_copy_ram+end_word_copy-seed_word_copy > reloc_work { !error "word copy exceeds the restored compiler key lane" }
++
+ !if comparison_run_stock_reu+run_string_tools_capacity <> link_map_fragment_reu { !error "packed string tools must end at Link stock" }
+ !if link_map_fragment_reu+link_map_fragment <> frame_arena_reu { !error "Link fragment must end at record Run backing" }
++!if word_copy_stock_reu+word_copy_stock_bytes > host_shell_begin-$1000 { !error "Run word packet overlaps the shell shadow" }
+ !if run_string_tools_stage+run_string_tools_capacity > string_character_buffer { !error "staged string tools overlap decoded Run workspace" }
+ !if comparison_tool_bytes > $200 { !error "comparison tool exceeds two backing pages" }
+ 
+@@ -2071,7 +2101,8 @@
+ !if end_comparison_file-seed_comparison_file + host_provider_token_bytes > $300 { !error "comparison file reader exceeds its snapshot" }
+ 
+ !if comparison_tool_ram+comparison_tool_bytes > access_far_reference { !error "comparison tool overlaps Run pointer helpers" }
+-!if comparison_keys_reu+comparison_tool_bytes > buffer_backing_reu { !error "owned key stock overlaps live buffers" }
++comparison_keys_bytes = compiler_key_ram+end_compiler_keys-seed_compiler_keys-comparison_tool_ram
++!if comparison_keys_reu+comparison_keys_bytes > buffer_backing_reu { !error "owned key stock overlaps live buffers" }
+ !if host_resident_stage_end > comparison_cold_stage { !error "resident restoration overlaps cold comparison staging" }
+ !if comparison_parse_reu+comparison_tool_bytes > comparison_app_parse_reu { !error "bankless comparison Run overlaps packed Parse" }
+ !if record_workspace_tail_reu < asm_macro_backup_reu+comparison_parse_bytes { !error "record backup overlaps comparison workspace" }
+@@ -2129,6 +2160,7 @@
+ }
+ }
+ !word 0, seed_comparison_tool, comparison_tool_bytes
++!word word_copy_ram, seed_word_copy, end_word_copy-seed_word_copy
+ !word 0, seed_comparison_parse, comparison_parse_bytes
+ !word 0, seed_comparison_file, end_comparison_file-seed_comparison_file
+ end_boot_manifest:
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -69,3 +69,5 @@
+     !word frame_suspend_ram,frame_packed_reu,frame_run_span
+ dispatch_comparison_run = *-dispatch_descriptors
+     !word run_string_tools_stage,comparison_run_stock_reu,run_string_tools_capacity
++dispatch_word_copy_shadow = *-dispatch_descriptors
++    !word word_copy_suspend_ram,word_copy_stock_reu,word_copy_stock_bytes
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -87,6 +87,14 @@
+ stage_dispatch_and_leave:
+     ldx #dispatch_snapshot
+     jsr read_dispatch_data
++    lda #$91
++    jsr transfer_frame_shadow
++    jmp host_leave
++
++transfer_frame_shadow:
++    pha
+     ldx #dispatch_frame_shadow
+-    jsr read_dispatch_data
+-    jmp host_leave
++    jsr transfer_dispatch_data
++    pla
++    ldx #dispatch_word_copy_shadow
++    jmp transfer_dispatch_data
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,12 +11,12 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cc8
+-                    host_resident_tail_bytes = $d24
++                    host_resident_head_bytes = $cda
++                    host_resident_tail_bytes = $d02
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+-                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2-4
++                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+44
+                     !if intern_typed_imports {
+-                        host_shell_token_bytes = $394
++                        host_shell_token_bytes = $37a
+                     } else {
+                         host_shell_token_bytes = $298-2*public_pointer_var_calls
+                     }
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -61,7 +61,7 @@
+     pla
+     jmp dma
+ 
+-; Both transfers finish before the banked compiler or Run gates can
++; These transfers finish before the banked compiler or Run gates can
+ ; execute again. DMA leaves the CPU stage byte-for-byte as it was.
+ !zone swap_record_packed_tool
+ swap_record_packed_tool:
+@@ -96,18 +96,8 @@
+     +record_chunk local_record_extra_reu,local_record_extra_bytes
+     +record_chunk local_record_spare_reu,local_record_spare_bytes
+     +record_chunk local_record_app_tail_reu,local_record_app_tail_bytes
++    +record_chunk local_record_app_front_reu,local_record_app_front_bytes
++    +record_chunk local_record_app_filename_reu,local_record_app_filename_bytes
+ record_packed_app_end = *-record_packed_descriptors
+     !word local_record_stock_ram,owned_local_record_reu,local_record_stock_bytes
+ record_staged_descriptors = record_pointer_disk_stage+record_packed_descriptors-record_pointer_tool_ram
+-
+-finish_local_array_copy_statement:
+-    lda #stmt_call
+-    jsr add_statement
+-    txa
+-    pha
+-    jsr parse_local_array_initializer_term
+-    pla
+-    tax
+-    jsr finish_statement_terms
+-    lda #stmt_call
+-    rts
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -6,7 +6,6 @@
+ seed_record_pointer_tool:
+ !pseudopc record_pointer_tool_ram {
+     !source "src/recordcompilation.asm"
+-    !source "src/localarraywords.asm"
+ }
+ end_record_pointer_tool:
+ record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+@@ -18,6 +17,7 @@
+     !source "src/localrecordvalue.asm"
+     !source "src/localarray.asm"
+     !source "src/localarrayinitializer.asm"
++    !source "src/localarraywords.asm"
+     !source "src/localarrayemit.asm"
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -270,10 +270,10 @@
+     !byte >parse_flow_reu,>comparison_parse_reu,>comparison_keys_reu
+ .size_lo: !byte <editor_cached_size,<parser_size,<emitter_size,<comparison_tool_bytes,<disk_size
+     !byte <parse_scanner_size,<parse_lookup_cache_size,<compiler_high_size,<parse_helpers_size
+-    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes,<comparison_tool_bytes
++    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes,<comparison_keys_bytes
+ .size_hi: !byte >editor_cached_size,>parser_size,>emitter_size,>comparison_tool_bytes,>disk_size
+     !byte >parse_scanner_size,>parse_lookup_cache_size,>compiler_high_size,>parse_helpers_size
+-    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes,>comparison_tool_bytes
++    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes,>comparison_keys_bytes
+ 
+ !zone parser_image_transfers
+ load_parser_helpers:
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -34,8 +34,7 @@
+     jsr restore_high_helpers
+     jsr restore_library_helpers
+     lda #$90
+-    ldx #dispatch_frame_shadow
+-    jsr transfer_dispatch_data
++    jsr transfer_frame_shadow
+     ldx parser_helpers_bank
+     inx
+     bne +
+@@ -62,9 +61,6 @@
+     ldx #<load_stage
+     ldy #>load_stage
+     jsr say
+-!if hosted & public_pointer_use {
+-host_shell_begin:
+-}
+ shell_poll:
+     jsr $ffe4                    ; GETIN
+     beq shell_poll
+@@ -77,6 +73,9 @@
+     sty dispatch_command+1
+     ldy shell_actions_hi,x
+     sty dispatch_command+2
++!if hosted & public_pointer_use {
++host_shell_begin:
++}
+ dispatch_command:
+     jmp $ffff
+ .edit_key:
+@@ -134,9 +133,8 @@
+ }
+ .disk:
+     jsr disk_current
+-    bcc +
+-    jmp .error
+-+   cpy #key_update_source
++    bcs .report_error
++    cpy #key_update_source
+     bne +
+     ldx #<saved_text
+     ldy #>saved_text
+@@ -151,12 +149,13 @@
+     ldx #0
+     stx source_action
+     rts
++.report_error:
++    jmp .error
+ .clear:
+     jsr reset_source_buffer
+     ldx #<cleared
+     ldy #>cleared
+-    jsr say
+-    jmp shell_poll
++    bne .say_parked
+ reset_source_buffer:
+     lda #0
+     sta source
+@@ -172,18 +171,14 @@
+     sta source_diagnostic
+     sta source_paging_hint
+     rts
+-.park:
+-    jsr park_library
+-    jmp .park_message
+ .park_one:
+     jsr park_current
+-    bcc +
+-    jmp .error
+-+
++    bcs .report_error
+     ldx #<parked_one
+     ldy #>parked_one
+     bne .say_parked
+-.park_message:
++.park:
++    jsr park_library
+     ldx #<parked
+     ldy #>parked
+ .say_parked:
+@@ -192,20 +187,18 @@
+ .select:
+     jsr select_next
+     bmi .nothing
++.selected:
+     jsr say_selected
+     jmp shell_poll
+ .unload:
+     jsr unload_current
+-    bcc +
+-    jmp .error
+-+
++    bcs .error
+     ldx #<unloaded
+     ldy #>unloaded
+     jsr say
+     lda current_slot
+-    bmi +
+-    jsr say_selected
+-+   jmp shell_poll
++    bpl .selected
++    jmp shell_poll
+ .nothing:
+     jsr clear_module_error
+     lda #err_empty
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -130,7 +130,7 @@
+     sty string_character_operation
+     cpx #string_character_bound
+     beq .character
+-    jsr check_string_capacity
++    jsr check_word_copy_capacity
+     bcs .done
+     sta string_right_capacity
+     ldy #12                      ; include the prepare_string_source return
+--- a/src/unitrecordcopy.asm
++++ b/src/unitrecordcopy.asm
+@@ -7,7 +7,10 @@
+     and #var_record_array
+ }
+ parse_unit_record_assignment:
+-    cmp #var_record
++    cmp #var_array
++    bne +
++    jmp parse_unit_array_assignment
+++   cmp #var_record
+     beq +
+     jmp syntax
+ +
+--- /dev/null
++++ b/src/wordarraysource.asm
+@@ -0,0 +1,23 @@
++; The string source calls this entry at the same stack depth as the
++; original capacity check. Only the mixed-word markers take this branch.
++!zone check_word_copy_capacity
++check_word_copy_capacity:
++    cpx #frame_array_swap_module
++    bcc .ordinary
++    cpx #frame_array_swap_frame+1
++    bcs .ordinary
++    ldy wide_array_mode
++    cpy #array_record_copy
++    bcc .invalid
++    cpy #array_record_copy+2
++    bcs .invalid
++    stx string_character_operation
++    cpx #frame_array_swap_frame
++    ldx #0
++    bcc .ordinary
++    ldx #frame_string_bound
++.ordinary:
++    jmp check_string_capacity
++.invalid:
++    sec
++    rts
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -593,7 +593,7 @@
+             else:
+                 packed.extend(data)
+             continue
+-        if start in (symbols["seed_comparison_tool"], symbols["seed_comparison_parse"],
++        if start in (symbols["seed_word_copy"], symbols["seed_comparison_tool"], symbols["seed_comparison_parse"],
+                      symbols["seed_comparison_file"], symbols.get("seed_asm_macro_control"),
+                      symbols.get("seed_typed_abi"),
+                      symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
+@@ -658,7 +658,13 @@
+     if seed_file is None:
+         late_code.append((symbols["frame_packed_ram"], frame_tools))
+     else:
+-        seed_file.extend(frame_tools.ljust(symbols["boot_file_run_pages"] * 256, b"\0"))
++        copies = code_image("word_copy")
++        word_packet = struct.pack("<H", symbols["word_copy_ram"]) + pack_block(copies)
++        if (len(word_packet) > symbols["word_copy_stock_bytes"]
++                or unpack_stream_block(word_packet, 2) != (copies, len(word_packet))):
++            raise ValueError("Packed mixed-word Run worker exceeds its shadow or changes bytes")
++        seed_file.extend(frame_tools)
++        seed_file.extend(word_packet.ljust(256, b"\0"))
+         at = symbols["boot_file_checksum"] - origin
+         packed[at:at + 2] = bytes(rolling_sum(seed_file))
+     late_blocks = []

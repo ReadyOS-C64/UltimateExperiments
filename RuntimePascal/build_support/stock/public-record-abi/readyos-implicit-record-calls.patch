@@ -1,0 +1,834 @@
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -35,9 +35,8 @@
+     jsr nested_record_gate
+     lda #$90
+     jsr dma
+-    ; The checked stream decodes the contiguous Record image and
+-    ; the separated result parser. Scatter the image's final page
+-    ; to the gate loan before restoring the source reader.
++    ; Scatter the decoded image's final page to the gate loan before
++    ; restoring the source reader.
+     lda #>record_parse_packet_ram
+     sta dma_c64+1
+     jsr unpack_two_staged_blocks
+@@ -63,6 +62,13 @@
+     jsr record_selector_transfer
+     lda #$91
+     jsr dma
++    jsr select_implicit_record_backup
++    lda #$90
++    jsr dma
++    lda #>record_implicit_cache_reu
++    jsr select_implicit_record_tool
++    lda #$91
++    jsr dma
+     jsr swap_parameter_stock
+     clc
+     rts
+@@ -77,6 +83,13 @@
+     php
+     pha
+     jsr swap_parameter_stock
++    lda #>record_implicit_cache_reu
++    jsr select_implicit_record_tool
++    lda #$90
++    jsr dma
++    jsr select_implicit_record_backup
++    lda #$91
++    jsr dma
+     ; The bankless comparison overlay may have used the warm copy.
+     ; The selector has no mutable bytes, so cache it again.
+     lda #>record_selector_cache_reu
+@@ -103,6 +116,23 @@
+ record_selector_transfer:
+     ldx #>record_selector_stock_ram
+     ldy #1
++    bne nested_record_select
++
++select_implicit_record_backup:
++    lda #>record_implicit_backup_reu
++    ldx parser_helpers_bank
++    inx
++    beq .bankless
++    lda #>(record_pointer_archive_reu+body_archive_stride)
++    jsr select_implicit_record_tool
++    lda parser_helpers_bank
++    sta dma_reu+2
++    rts
++.bankless:
++    lsr nested_record_cached
++select_implicit_record_tool:
++    ldx #>record_implicit_ram
++    ldy #record_implicit_pages
+     bne nested_record_select
+ 
+ nested_record_gate:
+@@ -145,7 +175,7 @@
+     sec
+ .finish:
+     jmp close_record_stock
+-.name: !text "RPNESTY,S"
++.name: !text "RPNESTZ,S"
+ .end_name:
+ 
+ ; Native Emit and the launcher may reuse the macro-map pages. Check
+@@ -270,12 +300,12 @@
+ .pages:
+     !byte record_copy_packet_pages
+     !byte record_parameter_head_pages,record_parameter_main_pages-record_parameter_head_pages
+-    !byte 1,1
++    !byte 1,1,record_implicit_pages
+ .end:
+ .cache:
+     !byte >record_copy_cache_reu
+     !byte >record_parameter_cache_reu,>(record_parameter_cache_reu+record_parameter_head_pages*$100)
+-    !byte >record_qualifier_gateway_reu,>record_selector_cache_reu
+-record_checked_page_count = record_copy_packet_pages+record_parameter_main_pages+2
++    !byte >record_qualifier_gateway_reu,>record_selector_cache_reu,>record_implicit_cache_reu
++record_checked_page_count = record_copy_packet_pages+record_parameter_main_pages+2+record_implicit_pages
+ record_pages_sum: !fill record_checked_page_count,0
+ record_pages_rolling: !fill record_checked_page_count,0
+--- a/src/lookup.asm
++++ b/src/lookup.asm
+@@ -53,21 +53,7 @@
+     lda record_annex_source+1
+     adc annex_offsets_hi,x
+     sta record_schema_source+1
+-    ldy #1
+-    lda (record_schema_source),y
+-    tax
+-    dey
+-    lda (record_schema_source),y
+-    pha
+-    lda record_schema_source
+-    clc
+-    adc #2
+-    sta record_schema_source
+-    bcc +
+-    inc record_schema_source+1
+-+   pla
+-    clc
+-    rts
++    jmp read_qualified_schema_packet
+ .failed:
+     lda #record_lookup_bad_directory
+     sec
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -74,8 +74,10 @@
+ record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
+ record_parameter_main_ram = record_parameter_ram+$100
+ record_selector_stock_ram = record_parameter_ram-$100
+-parse_direct_pages = (record_selector_stock_ram-parse_source_arena)/$100
+-parse_tail_ram = record_selector_stock_ram-$100
++record_implicit_pages = 2
++record_implicit_ram = record_selector_stock_ram-record_implicit_pages*$100
++parse_direct_pages = (record_implicit_ram-parse_source_arena)/$100
++parse_tail_ram = record_implicit_ram-$100
+ parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+@@ -648,6 +650,11 @@
+ ; Comparison borrows the warmed selector while Parse uses its CPU copy.
+ record_selector_cache_reu = asm_macro_backup_reu
+ record_selector_backup_reu = nested_record_backup_reu+$200
++record_implicit_cache_reu = record_selector_cache_reu+$100
++; Bankless Parse returns the decoded nested code before keeping the old
++; array pages. The packed cache can be rebuilt on the next Build.
++record_implicit_backup_reu = nested_record_cache_reu
++!if record_implicit_pages >= nested_record_pages { !error "implicit Record backup exceeds the drained cache" }
+ record_parameter_cache_reu = asm_macro_library_reu
+ record_copy_packet_pages = 2
+ record_child_address_stock = 1
+@@ -657,6 +664,7 @@
+ ; A bankless comparison build uses the first three macro backup pages.
+ ; The record frame loan ends before Link validation or native Emit.
+ record_workspace_tail_reu = asm_macro_backup_reu+$300
++!if record_implicit_cache_reu+record_implicit_pages*$100 > record_workspace_tail_reu { !error "implicit record parser crosses comparison backup" }
+ record_workspace_tail_capacity = $500
+ local_record_stock_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
+ local_record_head_reu = $8e00
+@@ -683,7 +691,7 @@
+ ; The optional stock is reinstalled after each launcher resume.
+ local_record_app_tail_bytes = $a8
+ local_record_app_front_reu = $0c00
+-local_record_app_front_bytes = $2d
++local_record_app_front_bytes = $33
+ ; Bankless stock borrows the gap after the parked macro map page.
+ local_record_app_gap_reu = $0600
+ local_record_app_gap_bytes = $2b
+@@ -1127,7 +1135,8 @@
+ }
+ 
+ schema_tool_ram = $7400
+-qualified_tool_ram = source_stage_extension
++qualified_tool_ram = buffer_ram+$133
++qualified_tool_head = (local_record_tool_ram+record_workspace_head)-qualified_tool_ram
+ qualified_object = term_archive_ram-$200
+ qualified_tool_end = term_archive_ram
+ qualified_stock_pages = 7
+@@ -1135,7 +1144,13 @@
+ qualified_stock_stage = qualified_tool_end-qualified_stock_pages*$100
+ qualified_candidate_reu = asm_initializer_reu
+ schema_owners_reu = record_workspace_tail_reu+$254
+-!if qualified_tool_ram <> buffer_ram+$200 | qualified_tool_end <> $7e00 { !error "qualifier must borrow disposable source staging" }
++qualified_schema_zp = $02
++qualified_record_owners = $7b54
++qualified_root_count = qualified_record_owners+max_named_declarations*8
++qualified_roots_lo = qualified_root_count+2
++qualified_roots_hi = qualified_roots_lo+16
++!if qualified_tool_ram >= source_stage_extension | qualified_tool_end <> $7e00 { !error "qualifier must borrow the inactive Record workspace" }
++!if <qualified_tool_ram+qualified_tool_head { !error "qualifier head must end on the workspace split" }
+ schema_loan_pages = 11
+ ; The second extent preserves the live Assembly archive page on entry.
+ schema_backup_pages = 8
+@@ -2146,7 +2161,7 @@
+ install_comparison_stock = record_stock_install_ram
+ 
+ ; The packed input is returned before the source arena is mapped for Parse.
+-!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$414 { !error "record staging exceeds the temporary Array helper loan" }
++!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$41a { !error "record staging exceeds the temporary Array helper loan" }
+ !if comparison_disk_end > comparison_file_ram { !error "record installer exceeds the inactive overlay window" }
+ !if frame_packed_reu+frame_run_span > local_record_extra_reu { !error "record stock overlaps the Run transfer seed" }
+ !if record_pointer_tool_ram <> array_data_ram | record_pointer_stock_bytes > $100 { !error "record entry exceeds one lower array arena page" }
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -72,6 +72,7 @@
+ ; no provider activation or publication side effects. Preserve KERNAL ZP.
+ !zone qualified_signature
+ qualified_signature:
++record_qualified_call_hook:
+     lda aux
+     pha
+     lda aux+1
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -60,6 +60,7 @@
+ record_qualifier_reset_hook:
+     jsr park_compiler_tables
+ !if public_pointer {
++record_public_tools_load_hook:
+     jsr load_public_pointer_tools
+ }
+     lda #0
+@@ -583,6 +584,7 @@
+     bcc .duplicate
+     jsr lookup_external
+     bcc .duplicate
++record_explicit_alias_bound_hook:
+     lda extern_count
+     cmp #max_imports
+     bcs .full
+--- a/src/publicpointervar.asm
++++ b/src/publicpointervar.asm
+@@ -8,6 +8,7 @@
+     bcc +
+     jmp pointer_syntax
+ +   ldy #pointer_address_signature
++record_qualified_var_hook:
+     jsr parse_public_call_mode
+     ldx #0
+     jmp save_term
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -16,6 +16,19 @@
+     lda assembly_source
+     bne .unknown
+     jsr qualified_tail
++    jsr invoke_record_qualifier
++    bcc .found
++    cmp #err_syntax
++    beq .unknown
++    jmp abort
++.unknown:
++    sec
++    rts
++.found:
++    stx lookup_index
++    rts
++
++invoke_record_qualifier:
+     jsr swap_qualified_tool
+     lda record_qualifier_loaded
+     bne .invoke
+@@ -37,24 +50,22 @@
+     tax
+     pla
+     plp
+-    bcc .found
+-    cmp #err_syntax
+-    beq .unknown
+-    jmp abort
+-.unknown:
+-    sec
+-    rts
+-.found:
+-    stx lookup_index
+     rts
+ 
+ !zone swap_qualified_tool
+ swap_qualified_tool:
++    lda #>(record_workspace_reu+qualified_tool_ram-local_record_tool_ram)
++    ldy #>qualified_tool_head
++    jsr prepare_snapshot_pages
++    lda #<qualified_tool_ram
++    sta dma_c64
++    sta dma_reu
++    lda #<qualified_tool_head
++    sta dma_len
+     lda #>qualified_tool_ram
+     sta dma_c64+1
+-    lda #>(record_workspace_reu+qualified_tool_ram-local_record_tool_ram)
+-    ldy #>((local_record_tool_ram+record_workspace_head)-qualified_tool_ram)
+-    jsr .transfer
++    lda #$92
++    jsr dma
+     lda #>(local_record_tool_ram+record_workspace_head)
+     sta dma_c64+1
+     lda #>record_workspace_tail_reu
+@@ -87,17 +98,6 @@
+     jmp unpack_staged_block
+ .done:
+     rts
+-
+-transfer_qualified_cache:
+-    pha
+-    lda #>qualified_cache_reu
+-    jsr source_reu_setup
+-    lda #>qualified_stock_stage
+-    sta dma_c64+1
+-    lda #qualified_stock_pages
+-    sta dma_len+1
+-    pla
+-    jmp dma
+ 
+ !zone read_qualified_file
+ read_qualified_file:
+@@ -144,11 +144,7 @@
+     sec
+     rts
+ 
+-!zone require_private_record_projection
+-require_private_record_projection:
+-    lda active_body
+-    cmp m_exports
+-    bcc .invalid
+-    rts
+-.invalid:
+-    jmp pointer_syntax
++note_public_record_bound:
++    lda declaration_count
++    sta schema_public_bound
++    jmp record_export_source
+--- a/src/qualifiedimage.asm
++++ b/src/qualifiedimage.asm
+@@ -1,13 +1,17 @@
+ ; Qualified type lookup uses the canonical REU copy of a live DLL.
+ !source "qualifier-layout.sym"
+ 
+-record_schema_zp = $02
++record_schema_zp = qualified_schema_zp
+ record_annex_zp = record_schema_zp+12
+ qualified_zp_bytes = 20
+ !if hosted {
+     !ifdef object_record_signature {
+         record_schema_work = $7a74
+-        record_import_owners = $7b54
++        !ifdef qualified_import_gate {
++            record_import_owners = qualified_record_owners
++        } else {
++            record_import_owners = $7b54
++        }
+         qualified_saved_zp = $7b2b
+     } else {
+         record_schema_work = $79e0
+@@ -244,6 +248,12 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++!ifdef qualified_import_gate {
++    lda qualified_import_gate
++    beq +
++    jmp import_published_record_signature
+++
++}
+     lda #<ident
+     sta record_annex_name
+     lda #>ident
+@@ -262,7 +272,10 @@
+ }
+     jmp .missing
+ .layout:
+-    ; Preserve the name of a type whose declaration is in progress.
++    jmp materialize_qualified_root
++
++; Preserve the name of a declaration still in progress.
++materialize_qualified_root:
+     pha
+     lda declaration_count
+     clc
+@@ -270,16 +283,20 @@
+     sta record_import_local_declarations
+     pla
+     jsr materialize_record_schema
+-    bcc .found
++    bcc .done
+     cmp #record_materialize_limit
+-    beq +
+-    jmp .missing
+-+
++    beq .limit
++    lda #err_syntax
++    sec
++    rts
++.limit:
+     lda #err_limit
+-    sec
+-    rts
+-.found:
+-    rts
++.done:
++    rts
++
++!ifdef qualified_import_gate {
++    !source "src/qualifiedsignature.asm"
++}
+ 
+ !if * > record_schema_work { !error "qualified record code overlaps scratch" }
+ !if record_materialize_work_end > qualified_saved_zp { !error "materializer overlaps compiler state" }
+--- a/src/recordactualresult.asm
++++ b/src/recordactualresult.asm
+@@ -15,6 +15,8 @@
+     beq .capture
+     jsr name
+     jsr peek
++    cmp #'.'
++    beq .qualified
+     cmp #'('
+     beq .alias
+     jsr lookup_parameter
+@@ -31,23 +33,19 @@
+     jsr lookup_routine_local
+     bcc .rewind
+ .alias:
+-    jsr lookup_external
++    jsr lookup_routine
++    bcc .rewind
++    jsr lookup_imported_routine
+     bcs .rewind
+-    ldx lookup_index
+-    lda header_high+max_bodies,x
+-    and #$f0
+-    cmp #pointer_result_record*16
+-    bne .rewind
+-    txa
+-    clc
+-    adc #max_bodies
+-    tax
+-    lda current_term
+-    pha
+-    jsr reserve_term
+-    jsr parse_record_pointer_call_x
+-    ldx #0
+-    jmp save_term
++    bcc .signed
++.qualified:
++    jsr qualified_tail
++    jsr qualified_signature
++    bcs .rewind
++.signed:
++    jsr find_record_result_row
++    bcs .rewind
++    jmp parse_imported_record_result_term
+ .rewind:
+     jsr rewind_name
+ .capture:
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -112,14 +112,3 @@
+ 
+ record_qualifier_loaded: !byte 0
+ qualified_declaration_open: !byte 0
+-reset_qualified_parse:
+-    ldx #0
+-    stx qualified_declaration_open
+-    stx public_record_forward
+-    dex
+-    stx schema_public_bound
+-    lda #max_named_declarations
+-    sta record_import_declaration_floor
+-    lda #record_field_bytes
+-    sta record_import_field_floor
+-    jmp park_compiler_tables
+--- /dev/null
++++ b/src/recordimplicit.asm
+@@ -0,0 +1,213 @@
++; The helper runs in the banked Parse loan until comparison returns.
++reset_implicit_record_calls:
++    ldx #0
++    stx qualified_import_gate
++    ldx #max_imports
++    stx implicit_frontier
++    jmp park_compiler_tables
++
++lookup_qualified_record_call:
++    jsr lookup_raw_qualified_call
++    bcc resolve_published_record_call
++    rts
++lookup_raw_qualified_call:
++    lda aux
++    pha
++    jmp qualified_signature+3
++
++lookup_used_record_call:
++    jsr lookup_raw_used_call
++    bcc resolve_published_record_call
++    rts
++lookup_raw_used_call:
++    lda used_units
++    jmp lookup_used_routine+3
++
++; An automatic lookup reuses an existing compiler alias row. Synthesize
++; from the back of the alias table so no identifier shadows it.
++!zone resolve_published_record_call
++resolve_published_record_call:
++    tay
++    and #signature_type_mask
++    bne .ordinary
++    tya
++    cmp #4
++    bcc .ordinary
++    cmp #typed_body_marker
++    bcs .ordinary
++    sta implicit_gate
++    ldx implicit_frontier
++.next:
++    cpx #max_imports
++    bcs .inspect
++    txa
++    asl
++    asl
++    asl
++    tay
++    lda externs,y
++    cmp implicit_gate
++    beq .marker
++    inx
++    bne .next
++.marker:
++    txa
++    asl
++    asl
++    adc #typed_body_marker+4*max_bodies
++    clc
++    rts
++.inspect:
++    lda implicit_gate
++    jsr compile_gate_descriptor
++    sta qualified_import_wire
++    stx qualified_import_wire+1
++    jsr count_qualified_record_slots
++    bne .allocate
++    ldy implicit_gate
++.ordinary:
++    tya
++    clc
++    rts
++.allocate:
++    lda implicit_frontier
++    cmp extern_count
++    bne +
++    jmp limit
+++
++    lda implicit_gate
++    sta qualified_import_gate
++    jsr invoke_record_qualifier
++    ldy #0
++    sty qualified_import_gate
++    bcc +
++    jmp abort
+++
++    dec implicit_frontier
++    lda implicit_frontier
++    asl
++    asl
++    asl
++    tay
++    lda implicit_gate
++    sta externs,y
++    ldx implicit_frontier
++    lda qualified_import_wire
++    sta header_low+max_bodies,x
++    lda qualified_import_wire+1
++    and #$f0
++    cmp #$c0
++    bne .ordinary_result
++    lda qualified_import_wire+1
++    and #15
++    ora #pointer_result_record*16
++    bne .result
++.ordinary_result:
++    lda qualified_import_wire+1
++.result:
++    sta header_high+max_bodies,x
++    lda header_record_low
++    sta body_record_low+max_bodies,x
++    lda header_record_high
++    sta body_record_high+max_bodies,x
++    txa
++    jsr external_key_offset
++    ldx #0
++.key:
++    lda import_name,x
++    sta extern_keys,y
++    inx
++    iny
++    cpx #16
++    bne .key
++    ldx implicit_frontier
++    jsr .marker
++    sta extern_keys,y
++    rts
++!zone count_qualified_record_slots
++count_qualified_record_slots:
++    ldy #0
++    pha
++    txa
++    jsr .byte
++    pla
++.byte:
++    pha
++    and #15
++    cmp #12
++    bne +
++    iny
+++   pla
++    and #$f0
++    cmp #$c0
++    bne +
++    iny
+++   cpy #0
++    rts
++
++; The qualifier has checked the directory. Match the exact length
++; word referenced by a signature, including anonymous roots.
++!source "src/qualifiedroots.asm"
++
++reset_qualified_parse:
++    ldx #0
++    stx qualified_declaration_open
++    stx public_record_forward
++    dex
++    stx schema_public_bound
++    lda #max_named_declarations
++    sta record_import_declaration_floor
++    lda #record_field_bytes
++    sta record_import_field_floor
++    jmp reset_implicit_record_calls
++
++; A is the compiler marker and X its nominal row.
++parse_imported_record_result_term:
++    tay
++    lda current_term
++    pha
++    tya
++    pha
++    jsr reserve_term
++    jsr record_result_identity
++    jsr check_record_type_id
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    lda #0
++    sta pointer_comparison
++    lda #pointer_result_record
++    sta expression_type
++    jsr record_term_source
++    tsx
++    lda $0103,x
++    jsr typed_call_known
++    tay
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    pla
++    lda #var_record_pointer
++    sta expression_type
++    tya
++    ldx #0
++    jmp save_term
++
++; This compiler packet refreshes the qualified var entry on every Parse.
++load_record_public_tools:
++    jsr load_public_pointer_tools
++    lda #<parse_external_record_mode
++    sta record_qualified_var_hook+1
++    lda #>parse_external_record_mode
++    sta record_qualified_var_hook+2
++    rts
++
++; Declarations may follow bodies that used an automatic alias.
++check_explicit_alias_room:
++    lda extern_count
++    cmp implicit_frontier
++    bcc +
++    jmp limit
+++   rts
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -59,6 +59,7 @@
+ record_extra_hooks:
+     +record_patch record_export_signature_hook,$20,save_record_parameters
+     +record_patch record_alias_signature_hook,$20,save_record_alias
++    +record_patch record_explicit_alias_bound_hook,$20,check_explicit_alias_room
+     +record_patch record_reset_header_hook,$20,reset_record_parameters
+     +record_patch record_compare_header_hook,$20,compare_record_parameters
+     +record_patch record_private_header_hook,$20,save_record_parameters
+@@ -77,6 +78,9 @@
+     +record_patch record_result_operand_hook,$4c,parse_local_call_with_record
+     +record_patch record_external_result_hook,$4c,parse_external_record_value
+     +record_patch record_external_lvalue_hook,$20,parse_external_record_mode
++    +record_patch record_qualified_call_hook,$4c,lookup_qualified_record_call
++    +record_patch record_used_call_hook,$4c,lookup_used_record_call
++    +record_patch record_public_tools_load_hook,$20,load_record_public_tools
+     +record_patch record_result_width_hook,$4c,record_result_condition_width
+     +record_patch record_result_lvalue_hook,$4c,parse_record_result_lvalue
+     +record_patch record_result_handle_hook,$20,parse_pointer_handle_with_record
+@@ -87,8 +91,3 @@
+     !byte 0
+ record_parameter_hooks_end:
+ !if record_parameter_hooks_end-record_extra_hooks > $ff { !error "parameter hooks exceed one byte" }
+-
+-note_public_record_bound:
+-    lda declaration_count
+-    sta schema_public_bound
+-    jmp record_export_source
+--- a/src/recordpublicparse.asm
++++ b/src/recordpublicparse.asm
+@@ -19,3 +19,12 @@
+ .published:
+     jmp select_public_record_actual
+ 
++
++!zone require_private_record_projection
++require_private_record_projection:
++    lda active_body
++    cmp m_exports
++    bcc .invalid
++    rts
++.invalid:
++    jmp pointer_syntax
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -124,3 +124,19 @@
+     pla
+     sec
+     rts
++
++qualified_import_gate: !byte 0
++qualified_import_wire: !word 0
++implicit_gate: !byte 0
++
++transfer_qualified_cache:
++    pha
++    lda #>qualified_cache_reu
++    jsr source_reu_setup
++    lda #>qualified_stock_stage
++    sta dma_c64+1
++    lda #qualified_stock_pages
++    sta dma_len+1
++    pla
++    jmp dma
++
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -35,7 +35,6 @@
+     !source "src/recordresultemit.asm"
+     !source "src/loadnestedrecord.asm"
+     !source "src/schemapublishload.asm"
+-    !source "src/recordpublicparse.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+@@ -130,3 +129,11 @@
+ }
+ end_record_extern_selector:
+ !if end_record_extern_selector-seed_record_extern_selector > $100 { !error "external record selectors exceed the Parse loan" }
++
++seed_record_implicit_tool:
++!pseudopc record_implicit_ram {
++    !source "src/recordimplicit.asm"
++    !source "src/recordpublicparse.asm"
++}
++end_record_implicit_tool:
++!if end_record_implicit_tool-seed_record_implicit_tool > record_implicit_pages*$100 { !error "implicit record parser exceeds the banked source loan" }
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -1,9 +1,13 @@
+ public_record_forward: !byte 0
++implicit_frontier: !byte 0
+ 
+ ; A record declaration may provide a public type or an explicit extern shape.
+ ; The encoder and its staged bytes stay in the loan until Emit returns.
+ !zone prepare_schema_publisher
+ prepare_schema_publisher:
++    lda implicit_frontier
++    cmp #max_imports
++    bne .signed
+     ldx schema_public_bound
+     ldy extern_count
+     beq .scan
+@@ -14,6 +18,7 @@
+     lda declaration_types,x
+     cmp #var_record|type_byte
+     bne .scan
++.signed:
+     lda #$90
+     jsr transfer_schema_publisher
+     jsr load_schema_publisher
+--- a/src/uses.asm
++++ b/src/uses.asm
+@@ -51,6 +51,7 @@
+ 
+ !zone lookup_used_routine
+ lookup_used_routine:
++record_used_call_hook:
+     +search_used_routines 0
+ 
+ abort_used_name:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -747,7 +747,7 @@
+     for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
+                  "local_frame_arguments", "nested_record_tool", "install_record_stock",
+                  "record_copy_path", "record_parameter_tool", "record_qualifier_gateway",
+-                 "record_extern_selector"):
++                 "record_extern_selector", "record_implicit_tool"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -756,7 +756,7 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    record, local, arrays, arguments, nested, installer, paths, parameters, gateway, selectors = sections
++    record, local, arrays, arguments, nested, installer, paths, parameters, gateway, selectors, implicit = sections
+     capacity = symbols["nested_record_pages"] * 256
+     if "record_actual_result_ram" in symbols:
+         # At acquisition the final decoded Record page is scattered to the
+@@ -794,7 +794,11 @@
+     parameters = parameters.ljust(parameter_size, b"\0")
+     if len(selectors) > 256:
+         raise ValueError("Record selector compiler exceeds its packet")
+-    raw_pages = paths + parameters + gateway + selectors.ljust(256, b"\0")
++    implicit_capacity = symbols["record_implicit_pages"] * 256
++    if len(implicit) > implicit_capacity:
++        raise ValueError("Implicit Record parser exceeds its packet")
++    raw_pages = (paths + parameters + gateway + selectors.ljust(256, b"\0")
++                 + implicit.ljust(implicit_capacity, b"\0"))
+     page_sums = [rolling_sum(raw_pages[page:page + 256]) for page in range(0, len(raw_pages), 256)]
+     if len(set(page_sums)) != len(page_sums):
+         raise ValueError("Record compiler page checks collide")

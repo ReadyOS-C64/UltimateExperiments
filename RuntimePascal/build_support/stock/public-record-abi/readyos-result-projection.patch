@@ -1,0 +1,871 @@
+--- a/src/borrowingemit.asm
++++ b/src/borrowingemit.asm
+@@ -16,6 +16,7 @@
+     lda term_low,x
+     and #7
+     jsr load_parameter
++emit_borrowed_projection:
+     lda term_high,x
+     and #record_pointer_projection-1
+     sta .next_offset
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -11,25 +11,8 @@
+     jsr dma
+     lda nested_record_cached
+     beq .miss
+-    jsr project_stock_stage
+-    lda #$91
+-    jsr dma
+-    jsr check_copy_path_stock
+-    bcs .miss
+-    jsr parameter_stock_stage
+-    lda #$91
+-    jsr dma
+-    jsr check_parameter_stock
+-    bcs .miss
+-    jsr parameter_tail_stage
+-    lda #$91
+-    jsr dma
+-    jsr check_parameter_tail
+-    bcs .miss
+-    jsr qualifier_gateway_stage
+-    lda #$91
+-    jsr dma
+-    jsr check_qualifier_gateway
++    lda #$91
++    jsr stage_record_pages
+     bcs .miss
+     lda #>nested_record_cache_reu
+     jsr nested_record_packet
+@@ -70,6 +53,16 @@
+     jsr nested_record_select
+     lda #$91
+     jsr dma
++    ; The original source reader is back. Reuse its temporary
++    ; backup page for the extra code page's previous CPU contents.
++    lda #>record_selector_backup_reu
++    jsr record_selector_transfer
++    lda #$90
++    jsr dma
++    lda #>record_selector_cache_reu
++    jsr record_selector_transfer
++    lda #$91
++    jsr dma
+     jsr swap_parameter_stock
+     clc
+     rts
+@@ -84,8 +77,20 @@
+     php
+     pha
+     jsr swap_parameter_stock
++    ; The bankless comparison overlay may have used the warm copy.
++    ; The selector has no mutable bytes, so cache it again.
++    lda #>record_selector_cache_reu
++    jsr record_selector_transfer
++    lda #$90
++    jsr dma
++    lda #>record_selector_backup_reu
++    jsr record_selector_transfer
++    lda #$91
++    jsr dma
+     lda #>nested_record_backup_reu
+-    jsr nested_record_transfer
++    ldx #>nested_record_ram
++    ldy #2
++    jsr nested_record_select
+     lda #$91
+     jsr dma
+     jsr nested_record_gate
+@@ -94,6 +99,11 @@
+     pla
+     plp
+     rts
++
++record_selector_transfer:
++    ldx #>record_selector_stock_ram
++    ldy #1
++    bne nested_record_select
+ 
+ nested_record_gate:
+     lda #>nested_record_gate_backup_reu
+@@ -120,46 +130,9 @@
+     ldy #>.name
+     jsr open_record_stock
+     bcs .finish
+-    ldx #>(nested_record_ram+record_copy_packet_pages*$100)
+-    jsr read_nested_record_pages
++    lda #0
++    jsr stage_record_pages
+     bcs .finish
+-    tya
+-    bne .bad
+-    jsr project_stock_stage
+-    jsr check_copy_path_stock
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+-    ldx #>(nested_record_ram+record_parameter_head_pages*$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    tya
+-    bne .bad
+-    jsr parameter_stock_stage
+-    jsr check_parameter_stock
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+-    ldx #>(nested_record_ram+(record_parameter_main_pages-record_parameter_head_pages)*$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    tya
+-    bne .bad
+-    jsr parameter_tail_stage
+-    jsr check_parameter_tail
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+-    ldx #>(nested_record_ram+$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    tya
+-    bne .bad
+-    jsr qualifier_gateway_stage
+-    jsr check_qualifier_gateway
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+     lda #>record_parse_packet_ram
+     ldx #>(record_parse_packet_ram+nested_record_pages*$100)
+     jsr read_record_pages_at
+@@ -172,12 +145,8 @@
+     sec
+ .finish:
+     jmp close_record_stock
+-.name: !text "RPNESTX,S"
++.name: !text "RPNESTY,S"
+ .end_name:
+-
+-read_nested_record_pages:
+-    lda #>nested_record_ram
+-    jmp read_record_pages_at
+ 
+ ; Native Emit and the launcher may reuse the macro-map pages. Check
+ ; the pinned seal and the complete bytes before executing warm stock.
+@@ -202,96 +171,55 @@
+     rts
+ 
+ 
+-project_stock_stage:
+-    lda #>record_copy_cache_reu
+-    ldx #>nested_record_ram
+-    ldy #record_copy_packet_pages
+-    jmp nested_record_select
+-
+-!zone check_copy_path_stock
+-check_copy_path_stock:
+-    lda nested_record_ram+record_copy_packet_pages*$100-2
+-copy_path_file_sum = *+1
+-    cmp #0
+-    bne .bad
+-    lda nested_record_ram+record_copy_packet_pages*$100-1
+-copy_path_file_rolling = *+1
+-    cmp #0
+-    bne .bad
+-    ldx #>(nested_record_ram+record_copy_packet_pages*$100)
+-    jmp check_record_packet
+-.bad:
+-    sec
+-    rts
+-
+-parameter_stock_stage:
+-    lda #>record_parameter_cache_reu
+-    ldx #>nested_record_ram
+-    ldy #record_parameter_head_pages
+-    jmp nested_record_select
+-
+-parameter_tail_stage:
+-    lda #>(record_parameter_cache_reu+record_parameter_head_pages*$100)
+-    ldx #>nested_record_ram
+-    ldy #record_parameter_main_pages-record_parameter_head_pages
+-    jmp nested_record_select
+-
+ swap_parameter_stock:
+     ldx #>record_parameter_main_ram
+-    jsr select_parameter_stock
++    lda #>record_parameter_cache_reu
++    ldy #record_parameter_main_pages
++    jsr nested_record_select
+     lda #$92
+     jsr dma
+     ldx #>record_parameter_ram
+-    jsr select_qualifier_gateway
++    lda #>record_qualifier_gateway_reu
++    ldy #1
++    jsr nested_record_select
+     lda #$92
+     jmp dma
+ 
+-qualifier_gateway_stage:
+-    ldx #>nested_record_ram
+-select_qualifier_gateway:
+-    lda #>record_qualifier_gateway_reu
+-    ldy #1
+-    jmp nested_record_select
+-
+-!zone check_qualifier_gateway
+-check_qualifier_gateway:
+-    lda nested_record_ram+$fe
+-qualifier_gateway_sum = *+1
+-    cmp #0
+-    bne .bad
+-    lda nested_record_ram+$ff
+-qualifier_gateway_rolling = *+1
+-    cmp #0
+-    bne .bad
+-    ldx #>(nested_record_ram+$100)
+-    jmp check_record_packet
+-.bad:
+-    sec
+-    rts
+-
+-select_parameter_stock:
+-    lda #>record_parameter_cache_reu
+-    ldy #record_parameter_main_pages
+-    jmp nested_record_select
+-
+-!zone check_parameter_stock
+-check_parameter_stock:
+-    ldy #0
+-    ldx #record_parameter_head_pages-1
+-    bne .first
+-check_parameter_tail:
+-    ldy #record_parameter_head_pages
+-    ldx #record_parameter_main_pages-1
+-.first:
+-    sty .page_index+1
+-    stx .last+1
++; The raw packets share a staging loan but have separate warm caches.
++; Validate each page in its file order before it can become code.
++!zone stage_record_pages
++stage_record_pages:
++    sta .warm
++    lda #0
++    sta .row
++    sta .check_index
++.next:
++    jsr .stage
++    lda .warm
++    beq .disk
++    jsr dma
++    jmp .check
++.disk:
++    tya
++    clc
++    adc #>nested_record_ram
++    tax
++    lda #>nested_record_ram
++    jsr read_record_pages_at
++    bcs .bad
++    tya
++    bne .bad
++.check:
++    ldx .row
++    lda .pages,x
++    sta .left
+     lda #>nested_record_ram
+     sta .input+2
++.page:
+     ldy #0
+-.page:
++    sty .rolling+1
+     tya
+-    sta .rolling+1
+-.next:
++.byte:
+     clc
+ .input:
+     adc nested_record_ram,y
+@@ -302,29 +230,52 @@
+     sta .rolling+1
+     txa
+     iny
+-    bne .next
+-.page_index:
+-    ldy #0
+-    txa
+-    cmp parameter_file_sums,y
++    bne .byte
++    ldx .check_index
++    cmp record_pages_sum,x
+     bne .bad
+     lda .rolling+1
+-    cmp parameter_file_rolling,y
+-    bne .bad
++    cmp record_pages_rolling,x
++    bne .bad
++    inc .check_index
+     inc .input+2
+-.last:
+-    cpy #0
+-    beq .matched
+-    inc .page_index+1
+-    ldy #0
+-    beq .page
+-.matched:
++    dec .left
++    bne .page
++    lda .warm
++    bne .advance
++    jsr .stage
++    lda #$90
++    jsr dma
++.advance:
++    inc .row
++    lda .row
++    cmp #.end-.pages
++    bcc .next
+     clc
+     rts
+ .bad:
+     sec
+     rts
+-
+-; The checked base stock pins each page in its transfer order.
+-parameter_file_sums: !fill record_parameter_main_pages,0
+-parameter_file_rolling: !fill record_parameter_main_pages,0
++.stage:
++    ldx .row
++    lda .cache,x
++    ldy .pages,x
++    ldx #>nested_record_ram
++    jmp nested_record_select
++
++.warm: !byte 0
++.row: !byte 0
++.left: !byte 0
++.check_index: !byte 0
++.pages:
++    !byte record_copy_packet_pages
++    !byte record_parameter_head_pages,record_parameter_main_pages-record_parameter_head_pages
++    !byte 1,1
++.end:
++.cache:
++    !byte >record_copy_cache_reu
++    !byte >record_parameter_cache_reu,>(record_parameter_cache_reu+record_parameter_head_pages*$100)
++    !byte >record_qualifier_gateway_reu,>record_selector_cache_reu
++record_checked_page_count = record_copy_packet_pages+record_parameter_main_pages+2
++record_pages_sum: !fill record_checked_page_count,0
++record_pages_rolling: !fill record_checked_page_count,0
+--- a/src/lookupimported.asm
++++ b/src/lookupimported.asm
+@@ -3,6 +3,7 @@
+ lookup_imported_routine:
+     jsr lookup_external
+     bcs .used
++read_aliased_call_key:
+     lda lookup_index
+     jsr external_key_offset
+     ldx #0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -73,8 +73,9 @@
+ record_parameter_head_pages = 3
+ record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
+ record_parameter_main_ram = record_parameter_ram+$100
+-parse_direct_pages = (record_parameter_ram-parse_source_arena)/$100
+-parse_tail_ram = record_parameter_ram-$100
++record_selector_stock_ram = record_parameter_ram-$100
++parse_direct_pages = (record_selector_stock_ram-parse_source_arena)/$100
++parse_tail_ram = record_selector_stock_ram-$100
+ parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+@@ -428,6 +429,8 @@
+ pointer_frame_tag = $40       ; use a frame slot for an owned handle in a pointer gate
+ pointer_call_tag = $20        ; compute an owned handle by calling a private body
+ pointer_borrowed_call_tag = $30
++pointer_external_record_tag = $3e
++record_projected_call = $60
+ pointer_external_call_tag = $3f
+ max_relocs = 32
+ max_packed_relocs = 64
+@@ -642,6 +645,9 @@
+ nested_record_backup_reu = macro_map_dispatch_reu
+ nested_record_gate_backup_reu = macro_map_shell_reu
+ record_copy_cache_reu = macro_map_resident_reu
++; Comparison borrows the warmed selector while Parse uses its CPU copy.
++record_selector_cache_reu = asm_macro_backup_reu
++record_selector_backup_reu = nested_record_backup_reu+$200
+ record_parameter_cache_reu = asm_macro_library_reu
+ record_copy_packet_pages = 2
+ record_child_address_stock = 1
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -75,6 +75,7 @@
+     jsr lookup_imported_routine
+     bcs .invalid
+     ldy pointer_operation
++record_external_lvalue_hook:
+     jsr parse_public_call_mode
+     jmp .save
+ .declared:
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -930,6 +930,7 @@
+ }
+ typed_call_operand:
+ !if public_pointer {
++record_external_result_hook:
+     jmp parse_public_call_operand
+ }
+ typed_call_known:
+--- /dev/null
++++ b/src/recordexternselector.asm
+@@ -0,0 +1,73 @@
++!zone parse_external_record_mode
++parse_external_record_value:
++    ldy #0
++parse_external_record_mode:
++    sty record_selector_mode
++    ; A signed actual or result already expects the entire borrowed handle.
++    ldx expression_type
++    cpx #pointer_result_record
++    beq .ordinary
++    jsr find_record_result_row
++    bcs .ordinary
++    cpx #max_bodies
++    bcc .ordinary
++    ldy record_selector_mode
++    bne .selected
++    lda expression_type
++    cmp #type_procedure
++    bne .selected
++    ldy #$80
++.selected:
++    tya
++    jmp parse_record_result_operand_row
++.ordinary:
++    ldy record_selector_mode
++    jmp parse_public_call_mode
++
++; One compiler-only projection term owns the original typed call.
++; Its child keeps the provider key and signed import unchanged.
++!zone parse_projected_external_handle
++parse_projected_external_handle:
++    lda current_term
++    pha
++    jsr reserve_term
++    ldx record_result_row
++    txa
++    pha
++    jsr .child
++    pla
++    tax
++    jsr read_record_result_selector
++    lda #record_projected_call
++    sta value
++    lda record_offset
++    ora #record_pointer_projection
++    sta value+1
++    lda #term_variable
++    ldx #0
++    jmp save_term
++.child:
++    lda current_term
++    pha
++    txa
++    sec
++    sbc #max_bodies
++    sta lookup_index
++    jsr reserve_term
++    ; Copy the leading name's source from the Array parent. The
++    ; field lookahead has already replaced the scanner's name.
++    tsx
++    lda $0105,x
++    tax
++    lda term_source_lo,x
++    ldy current_term
++    sta term_source_lo,y
++    lda term_attributes,x
++    and #$f8
++    sta term_attributes,y
++    lda #pointer_result_record
++    sta expression_type
++    jsr read_aliased_call_key
++    jsr typed_call_known
++    ldx #0
++    jmp save_term
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -75,6 +75,8 @@
+     +record_patch parse_unit_pointer_value,$4c,parse_private_record_or_scalar_call
+     +record_patch record_result_comparison_hook,$20,lookup_record_or_scalar_result
+     +record_patch record_result_operand_hook,$4c,parse_local_call_with_record
++    +record_patch record_external_result_hook,$4c,parse_external_record_value
++    +record_patch record_external_lvalue_hook,$20,parse_external_record_mode
+     +record_patch record_result_width_hook,$4c,record_result_condition_width
+     +record_patch record_result_lvalue_hook,$4c,parse_record_result_lvalue
+     +record_patch record_result_handle_hook,$20,parse_pointer_handle_with_record
+--- a/src/recordresultemit.asm
++++ b/src/recordresultemit.asm
+@@ -9,3 +9,25 @@
+     beq +
+     jmp emit_record_projection_offset
+ +   rts
++
++; The inner typed call leaves the borrowed handle in A/X at runtime.
++; Keep the wrapper index so advance_term skips the complete subtree.
++!zone emit_schema_special_variable
++emit_schema_special_variable:
++    pha
++    lda term_low,x
++    cmp #record_projected_call
++    beq .call
++    pla
++    jmp borrowed_projection_entry
++.call:
++    pla
++    txa
++    pha
++    inx
++    stx emit_term_index
++    jsr load_natural_term
++    pla
++    tax
++    stx emit_term_index
++    jmp borrowed_projection_offset_entry
+--- /dev/null
++++ b/src/recordresultscan.asm
+@@ -0,0 +1,61 @@
++!zone parse_record_result_operand
++parse_record_result_value:
++    lda #0
++    ldy expression_type
++    cpy #type_procedure
++    bne parse_record_result_operand
++    lda #$80
++
++; Resolve the width without evaluating the call arguments. The call
++; parser then consumes them once and records the packed field offset.
++parse_record_result_operand:
++    ldx lookup_index
++parse_record_result_operand_row:
++    stx record_result_row
++    pha
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    jsr scan_record_result_selector_row
++    bcc +
++    jmp syntax
+++   tax
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    lda record_result_row
++    cmp #max_bodies
++    bcc .local
++    lda #pointer_external_record_tag
++    bne .access
++.local:
++    ora #pointer_call_tag
++.access:
++    sta array_reference_id
++    txa
++    jmp parse_resolved_record_access
++
++; Scalar condition lookahead can see an unprojected pointer comparison.
++record_result_condition_width:
++    jsr find_record_result_row
++    bcc scan_record_result_selector_x
++    jmp pointer_condition_call_type
++scan_record_result_selector_x:
++    stx record_result_row
++scan_record_result_selector_row:
++    jsr probe_pointer_call_suffix
++    cmp #'^'
++    bne .bare
++    ldx record_result_row
++read_record_result_selector:
++    jsr record_result_identity
++    sta array_lower
++    lda declaration_shapes+1,y
++    sta array_lower+1
++    +punctuation '^'
++    jmp select_scalar_record_path
++.bare:
++    sec
++    rts
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -1,49 +1,6 @@
+ !zone parse_record_result_value
+-parse_record_result_value:
+-    lda #0
+-    ldy expression_type
+-    cpy #type_procedure
+-    bne parse_record_result_operand
+-    lda #$80
+-
+-; Resolve the width without evaluating the call arguments. The call
+-; parser then consumes them once and records the packed field offset.
+-parse_record_result_operand:
+-    pha
+-    lda cursor
+-    pha
+-    lda source_read+2
+-    pha
+-    jsr scan_record_result_selector
+-    bcc +
+-    jmp syntax
+-+   tax
+-    pla
+-    sta source_read+2
+-    pla
+-    sta cursor
+-    lda lookup_index
+-    ora #pointer_call_tag
+-    sta array_reference_id
+-    txa
+-    jmp parse_resolved_record_access
+-
+-; Scalar condition lookahead can see an unprojected pointer comparison.
+-scan_record_result_selector:
+-    jsr probe_pointer_call_suffix
+-    cmp #'^'
+-    bne .bare
+-    ldx lookup_index
+-read_record_result_selector:
+-    jsr record_result_identity
+-    sta array_lower
+-    lda declaration_shapes+1,y
+-    sta array_lower+1
+-    +punctuation '^'
+-    jmp select_scalar_record_path
+-.bare:
+-    sec
+-    rts
++record_result_row: !byte 0
++record_selector_mode: !byte 0
+ 
+ !zone parse_local_call_with_record
+ parse_local_call_with_record:
+@@ -66,18 +23,6 @@
+     txa
+     jmp parse_known_local_call
+ 
+-record_result_condition_width:
+-    jsr compile_return_type
+-    bcs .done
+-    cmp #pointer_result_record
+-    bne .ordinary
+-    jmp scan_record_result_selector
+-.ordinary:
+-    jsr private_pointer_pointee
+-    clc
+-.done:
+-    rts
+-
+ parse_record_result_lvalue:
+     jsr compile_return_type
+     cmp #pointer_result_record
+@@ -92,6 +37,8 @@
+ ; while the single local call supplies the projected handle.
+ !zone parse_pointer_handle_with_record
+ parse_pointer_handle_with_record:
++    cmp #pointer_external_record_tag
++    beq .record
+     cmp #pointer_borrowed_call_tag
+     bcs .ordinary
+     and #max_bodies-1
+@@ -100,20 +47,32 @@
+     and #$f0
+     cmp #pointer_result_record*16
+     bne .ordinary
+-    stx lookup_index
++    stx record_result_row
++.record:
++    lda array_reference_id
++    pha
+     lda expression_type
+     pha
+     lda actual_signature
+     pha
+     lda term_count
+     pha
++    lda array_reference_id
++    cmp #pointer_external_record_tag
++    bne .local_call
++    jsr parse_projected_external_handle
++    jmp .restore_handle
++.local_call:
+     jsr .call
++.restore_handle:
+     pla
+     tax
+     pla
+     sta actual_signature
+     pla
+     sta expression_type
++    pla
++    sta array_reference_id
+     jmp end_argument_at_x
+ .ordinary:
+     lda array_reference_id
+@@ -125,7 +84,7 @@
+     jsr record_term_source
+     lda #pointer_result_record
+     sta expression_type
+-    ldx lookup_index
++    ldx record_result_row
+     lda body_types,x
+     jsr parse_known_local_call
+     lda value
+@@ -139,3 +98,29 @@
+     lda #term_local
+     ldx #0
+     jmp save_term
++
++; Recognize only compiler markers with a nominal result row. Restore
++; the original signature if this is an ordinary scalar or legacy key.
++!zone find_record_result_row
++find_record_result_row:
++    pha
++    cmp #typed_body_marker
++    bcc .ordinary
++    and #signature_type_mask
++    bne .ordinary
++    pla
++    pha
++    jsr compile_header_descriptor
++    txa
++    and #$f0
++    cmp #pointer_result_record*16
++    bne .ordinary
++    tya
++    tax
++    pla
++    clc
++    rts
++.ordinary:
++    pla
++    sec
++    rts
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -5,6 +5,8 @@
+ ; One nominal row per compiler body or extern marker.
+ body_record_low = meta-2*(max_bodies+max_imports)
+ body_record_high = body_record_low+max_bodies+max_imports
++borrowed_projection_entry = term_high+max_terms
++borrowed_projection_offset_entry = body_record_low-3
+ 
+ * = 0
+ seed_record_pointer_tool:
+@@ -120,3 +122,11 @@
+ }
+ end_record_qualifier_gateway:
+ !if end_record_qualifier_gateway-seed_record_qualifier_gateway > $fe { !error "qualifier gateway exceeds its checked page" }
++
++seed_record_extern_selector:
++!pseudopc record_selector_stock_ram {
++    !source "src/recordexternselector.asm"
++    !source "src/recordresultscan.asm"
++}
++end_record_extern_selector:
++!if end_record_extern_selector-seed_record_extern_selector > $100 { !error "external record selectors exceed the Parse loan" }
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -75,7 +75,7 @@
+     !byte >record_import_match_hook,<record_import_match_hook,$20
+     !word equivalent_record_import
+     !byte >record_emit_hook,<record_emit_hook,$4c
+-    !word emit_borrowed_special_variable
++    !word emit_schema_special_variable
+     !byte >schema_select_hook,<schema_select_hook,$20
+     !word select_schema_object
+     !byte >schema_finalize_hook,<schema_finalize_hook,$20
+@@ -284,7 +284,7 @@
+     ldx #borrowed_projection_size-1
+ .copy_projection:
+     lda borrowed_projection_seed,x
+-    sta borrowed_projection_ram,x
++    sta borrowed_projection_entry,x
+     dex
+     bpl .copy_projection
+     ldy schema_public_bound
+@@ -328,11 +328,12 @@
+ 
+ ; The snapshot can overwrite the staging code after it tail-calls the copier.
+ 
+-borrowed_projection_ram = term_high+max_terms
+ borrowed_projection_seed:
+-!pseudopc borrowed_projection_ram {
++!pseudopc borrowed_projection_entry {
+     !source "src/borrowingemit.asm"
++    !fill borrowed_projection_offset_entry-*,0
++    jmp emit_borrowed_projection
+ }
+ borrowed_projection_size = *-borrowed_projection_seed
+-!if borrowed_projection_ram+borrowed_projection_size > body_record_low | borrowed_projection_size > $80 { !error "borrowed projection exceeds the Pascal term tail" }
++!if borrowed_projection_entry+borrowed_projection_size > body_record_low | borrowed_projection_size > $80 { !error "borrowed projection exceeds the Pascal term tail" }
+ !if * > schema_snapshot_ram+$100 { !error "publisher staging exceeds its temporary page" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -746,7 +746,8 @@
+     offset = 0
+     for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
+                  "local_frame_arguments", "nested_record_tool", "install_record_stock",
+-                 "record_copy_path", "record_parameter_tool", "record_qualifier_gateway"):
++                 "record_copy_path", "record_parameter_tool", "record_qualifier_gateway",
++                 "record_extern_selector"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -755,7 +756,7 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    record, local, arrays, arguments, nested, installer, paths, parameters, gateway = sections
++    record, local, arrays, arguments, nested, installer, paths, parameters, gateway, selectors = sections
+     capacity = symbols["nested_record_pages"] * 256
+     if "record_actual_result_ram" in symbols:
+         # At acquisition the final decoded Record page is scattered to the
+@@ -791,17 +792,18 @@
+     if len(parameters) > parameter_size:
+         raise ValueError("Record parameter compiler exceeds its packet")
+     parameters = parameters.ljust(parameter_size, b"\0")
+-    page_sums = [rolling_sum(parameters[page:page + 256]) for page in range(0, parameter_size, 256)]
++    if len(selectors) > 256:
++        raise ValueError("Record selector compiler exceeds its packet")
++    raw_pages = paths + parameters + gateway + selectors.ljust(256, b"\0")
++    page_sums = [rolling_sum(raw_pages[page:page + 256]) for page in range(0, len(raw_pages), 256)]
+     if len(set(page_sums)) != len(page_sums):
+-        raise ValueError("Record parameter compiler page checks collide")
+-    # Pin the extension packets to the checked compiler.
++        raise ValueError("Record compiler page checks collide")
++    # Pin the ordered raw pages and the packed stream to the checked compiler.
+     local = bytearray(local)
+     checks = {
+         "nested_file_sum": nested[-2:-1], "nested_file_rolling": nested[-1:],
+-        "copy_path_file_sum": paths[-2:-1], "copy_path_file_rolling": paths[-1:],
+-        "parameter_file_sums": bytes(low for low, _ in page_sums),
+-        "parameter_file_rolling": bytes(high for _, high in page_sums),
+-        "qualifier_gateway_sum": gateway[-2:-1], "qualifier_gateway_rolling": gateway[-1:],
++        "record_pages_sum": bytes(low for low, _ in page_sums),
++        "record_pages_rolling": bytes(high for _, high in page_sums),
+     }
+     if schema_publisher is not None:
+         checks.update(schema_file_sum=schema_publisher[-2:-1],
+@@ -811,7 +813,7 @@
+         if not 0 <= offset <= len(local) - len(checksum):
+             raise ValueError("Nested record checksum lies outside the compiler seed")
+         local[offset:offset + len(checksum)] = checksum
+-    return record, bytes(local), arrays, arguments, installer, paths + parameters + gateway + nested
++    return record, bytes(local), arrays, arguments, installer, raw_pages + nested
+ 
+ 
+ def main():

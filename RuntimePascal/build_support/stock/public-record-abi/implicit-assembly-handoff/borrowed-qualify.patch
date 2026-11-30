@@ -1,0 +1,76 @@
+--- a/src/borrowingemit.asm
++++ b/src/borrowingemit.asm
+@@ -37,37 +37,4 @@
+     lda term_high,x
+     jmp emit_special_variable
+ 
+-.template:
+-!pseudopc .template {
+-    tay
+-    txa
+-    and #$f1
+-    cmp #$21
+-    beq .first_page
+-    cmp #$60
+-    bne .invalid
+-    tya
+-    clc
+-    !byte $69
+-.same_offset:
+-    !byte 0
+-    bcc .done
+-.invalid:
+-    lda #0
+-    tax
+-    beq .done
+-.first_page:
+-    tya
+-    clc
+-    !byte $69
+-.next_offset:
+-    !byte 0
+-    bcc .done
+-    tay
+-    txa
+-    eor #$41
+-    tax
+-    tya
+-.done:
+-}
+-.end:
++!source "src/borrowed-projection-template.asm"
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -92,18 +92,6 @@
+ 
+ abi_bad_owned:
+     jmp abi_call_error
+-
+-abi_dereference_kind:
+-    tax
+-    and #$ff-signature_pointer_word
+-    cmp #signature_pointer
+-    bne abi_bad_owned
+-    jsr asm_step
+-    txa
+-    ora #abi_checked_pointer
+-    sta abi_source_reference
+-    txa
+-    jmp abi_component_var_kind
+ 
+ !zone abi_capture_owned
+ abi_capture_owned:
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -330,7 +330,10 @@
+     jmp abi_call_error
+ 
+ abi_borrowed_element_handle:
+-    and #abi_array_element-1
++    cmp #abi_projected_field
++    bcc +
++    jmp asm_borrowed_field_handle
+++   and #abi_array_element-1
+     jsr abi_load_word
+     jsr abi_push_loaded_reference
+     lda abi_reference_slot

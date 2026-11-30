@@ -1,0 +1,940 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -1,7 +1,8 @@
+ ; Cold-only code. Once seeding is done, the phase windows can overwrite
+ ; this routine and its input bytes.
+ boot_typed_seed = 13
+-boot_direct_seeds = 15+hosted
++boot_typed_parse_seed = 15+hosted
++boot_direct_seeds = boot_typed_parse_seed+1+2*hosted
+ !zone seed_runtime
+ seed_runtime:
+     lda $01
+@@ -119,12 +120,20 @@
+ } else {
+     !byte <link_validator_reu
+ }
++    !byte <typed_parse_seed_reu
++!if hosted {
++    !byte <typed_parse_middle_reu,<typed_parse_tail_reu
++}
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+ !if hosted {
+     !byte >host_high_seed_reu,>host_library_seed_reu
+ } else {
+     !byte >link_validator_reu
++}
++    !byte >typed_parse_seed_reu
++!if hosted {
++    !byte >typed_parse_middle_reu,>typed_parse_tail_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -315,7 +315,7 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34e
++scanner_token_bytes = $34b
+ phase_token_budget = $21b4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+@@ -328,11 +328,7 @@
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-!if hosted {
+-    asm_abi_token_bytes = $90e
+-} else {
+-    asm_abi_token_bytes = $90f
+-}
++asm_abi_token_bytes = $90d+hosted
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -520,6 +516,22 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
++typed_parse_bytes = $138
++typed_parse_packed_ram = statement_workspace-typed_parse_bytes
++!if hosted {
++    typed_parse_shadow = reloc_work
++    typed_parse_middle_shadow = library_stack_names
++    typed_parse_tail_shadow = initial_work
++    typed_parse_seed_reu = (typed_parse_shadow-$1000-readyos_tail)&$ffff
++    typed_parse_middle_reu = (typed_parse_middle_shadow-$1000-readyos_tail)&$ffff
++    typed_parse_tail_reu = (typed_parse_tail_shadow-$1000-readyos_tail)&$ffff
++    typed_parse_head_bytes = source_filename-typed_parse_shadow
++    typed_parse_middle_bytes = max_modules*8
++    typed_parse_tail_bytes = typed_parse_bytes-typed_parse_head_bytes-typed_parse_middle_bytes
++} else {
++    typed_parse_seed_reu = $fa00    ; bank zero, above the contiguous Link validator
++    typed_parse_head_bytes = typed_parse_bytes
++}
+ has_initializer = var_count+1
+ near_vars = $6e00
+ ; Directory records occupy the upper half of the near-variable page.
+@@ -1398,6 +1410,12 @@
+ !if typed_abi_ram+typed_abi_size > cache_move_stage { !error "typed ABI tool overlaps cache move staging" }
+ !if typed_abi_packed_ram < typed_abi_ram { !error "typed ABI packed input precedes the tool workspace" }
+ 
++typed_parse_ram = header_high+max_bodies+max_imports
++seed_typed_parse:
++!pseudopc typed_parse_ram {
++    !source "src/typedparse.asm"
++}
++end_typed_parse:
+ seed_link_validator:
+ !pseudopc link_validator_ram {
+     !source "src/validate.asm"
+@@ -1436,8 +1454,14 @@
+ !word editor_arena_stage, seed_editor_arena, editor_arena_size
+ !word asm_macro_control_packed_ram, seed_asm_macro_control, asm_macro_control_size
+ !word typed_abi_packed_ram, seed_typed_abi, typed_abi_size
++!word typed_parse_ram, seed_typed_parse, end_typed_parse-seed_typed_parse
+ !word link_validator_ram, seed_link_validator, end_link_validator-seed_link_validator
+ end_boot_manifest:
++!if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
++!if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
++!if hosted {
++    !if typed_parse_tail_shadow+typed_parse_tail_bytes > source_paging_hint { !error "typed Parse backing overlaps saved Edit state" }
++}
+ !if main_seed_size > cache_first_page*$100 { !error "main REU seed overlaps DLL cache slots" }
+ !if tail_seed_reu+end_tail_seed-seed_runner > reu_bytes { !error "runner seed exceeds the far-state tail" }
+ !if buffer_ram+max_modules*buffer_bytes > $8000 { !error "DLL buffer pages exceed reserved RAM" }
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -132,16 +132,17 @@
+     jsr peek
+     cmp #'.'
+     beq .qualified
++    cmp #':'
++    beq .assignment
+     cmp #'['
+     beq .indirect_jump
+     cmp #'^'
+-    bne +
++    bne .call_jump
+ .indirect_jump:
+     jmp .indirect
+-+   cmp #':'
+-    beq +
++.call_jump:
+     jmp .call
+-+
++.assignment:
+     jsr select_local_assignment
+     bcs +
+     stx destination
+@@ -172,6 +173,8 @@
+     jmp syntax
+ .borrowed_string:
+     stx destination
++    tay
++    bne .indirect_jump
+ .string:
+     jmp parse_string_assignment
+ .pointer:
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -6,6 +6,9 @@
+     jsr record_term_source
+     jsr lookup_parameter
+     bcs .variable
++    lda parameter_kinds,x
++    cmp #typed_argument_var_word
++    bcs .scalar_reference
+     jsr pointer_parameter_type
+     bcs .invalid
+     jsr mark_pointer_parameter
+@@ -27,8 +30,17 @@
+ .store:
+     ora #$80
+     jsr pointer_operand
++.save:
+     ldx #0
+     jmp save_term
++.scalar_reference:
++    jsr scalar_parameter_type
++    bpl +
++    lda #$40|type_byte
+++   ora #$80
++    jsr mark_pointer_parameter
++    jsr implicit_pointer_operand
++    jmp .save
+ .invalid:
+     jmp pointer_syntax
+ 
+@@ -36,14 +48,15 @@
+     lda var_kinds,x
+     and #signature_type_mask
+     bne pointer_operand
+-pointer_parameter_operand:
+-    jsr require_operand_type
+-    jsr mark_pointer_parameter
+ pointer_operand:
+     stx array_reference_id
+     pha
+     +punctuation '^'
+     pla
++    bne prepare_pointer_operand
++implicit_pointer_operand:
++    stx array_reference_id
++prepare_pointer_operand:
+     pha
+     jsr .arguments
+     pla
+@@ -104,14 +117,19 @@
+     lda actual_signature
+     pha
+     bpl .empty
++    cmp #$c0
++    bcs .boolean
+     and #signature_type_mask
+     jsr parse_array_value
++    jmp .finish
++.boolean:
++    jsr parse_boolean_reference_value
+     jmp .finish
+ .empty:
+     jsr record_zero_argument
+ .finish:
+     pla
+-    and #$7f
++    and #$3f
+     sta actual_signature
+     ldx current_term
+     jmp finish_pointer_gate
+@@ -186,42 +204,6 @@
+ .invalid:
+     jmp pointer_syntax
+ 
+-mark_pointer_parameter:
+-    tay
+-    txa
+-    ora #$80
+-    tax
+-    tya
+-    rts
+-
+-finish_pointer_gate:
+-    lda #4
+-    jsr set_term_arity
+-    jmp finish_reserved_call
+-
+-!zone pointer_parameter_type
+-pointer_parameter_type:
+-    lda parameter_kinds,x
+-    cmp #typed_argument_byte_pointer
+-    bcc .absent
+-    cmp #typed_argument_word_pointer+1
+-    bcs .absent
+-    sec
+-    sbc #typed_argument_byte_pointer-type_byte
+-    clc
+-    rts
+-.absent:
+-    sec
+-    rts
+-
+-signature_pointee:
+-    and #signature_pointer_word
+-    beq +
+-    lda #type_word
+-    rts
+-+   lda #type_byte
+-    rts
+-
+ !zone pointer_call_argument
+ pointer_call_argument:
+     +try_kw key_nil
+@@ -242,6 +224,11 @@
+ .owned:
+     jsr rewind_name
+ .capture:
++    lda #<parse_pointer_term
++    ldy #>parse_pointer_term
++capture_pointer_argument:
++    sta .capture_term+1
++    sty .capture_term+2
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -265,6 +252,7 @@
+     jsr record_zero_argument
+     lda term_count
+     pha
++.capture_term:
+     jsr parse_pointer_term
+     pla
+     tay
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -462,14 +462,7 @@
+     bne .bad_kind
+     beq .kind_done
+ .reference:
+-    jsr declare_reference_type
+-    ldx #typed_argument_string
+-    cmp #signature_array|signature_string
+-    beq .kind_done
+-    ldx #typed_argument_word_array
+-    cmp #signature_array|signature_array_word
+-    beq .kind_done
+-    dex
++    jmp declare_reference_type
+ .kind_done:
+     txa
+     rts
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -16,3 +16,33 @@
+     !word array_initial_work, asm_initializer_reu
+     !byte 1
+     !word $100
++
++phase_transfer_typed_parse = *-phase_transfer_descriptors
++    !word typed_parse_packed_ram
++!if hosted {
++    !word (typed_parse_seed_reu+readyos_tail)&$ffff
++} else {
++    !word typed_parse_seed_reu
++}
++    !byte 0
++    !word typed_parse_head_bytes
++!if hosted {
++    !word typed_parse_packed_ram+typed_parse_head_bytes
++    !word (typed_parse_middle_reu+readyos_tail)&$ffff
++    !byte 0
++    !word typed_parse_middle_bytes
++    !word typed_parse_packed_ram+typed_parse_head_bytes+typed_parse_middle_bytes
++    !word (typed_parse_tail_reu+readyos_tail)&$ffff
++    !byte 0
++    !word typed_parse_tail_bytes
++phase_transfer_typed_parse_shadow = *-phase_transfer_descriptors
++    !word typed_parse_shadow,(typed_parse_seed_reu+readyos_tail)&$ffff
++    !byte 0
++    !word typed_parse_head_bytes
++    !word typed_parse_middle_shadow,(typed_parse_middle_reu+readyos_tail)&$ffff
++    !byte 0
++    !word typed_parse_middle_bytes
++    !word typed_parse_tail_shadow,(typed_parse_tail_reu+readyos_tail)&$ffff
++    !byte 0
++    !word typed_parse_tail_bytes
++}
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -12,6 +12,7 @@
+     ldy #>(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
+     jsr stage_compiler_seeds
+     jsr stage_macro_control_seed
++    jsr stage_typed_parse_seed
+     lda #>library_disk_ram
+     ldy #>(library_disk_limit-library_disk_ram)
+     jsr stage_compiler_seeds
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -250,56 +250,6 @@
+     ldx #0
+     jmp save_term
+ 
+-!zone compiler_argument_word
+-compiler_argument_word:
+-    pha
+-    ldx expression_depth
+-    ldy #4
+-.shift:
+-    lsr compile_arg_high-1,x
+-    ror compile_arg_low-1,x
+-    dey
+-    bne .shift
+-    inc compile_arg_words-1,x
+-    pla
+-    cmp #typed_argument_byte_pointer
+-    bcc .scalar
+-    cmp #typed_argument_byte_array
+-    bcc .pointer
+-    cmp #typed_argument_var_word
+-    bcs .bad
+-    tay
+-    lda legacy_parameter_flag,y
+-    inc compile_arg_words-1,x
+-    jsr parse_array_argument
+-    rts
+-.pointer:
+-    sec
+-    sbc #typed_argument_byte_pointer-type_byte
+-    sta expression_type
+-    jsr pointer_call_argument
+-    rts
+-.scalar:
+-    eor #3
+-    beq .boolean
+-    sta expression_type
+-    jsr argument_expression
+-    jsr finish_array_argument
+-    rts
+-.boolean:
+-    lda term_count
+-    pha
+-    jsr boolean_operand_type
+-    bcs .bad
+-    jsr append_boolean_operand
+-    pla
+-    tay
+-    lda term_count
+-    sta argument_end,y
+-    jmp mark_byte_argument
+-.bad:
+-    jmp syntax
+-
+ !zone record_parameter_kind
+ record_parameter_kind:
+     ldy parameter_grouped
+@@ -311,6 +261,8 @@
+     inc declaration_arity
+     cmp #typed_argument_byte_array
+     bcc +
++    cmp #typed_argument_var_word
++    bcs +
+     inc declaration_arity
+ +   cpy #1
+     bcc .first
+@@ -338,3 +290,65 @@
+     inc header_typed
+     rts
+ 
++; A borrowed assignment can target either a string or a typed scalar.
++!zone lookup_assignment_variable
++lookup_assignment_variable:
++    jsr lookup_parameter
++    bcs .variable
++    lda parameter_kinds,x
++    cmp #typed_argument_var_word
++    bcs .tagged
++    jsr lookup_string_parameter
++    bcs .invalid
++    lda #0
++    rts
++.tagged:
++    jsr mark_pointer_parameter
++    lda #'^'
++    clc
++    rts
++.variable:
++    jmp lookup_variable
++.invalid:
++    jmp syntax_at_name
++
++scalar_reference_operand:
++    jsr scalar_parameter_type
++    jsr require_operand_type
++    and #signature_type_mask
++    jsr mark_pointer_parameter
++    jmp implicit_pointer_operand
++
++
++declare_reference_type:
++    jsr load_typed_parse
++    jmp parse_reference_declaration
++
++!zone pointer_parameter_type
++pointer_parameter_type:
++    lda parameter_kinds,x
++    cmp #typed_argument_byte_pointer
++    bcc .absent
++    cmp #typed_argument_word_pointer+1
++    bcs .absent
++    sec
++    sbc #typed_argument_byte_pointer-type_byte
++    clc
++    rts
++.absent:
++    sec
++    rts
++
++mark_pointer_parameter:
++    tay
++    txa
++    ora #$80
++    tax
++    tya
++    rts
++
++finish_pointer_gate:
++    lda #4
++    jsr set_term_arity
++    jmp finish_reserved_call
++
+--- a/src/sourcepaging.asm
++++ b/src/sourcepaging.asm
+@@ -1,5 +1,7 @@
+ ; Parse and Emit share the upper DLL pairs for their compiler tables.
+ park_compiler_tables:
++    lda #0
++    sta typed_parse_loaded
+     lda #>statement_workspace
+     ldy #>parse_lookup_ram
+     jmp park_execution_range
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -1,20 +1,3 @@
+-!zone declare_reference_type
+-declare_reference_type:
+-    +try_kw key_string
+-    bcs .array
+-    lda #signature_array|signature_string
+-    bne .store
+-.array:
+-    +kw key_array
+-    +kw key_of
+-    jsr scalar_type
+-    lsr
+-    lda #signature_array
+-    bcs .store
+-    ora #signature_array_word
+-.store:
+-    rts
+-
+ ; The caller supplies an initializer cursor and the maximum length.
+ read_string_literal:
+     +punctuation literal_quote
+@@ -260,3 +243,21 @@
+ .syntax:
+     jmp syntax
+ 
++
++!zone parse_boolean_reference_value
++parse_boolean_reference_value:
++    +punctuation ':'
++    +punctuation '='
++reference_boolean_argument:
++    lda term_count
++    pha
++    jsr boolean_operand_type
++    bcs .bad
++    jsr append_boolean_operand
++    pla
++    tay
++    lda term_count
++    sta argument_end,y
++    jmp mark_byte_argument
++.bad:
++    jmp syntax
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -1,14 +1,3 @@
+-lookup_assignment_variable:
+-    jsr lookup_parameter
+-    bcs .variable
+-    jsr lookup_string_parameter
+-    bcs .invalid_parameter
+-    rts
+-.variable:
+-    jmp lookup_variable
+-.invalid_parameter:
+-    jmp syntax_at_name
+-
+ ; The ordinary index modes bypass this dispatch in the wide gate.
+ !zone dispatch_wide_operation
+ dispatch_wide_operation:
+@@ -262,7 +251,11 @@
+     rts
+ 
+ parameter_operand:
+-    jsr pointer_parameter_type
++    lda parameter_kinds,x
++    cmp #typed_argument_var_word
++    bcc +
++    jmp scalar_reference_operand
+++   jsr pointer_parameter_type
+     bcs +
+     jmp pointer_parameter_operand
+ +
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -42,12 +42,14 @@
+ legacy_parameter_flag:
+     !byte 0,0,$ff,$ff,signature_pointer,signature_pointer|signature_pointer_word
+     !byte signature_array,signature_array|signature_array_word,signature_array|signature_string
++    !byte $ff,$ff,$ff
+ header_typed: !byte 0
+ header_by_value: !byte 0
+ header_descriptor: !word 0
+ 
+ scalar_parameter_type:
+     lda parameter_kinds,x
++    and #7
+     eor #3
+     bne +
+     lda #type_boolean
+@@ -59,9 +61,10 @@
+ header_rows = variable_imports+max_vars*17
+ header_low = header_rows
+ header_high = header_low+max_bodies+max_imports
+-body_argument_words = header_high+max_bodies+max_imports
++; The disk walk and launcher only use these CPU rows outside a build.
++body_argument_words = library_stack_names
+ !if typed_body_marker+4*(max_bodies+max_imports-1) > $fc { !error "typed compiler markers exceed one byte" }
+-!if body_argument_words+max_bodies > statement_workspace { !error "typed header records exceed their borrowed pair" }
++!if body_argument_words+max_bodies > module_ram { !error "typed arities exceed shared disk scratch" }
+ 
+ !zone routine_signature
+ alias_signature:
+--- /dev/null
++++ b/src/typedparse.asm
+@@ -0,0 +1,173 @@
++; Each depth saves its remaining logical kinds and consumed physical
++; words. The reserved Link address lanes are idle throughout Parse.
++compile_arg_low = resolved_lo
++compile_arg_high = compile_arg_low+max_expression_depth
++compile_arg_words = compile_arg_high+max_expression_depth
++!if compile_arg_words+max_expression_depth > validation_work { !error "typed call frames overlap registry read scratch" }
++
++!zone compile_typed_arguments
++parse_signature_arguments:
++    jsr enter_expression
++    lda expression_type
++    pha
++    txa
++    pha
++    and #signature_type_mask
++    beq .descriptor
++    txa
++    jsr typed_signature_legacy
++    bcc .decoded
++    jmp syntax
++.descriptor:
++    txa
++    jsr compile_gate_descriptor
++.decoded:
++    ldy expression_depth
++    sta compile_arg_low-1,y
++    txa
++    and #$0f
++    sta compile_arg_high-1,y
++    lda #0
++    sta compile_arg_words-1,y
++    txa
++    jsr compile_typed_result
++    jsr require_operand_type
++    jsr peek
++    cmp #'('
++    beq .open
++    jsr .kind
++    beq .finish
++.bad:
++    jmp syntax
++.open:
++    jsr bump
++    jsr .kind
++    beq .close
++.next:
++    jsr compiler_argument_word
++.following:
++    jsr .kind
++    beq .close
++    +punctuation ','
++    jsr .kind
++    bne .next
++.close:
++    +punctuation ')'
++.finish:
++    ldy expression_depth
++    lda compile_arg_words-1,y
++    ldx current_term
++    jsr set_term_arity
++    dec expression_depth
++    pla
++    sta actual_signature
++    pla
++    sta expression_type
++    rts
++.kind:
++    ldy expression_depth
++    lda compile_arg_low-1,y
++    and #$0f
++    rts
++
++!zone compiler_argument_word
++compiler_argument_word:
++    pha
++    ldx expression_depth
++    ldy #4
++.shift:
++    lsr compile_arg_high-1,x
++    ror compile_arg_low-1,x
++    dey
++    bne .shift
++    inc compile_arg_words-1,x
++    pla
++    cmp #typed_argument_byte_pointer
++    bcc .scalar
++    cmp #typed_argument_byte_array
++    bcc .pointer
++    cmp #typed_argument_var_word
++    bcc +
++    jmp compile_reference_argument
+++   tay
++    lda legacy_parameter_flag,y
++    inc compile_arg_words-1,x
++    jmp parse_array_argument
++.pointer:
++    sec
++    sbc #typed_argument_byte_pointer-type_byte
++    sta expression_type
++    jmp pointer_call_argument
++.scalar:
++    eor #3
++    beq .boolean
++    sta expression_type
++    jsr argument_expression
++    jmp finish_array_argument
++.boolean:
++    jmp reference_boolean_argument
++
++; Evaluate the lvalue once. A forwarded reference already names its owner.
++!zone compile_reference_argument
++compile_reference_argument:
++    sta .kind
++    jsr name
++    jsr lookup_parameter
++    bcs .owned
++    lda parameter_kinds,x
++    cmp .kind
++    bne .bad
++    lda #0
++    jmp reference_parameter_argument
++.owned:
++    jsr lookup_routine_local
++    bcc .bad
++    jsr lookup_unit_variable
++    bcs .bad
++    lda for_controls
++    and slot_bits,x
++    bne .bad
++    ldy .kind
++    lda .variable_kinds-typed_argument_var_word,y
++    cmp var_kinds,x
++    bne .bad
++    stx .address+1
++    lda #<.address
++    ldy #>.address
++    jmp capture_pointer_argument
++.address:
++    lda #0
++    sta value
++    lda #1
++    sta value+1
++    lda #term_variable
++    jmp append_generated_term
++.bad:
++    jmp syntax_at_name
++.variable_kinds:
++    !byte type_word,type_byte,var_boolean|type_byte
++.kind: !byte 0
++
++!zone declare_reference_type
++parse_reference_declaration:
++    +try_kw key_string
++    bcs .try_array
++    lda #typed_argument_string
++    rts
++.try_array:
++    +try_kw key_array
++    bcs .scalar
++    +kw key_of
++    jsr scalar_type
++    clc
++    adc #typed_argument_byte_array-type_byte
++    rts
++.scalar:
++    jsr scalar_kind
++    bmi .boolean
++    eor #3
++    ora #8
++    rts
++.boolean:
++    lda #typed_argument_var_boolean
++    rts
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -90,77 +90,64 @@
+ .default:
+     jmp qualified_call
+ 
+-; Each depth saves its remaining logical kinds and consumed physical
+-; words. The reserved Link address lanes are idle throughout Parse.
+-compile_arg_low = resolved_lo
+-compile_arg_high = compile_arg_low+max_expression_depth
+-compile_arg_words = compile_arg_high+max_expression_depth
+-!if compile_arg_words+max_expression_depth > validation_work { !error "typed call frames overlap registry read scratch" }
+-
+-!zone compile_typed_arguments
+ compile_typed_arguments:
+-    jsr enter_expression
+-    lda expression_type
+-    pha
+-    txa
+-    pha
+-    and #signature_type_mask
+-    beq .descriptor
+-    txa
+-    jsr typed_signature_legacy
+-    bcc .decoded
+-    jmp syntax
+-.descriptor:
+-    txa
+-    jsr compile_gate_descriptor
+-.decoded:
+-    ldy expression_depth
+-    sta compile_arg_low-1,y
+-    txa
+-    and #$0f
+-    sta compile_arg_high-1,y
+-    lda #0
+-    sta compile_arg_words-1,y
+-    txa
+-    jsr compile_typed_result
+-    jsr require_operand_type
+-    jsr peek
+-    cmp #'('
+-    beq .open
+-    jsr .kind
+-    beq .finish
++    jsr load_typed_parse
++    jmp parse_signature_arguments
++
++; Only typed and borrowed-reference calls need this checked overlay.
++; The call metadata stays below it in the same parked execution pair.
++!zone load_typed_parse
++load_typed_parse:
++    ldy typed_parse_loaded
++    bne .ready
++    pha
++    txa
++    pha
++    lda #>extended_ram
++    ldy #>statement_workspace
++    jsr park_execution_range
++    ldx #phase_transfer_typed_parse
++!if hosted {
++    jsr fetch_typed_parse_seed
++    lda #<typed_parse_packed_ram
++    sta dma_c64
++    lda #>typed_parse_packed_ram
++    sta dma_c64+1
++} else {
++    lda #$91
++    jsr transfer_phase_data
++}
++    ldx #>statement_workspace
++    jsr checksum_through_page
++    bne .bad
++    jsr unpack_staged_block
++    inc typed_parse_loaded
++    pla
++    tax
++    pla
++.ready:
++    rts
+ .bad:
+-    jmp syntax
+-.open:
+-    jsr bump
+-    jsr .kind
+-    beq .close
+-.next:
+-    jsr compiler_argument_word
+-.following:
+-    jsr .kind
+-    beq .close
+-    +punctuation ','
+-    jsr .kind
+-    bne .next
+-.close:
+-    +punctuation ')'
+-.finish:
+-    ldy expression_depth
+-    lda compile_arg_words-1,y
+-    ldx current_term
+-    jsr set_term_arity
+-    dec expression_depth
+-    pla
+-    sta actual_signature
+-    pla
+-    sta expression_type
+-    rts
+-.kind:
+-    ldy expression_depth
+-    lda compile_arg_low-1,y
+-    and #$0f
+-    rts
++    lda #err_reu
++    jmp abort
++
++typed_parse_loaded: !byte 0
++
++!if hosted {
++stage_typed_parse_seed:
++    ldx #phase_transfer_typed_parse_shadow
++fetch_typed_parse_seed:
++    jsr .fragment
++    jsr .fragment
++    lda #$91
++    jmp transfer_phase_data
++.fragment:
++    lda #$91
++    jsr transfer_phase_data
++    tya
++    tax
++    rts
++}
+ 
+ ; Names have already been interned and reachability is final. Rewrite
+ ; each temporary gate marker to the next canonical ordinal and append the
+@@ -228,3 +215,8 @@
+     bne .next
+     rts
+ .left: !byte 0
++
++pointer_parameter_operand:
++    jsr require_operand_type
++    jsr mark_pointer_parameter
++    jmp pointer_operand
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -260,6 +260,20 @@
+                     )
+                 else:
+                     seeds += (link_seed,)
++                parse_begin = symbols["seed_typed_parse"] - origin
++                parse_end = symbols["end_typed_parse"] - origin
++                parse_code = raw[parse_begin:parse_end]
++                parse_target = symbols["typed_parse_ram"]
++                parse_input = symbols["typed_parse_packed_ram"]
++                parse_wire = struct.pack("<H", parse_target) + pack_block(parse_code)
++                if check_in_place(parse_wire, parse_input, parse_target) != parse_code:
++                    raise ValueError("Typed Parse tool changes decoded bytes")
++                parse_seed = checked_header(parse_wire, symbols["typed_parse_bytes"], parse_input & 255)
++                parse_head = symbols["typed_parse_head_bytes"]
++                seeds += (parse_seed[:parse_head],)
++                if "typed_parse_middle_bytes" in symbols:
++                    parse_middle = parse_head + symbols["typed_parse_middle_bytes"]
++                    seeds += (parse_seed[parse_head:parse_middle], parse_seed[parse_middle:])
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+@@ -274,7 +288,7 @@
+                 packed.extend(data)
+             continue
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+-                     symbols.get("seed_link_validator")):
++                     symbols.get("seed_link_validator"), symbols.get("seed_typed_parse")):
+             continue                   # Packed directly into REU with the tool seeds.
+         if (start in (symbols.get("seed_app_high"), symbols.get("seed_library"))
+                 and "host_high_seed_reu" in symbols):

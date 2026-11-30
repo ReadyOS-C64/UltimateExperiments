@@ -1,0 +1,480 @@
+--- a/src/arrayinit.asm
++++ b/src/arrayinit.asm
+@@ -14,7 +14,7 @@
+     sta .element+1
+ .next:
+     lda declared_type
+-    jsr write_initializer_scalar
++    jsr write_record_initializer_scalar
+     jsr peek
+     cmp #','
+     bne .close
+@@ -37,18 +37,6 @@
+     +punctuation ')'
+     rts
+ 
+-write_initializer_scalar:
+-    sta literal_type
+-    jsr parse_scalar_value
+-    lda value
+-    jsr array_initializer_put
+-    lda literal_type
+-    cmp #type_word
+-    bne +
+-    lda value+1
+-    jmp array_initializer_put
+-+   rts
+-
+ array_initializer_finish:
+     lda .cursor
+     sta .end
+--- a/src/framerecordcopy.asm
++++ b/src/framerecordcopy.asm
+@@ -29,9 +29,8 @@
+     lda routine_local_record_first,x
+     cmp routine_local_record_first,y
+     bne .bad
+-    lda routine_local_record_end,x
+-    sbc routine_local_record_first,x  ; the matching field start set carry
+-    sta .field_bytes+1
++    lda routine_local_record_slots,x
++    sta .fields
+     txa
+     ora #local_stack_tag
+     sta .source
+@@ -50,11 +49,7 @@
+     jsr finish_statement_terms
+     inc .source
+     inc .target
+-.field_bytes:
+-    lda #0
+-    sec
+-    sbc #record_field_size
+-    sta .field_bytes+1
++    dec .fields
+     bne .field
+     lda #stmt_assign
+     rts
+@@ -84,3 +79,4 @@
+ .source: !byte 0
+ .start: !byte 0
+ .page: !byte 0
++.fields: !byte 0
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -15,20 +15,11 @@
+     bne local_record_syntax
+     lda array_lower
+     sta .field_start
+-    jsr check_flat_record_layout
+     lda array_lower+1
+     sta .field_end
+-    sec
+-    sbc array_lower
+-    ldy #0
+-.count_fields:
+-    iny
+-    sbc #record_field_size
+-    bne .count_fields
+-    sty .fields
+-    tya
+-    asl
+-    sta .field_bytes
++    jsr describe_frame_record
++    stx .width_mask
++    sta .fields
+ 
+     ldx local_group_first
+     txa
+@@ -42,17 +33,18 @@
+     cpx routine_local_count
+     bne .count_slots
+     sta .last_slot
+-    sta .frame_size
+     stx .name_end
+ 
+     lda #0
+-    ldx .field_bytes
++    ldx #2*max_routine_locals
+ .clear:
+     dex
+     sta .initial,x
+     bne .clear
+     jsr .read_initial
+     +punctuation ';'
++    lda .last_slot
++    sta routine_local_count
+ 
+     ; Move from right to left so a widened group cannot overwrite a
+     ; later source name before it has been copied.
+@@ -87,7 +79,11 @@
+     sta routine_local_record_first,x
+     lda .field_end
+     sta routine_local_record_end,x
+-    ldx .fields
++    lda .width_mask
++    sta routine_local_record_widths,x
++    lda .fields
++    sta routine_local_record_slots,x
++    tax
+     dex
+     beq .store_initial
+ .next_blank:
+@@ -103,32 +99,39 @@
+ .store_initial:
+     lda .last_slot
+     asl
+-    sta .slot_bytes
++    sta aux
+     lda active_body
+     asl
+     asl
+     asl
+     asl
+-    ora .slot_bytes
++    ora aux
+     tay
++    lda .width_mask
++    sta aux
++    lda .fields
++    sta aux+1
+     ldx #0
+ .copy_initial:
+     lda .initial,x
+     sta body_local_initials,y
+     iny
+     inx
+-    cpx .field_bytes
++    lda #0
++    lsr aux
++    bcc +
++    lda .initial,x
++    inx
+++   sta body_local_initials,y
++    iny
++    dec aux+1
+     bne .copy_initial
+ 
+     lda .name_end
+     cmp local_group_first
+-    bne .next_record
+-    lda .frame_size
+-    sta routine_local_count
+-    jmp finish_local_group
+-
+-.limit:
+-    jmp limit
++    beq +
++    jmp .next_record
+++   jmp finish_local_group
+ 
+ .read_initial:
+     jsr peek
+@@ -136,58 +139,27 @@
+     bne .done
+     jsr bump
+     +punctuation '('
+-    jsr peek
+-    cmp #')'
+-    beq .close
+-    ldx .field_start
+-    stx .next_field
+-    lda #0
+-    sta .initial_index
+-.value:
+-    lda record_names+8,x
+-    asl
+-    lda #type_byte
+-    bcc +
+-    asl
+-+   sta literal_type
+-    jsr parse_scalar_value
+-    ldx .initial_index
+-    lda value
++    lda #0
++    sta array_initializer_cursor
++    lda #$80
++    sta array_initializer_cursor+1
++    jmp parse_record_initializer
++.done:
++    rts
++
++; Frame declarations stage a packed initializer in the local tool.
++write_frame_record_byte:
++    ldx array_initializer_cursor
+     sta .initial,x
+-    lda value+1
+-    sta .initial+1,x
+-    inx
+-    inx
+-    stx .initial_index
+-    jsr peek
+-    cmp #','
+-    bne .expect_close
+-    lda .next_field
+-    clc
+-    adc #record_field_size
+-    cmp .field_end
+-    bcs .limit
+-    sta .next_field
+-    jsr bump
+-    ldx .next_field
+-    jmp .value
+-.expect_close:
+-    +punctuation ')'
+-.done:
+-    rts
+-.close:
+-    jmp bump
+-
++    inc array_initializer_cursor
++    rts
++
++.width_mask: !byte 0
+ .fields: !byte 0
+-.field_bytes: !byte 0
+ .field_start: !byte 0
+ .field_end: !byte 0
+-.next_field: !byte 0
+-.initial_index: !byte 0
+ .last_slot: !byte 0
+-.frame_size: !byte 0
+ .name_end: !byte 0
+-.slot_bytes: !byte 0
+ .initial: !fill 2*max_routine_locals,0
+ 
+ lookup_frame_record:
+@@ -198,7 +170,6 @@
+     txa
+     ora #local_stack_tag
+     sta array_reference_id
+-    sec
+     rts
+ .missing:
+     clc
+@@ -210,28 +181,33 @@
+     bcs resolve_stack_record_field
+     jmp select_record_field
+ 
+-; The common field lookup leaves the matched row in scan_offset.
+-; Convert its table index to the existing physical stack ordinal.
++; The packed byte projection becomes a stack ordinal.
+ resolve_stack_record_field:
+     jsr record_field_from_local
+     pha
+-    txa
+-    and #max_routine_locals-1
+-    tax
+-    lda scan_offset
+-    sec
+-    sbc routine_local_record_first,x
+-.ordinal:
+-    sbc #record_field_size
+-    bcc .tag
+-    inx
+-    bne .ordinal
+-.tag:
+-    txa
+-    ora #local_stack_tag
++    lda routine_local_record_widths-local_stack_tag,x
++    ldy record_offset
++    jsr frame_record_ordinal
++    txa
++    clc
++    adc array_reference_id
+     tax
+     pla
+-    clc
++    rts
++
++; A contains the width mask, Y is a checked packed leaf offset.
++frame_record_ordinal:
++    ldx #0
++    cpy #0
++    beq .done
++.next:
++    inx
++    lsr
++    bcc +
++    dey
+++   dey
++    bne .next
++.done:
+     rts
+ 
+ !zone read_stack_or_unit_record
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -468,8 +468,10 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34f
+-phase_token_budget = $21f4+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
++; Standalone needs less scanner stock after moving record parsing.
++scanner_seed_reclaim = $40*(1-hosted)
++scanner_token_bytes = $34f-scanner_seed_reclaim
++phase_token_budget = $21f4-scanner_seed_reclaim+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $568
+ asm_layout_token_bytes = $1fa
+ asm_owned_token_bytes = $1a6-13*hosted
+@@ -687,6 +689,9 @@
+ routine_local_packed_base = routine_local_record_end+max_routine_locals
+ routine_local_packed_count = routine_local_packed_base+max_routine_locals
+ routine_packed_bytes = routine_local_packed_count+max_routine_locals
++; Record and packed array descriptors use these lanes for different kinds.
++routine_local_record_widths = routine_local_packed_base
++routine_local_record_slots = routine_local_packed_count
+ packed_frame_reference = 3
+ packed_frame_length_term = 5
+ ; Shape term bit three selects the packed array Run ABI. Bit six is width.
+@@ -802,7 +807,7 @@
+ !if hosted {
+     asm_macro_text_reu = $7000
+ } else {
+-    asm_macro_text_reu = $7300 ; after the expanded Pascal record Parse tool
++    asm_macro_text_reu = $7400 ; after the expanded Pascal record Parse tool
+ }
+ !if public_array_wire {
+     ; Link may nest the legacy validator. Use a separate backup after Emit
+--- a/src/recordlayout.asm
++++ b/src/recordlayout.asm
+@@ -105,23 +105,55 @@
+ .unknown:
+     jmp syntax_at_name
+ 
+-!zone check_flat_record_layout
+-check_flat_record_layout:
+-    ldx array_lower
++; Build a frame mask from the last leaf to the first. Each leaf
++; occupies one slot, even when its packed width is a single byte.
++!zone describe_frame_record
++describe_frame_record:
++    lda #max_routine_locals
++    sta aux+1
++    ldx #0
++    stx aux
++    ldx array_lower+1
++    lda array_lower
++    jsr .rows
++    lda #max_routine_locals
++    sec
++    sbc aux+1
++    ldx aux
++    rts
++.rows:
++    sta .first+1
+ .next:
+-    lda record_names+record_field_child,x
+-    bne .invalid
+     txa
+-    clc
+-    adc #record_field_size
+-    tax
+-    cpx array_lower+1
++    sec
++    sbc #record_field_size
++    tax
++    ldy record_names+record_field_child,x
++    bne .child
++    dec aux+1
++    bmi .limit
++    lda record_names+record_field_offset,x
++    asl
++    rol aux
++.first:
++    cpx #0
+     bne .next
+     rts
+-.invalid:
+-    jmp syntax_at_name
+-
+-
++.child:
++    txa
++    pha
++    lda .first+1
++    pha
++    ldx declaration_shapes,y
++    lda declaration_shapes-1,y
++    jsr .rows
++    pla
++    sta .first+1
++    pla
++    tax
++    jmp .first
++.limit:
++    jmp limit
+ 
+ ; X is the exclusive field-row end. Keep the pointer's nominal ID in Y.
+ !zone packed_record_last_byte
+@@ -166,7 +198,7 @@
+     asl
+     lda #type_byte
+     adc #0
+-    jsr write_initializer_scalar
++    jsr write_record_initializer_scalar
+     jmp .delimiter
+ .child:
+     lda .field
+@@ -216,3 +248,25 @@
+     jmp limit
+ .field: !byte 0
+ .end: !byte 0
++
++write_record_initializer_scalar:
++    sta literal_type
++    jsr parse_scalar_value
++    lda value
++    jsr write_record_initializer_byte
++    lda literal_type
++    cmp #type_word
++    bne +
++    lda value+1
++    jmp write_record_initializer_byte
+++   rts
++
++
++; The high cursor byte doubles as the destination mode. Frame
++; initializers occupy at most sixteen bytes and never advance it.
++write_record_initializer_byte:
++    bit array_initializer_cursor+1
++    bmi .frame_byte
++    jmp array_initializer_put
++.frame_byte:
++    jmp write_frame_record_byte
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -181,26 +181,12 @@
+     lda #frame_record_metadata+frame_record_unpack-1
+ .frame_metadata:
+     sta value+1
+-    txa
+-    and #max_routine_locals-1
+-    tax
+-    lda routine_local_record_first,x
+-    sta .first_field+1
+-    ldy routine_local_record_end,x
+-    lda #0
+-    sta value
+-.field:
+-    lda record_names-2,y
+-    cmp #$80
+-    rol value
+-    tya
+-    sec
+-    sbc #record_field_size
+-    tay
+-    inc value+1
+-.first_field:
+-    cpy #0
+-    bne .field
++    lda routine_local_record_widths-local_stack_tag,x
++    sta value
++    lda routine_local_record_slots-local_stack_tag,x
++    clc
++    adc value+1
++    sta value+1
+     jmp array_literal_argument
+ 
+ .append_frame_address:

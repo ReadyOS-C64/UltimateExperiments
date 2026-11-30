@@ -1,0 +1,230 @@
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -22,18 +22,31 @@
+     jmp record_array_access
+ .whole:
+ parse_packed_record_copy:
++    lda var_kinds,x
++parse_record_pointer_destination:
+     jsr .arguments
+     lda #term_record_copy
+     rts
+ .arguments:
+     stx destination
+-    lda var_kinds,x
+-    and #var_string
+-    sta .indexed
+-    bne .row
++    sta .destination_kind
++    cmp #var_record_pointer
++    beq .pointer
++    cmp #var_record_array|type_byte
++    beq .row
+     lda array_span_by_var,x
+     sta .last
+     lda array_origin_lo,x
++    jmp .identity
++.pointer:
++    jsr .pointer_shape
++    tax
++    lda record_names-1,x
++    cmp #$80
++    and #$7f
++    adc #0
++    sta .last
++    tya
+     jmp .identity
+ .row:
+     jsr record_array_layout_index
+@@ -51,8 +64,10 @@
+     pha
+ 
+     ldx destination
+-    lda .indexed
++    lda .destination_kind
++    cmp #var_record|type_byte
+     beq .unit_destination
++    sta .operand_kind
+     lda #array_record_copy-1
+     jsr .shape
+     jmp .source
+@@ -64,26 +79,42 @@
+     jsr name
+     jsr lookup_parameter
+     bcc .bad
+-    jsr lookup_variable
++    jsr lookup_routine_local
++    bcs .unit_source
++    cmp #var_record_pointer
++    bne .bad
++    jsr mark_frame_pointer
++    bne .pointer_source
++.unit_source:
++    jsr lookup_unit_variable
+     bcs .bad
+     lda var_kinds,x
++    cmp #var_record_pointer
++    beq .pointer_source
+     cmp #var_record_array|type_byte
+     beq .checked_source
+     cmp #var_record|type_byte
+     bne .bad
+-    lda .indexed
++    ldy .destination_kind
++    cpy #var_record|type_byte
+     bne .checked_source
+     jsr check_record_pointer_type
+     lda #0
+     jsr append_owned_aggregate_shape
+     jmp finish_string_arguments
++.pointer_source:
++    stx array_reference_id
++    +punctuation '^'
++    ldx array_reference_id
++    lda #var_record_pointer
+ .checked_source:
++    sta .operand_kind
+     lda #$ff                    ; remove the handle's one-based page
+     jsr .shape
+     jmp finish_string_arguments
+ .bad:
+     jmp syntax_at_name
+-; A checked source address returns zero after either index fails.
++; A checked source address returns zero after either operand fails.
+ ; Its adjusted page $ff fails the copy before destination lookup.
+ .shape:
+     pha
+@@ -93,6 +124,13 @@
+     pla
+     tax
+     pla
++    jsr .bias_argument
++    lda .last
++    sta value
++    lda #0
++    sta value+1
++    jmp array_literal_argument
++.bias_argument:
+     sta value+1
+     lda #0
+     sta value
+@@ -101,29 +139,109 @@
+     jsr array_literal
+     pla
+     tax
+-    jsr end_argument_at_x
+-.length:
+-    lda .last
+-    sta value
+-    lda #0
+-    sta value+1
+-    jmp array_literal_argument
++    jmp end_argument_at_x
+ 
+ .address:
+     lda current_term
+     pha
+     jsr reserve_term
+-    lda var_kinds,x
+-    and #var_string
++    lda .operand_kind
++    lsr                          ; pointers are words, arena records use byte storage
++    bcc .pointer_address
++    and #var_string/2
+     bne .row_address
+     stx array_reference_id
+     jsr take_record_pointer
+     bne .save
+ .row_address:
+     jsr record_array_pointer_operand
++    bne .save
++.pointer_address:
++    jsr .pointer_gate
++    lda #term_pointer_read
+ .save:
+     ldx #0
+     jmp save_term
+ 
+-.indexed: !byte 0
++; ReadXW checks the private handle as an index into the 512-byte arena.
++; Returning a checked address also propagates an earlier operand failure.
++.pointer_gate:
++    jsr .pointer_shape
++    tya
++    jsr check_record_type_id
++    txa
++    pha
++    lda #array_element_address
++    sta value+1
++    lda #0
++    sta value
++    jsr array_literal_argument
++    lda #$ff
++    sta value
++    lda #1
++    sta value+1
++    jsr array_literal_argument
++    pla
++    ldx term_count
++    stx .index_term
++    cmp #pointer_frame_tag
++    bcc +
++    eor #pointer_frame_tag|local_stack_tag
+++   jsr append_variable_term
++    ldx .index_term
++    lda #$ff
++    jsr .bias_argument
++    jsr record_zero_argument
++    ldy #17*8                    ; Array.ReadXW
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    lda #4*4|type_word
++    sta actual_signature
++    ldx current_term
++    jmp finish_pointer_gate
++
++; The last field descriptor supplies the packed size, including a word's
++; high byte. Keep tagged frame IDs intact for subsequent term emission.
++.pointer_shape:
++    cpx #pointer_frame_tag
++    bcc .unit_shape
++    txa
++    and #max_routine_locals-1
++    tay
++    lda routine_local_record_end,y
++    pha
++    lda routine_local_record_first,y
++    tay
++    pla
++    rts
++.unit_shape:
++    ldy array_origin_lo,x
++    lda array_origin_hi,x
++    rts
++
++.destination_kind: !byte 0
++.operand_kind: !byte 0
+ .last: !byte 0
++.index_term: !byte 0
++
++!zone parse_record_pointer_store
++parse_record_pointer_store:
++    bpl .original
++    stx array_reference_id
++    +punctuation '^'
++    jsr peek
++    ldx array_reference_id
++    cmp #'.'
++    beq .field
++    lda #var_record_pointer
++    jmp parse_record_pointer_destination
++.field:
++    lda #$80
++    jmp parse_record_pointer_after_caret
++.original:
++    jmp parse_record_pointer_access
++

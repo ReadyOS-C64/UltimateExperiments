@@ -1,0 +1,686 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -99,6 +99,9 @@
+     lda #$90
+     ldx #phase_transfer_shell_snapshot
+     jsr transfer_phase_data
++    lda #$90
++    ldx #dispatch_snapshot
++    jsr transfer_dispatch_data
+ }
+     lda #$90
+     ldx #phase_transfer_resident_snapshot
+--- a/src/checksumseedloop.asm
++++ b/src/checksumseedloop.asm
+@@ -1,7 +1,3 @@
+-checksum_staged_seed:
+-    ldx #>declaration_names
+-    jmp checksum_through_page
+-
+ !zone checksum_seed_loop
+ checksum_seed_loop:
+     ldy dma_c64
+--- /dev/null
++++ b/src/finishlength.asm
+@@ -0,0 +1,17 @@
++; A single literal already left its decoded count in value. Reclaim
++; its term and give the ordinary arithmetic parser a literal result.
++!zone finish_length_expression
++finish_length_expression:
++    ldx current_term
++    inx
++    inx
++    cpx term_count
++    bne .group
++    dex
++    lda term_kind,x
++    bne .group
++    stx term_count
++    rts
++.group:
++    lda #term_group
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -100,20 +100,20 @@
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $573d
+-    host_high_token_bytes = $4b7
++    host_high_stage = $573c
++    host_high_token_bytes = $4b8
+     link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a0
++    host_mid_token_bytes = $6a1
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $684
++    host_banked_token_bytes = $685
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $105
++    asm_typed_banked_bytes = $104
+     host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+     !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+@@ -363,6 +363,7 @@
+         ora #type_word
+     }
+ }
++type_length_expression = $40|type_word
+ boolean_type_flag = $80
+ type_boolean = boolean_type_flag|type_byte
+ constant_boolean = boolean_type_flag
+@@ -438,7 +439,8 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $351-7*public_pointer_var_calls
++scanner_token_bytes = $352-7*public_pointer_var_calls
++emit_tail_bytes = 48
+ phase_token_budget = $21f4+2*bare_pointer_calls+9-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+@@ -892,9 +894,17 @@
+ }
+ 
+ !source "src/linkstate.asm"
++!source "src/storepointer.asm"
++store_near_pointer_bytes = *-store_near_pointer
++checksum_staged_seed:
++    ldx #>declaration_names
++    jmp checksum_through_page
++; Assembly validation can overwrite the Pascal pointer-tool loan.
++!source "src/emitfailure.asm"
+ !if (hosted & public_pointer_use) = 0 { !source "src/scannerload.asm" }
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
++!source "src/readyos_cold.asm"
+ !source "src/bootstrap_unpack.asm"
+ !source "src/bootstrap.asm"
+ boot_stream:
+@@ -1269,7 +1279,8 @@
+     !source "src/objectio.asm"
+     !source "src/libraryframe.asm"
+     !source "src/arraypublish.asm"
+-    !source "src/storepointer.asm"
++    ; Leave the reader loan's upper boundary at the same address.
++    !fill store_near_pointer_bytes,0
+     !if public_pointer_use { !source "src/sparseinitial.asm" }
+ }
+ end_library_seed:
+@@ -1464,7 +1475,7 @@
+     !source "src/booleanconstants.asm"
+     !source "src/conditionwidth.asm"
+     !source "src/checksumseedloop.asm"
+-    !source "src/compilecandidate.asm"
++    !source "src/finishlength.asm"
+ }
+ end_app_high:
+ seed_term_archive:
+@@ -1535,7 +1546,7 @@
+ !if record_init_helpers_ram+record_init_helpers_size > extended_end { !error "declaration helpers exceed their borrowed page" }
+ !if compiler_key_ram+end_compiler_keys-seed_compiler_keys > initial_work { !error "compiler key code overlaps initializer storage" }
+ 
+-!if end_placement-seed_placement > $ff { !error "placement code exceeds its CPU page" }
++!if end_placement-seed_placement > $100 { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+@@ -1783,10 +1794,6 @@
+     !pseudopc emitter_imports {
+         !source "src/privatepointerresult.asm"
+         !source "src/publicpointercall.asm"
+-        !if public_pointer_use {
+-            !if * < emitter_imports+max_imports*17 { !error "Emit errors overlap the import table" }
+-            !source "src/emitfailure.asm"
+-        }
+     }
+ end_public_pointer_tool:
+     !if emitter_imports+end_public_pointer_tool-seed_public_pointer_tool > parse_lookup_ram { !error "pointer tool overlaps Parse lookup code" }
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -458,11 +458,14 @@
+ 
+ !zone parse_expression
+ parse_expression:
++    bit expression_type
++    bvs .sum
+     jsr peek
+     cmp #'-'
+     beq .subtract
+     cmp #'+'
+     beq .add
++.sum:
+     lda #0
+ .next:
+     jsr parse_product
+@@ -474,6 +477,8 @@
+     lda #0
+     beq .operator
+ .subtract:
++    bit expression_type
++    bvs .done
+     lda #term_subtract
+ .operator:
+     pha
+--- a/src/parsehelpers.asm
++++ b/src/parsehelpers.asm
+@@ -3,6 +3,10 @@
+ ; Return the first non-product token to the enclosing sum.
+ !zone parse_product
+ parse_product:
++    bit expression_type
++    bvc .numeric
++    jmp parse_length_factor
++.numeric:
+     pha
+     tax
+     lda term_count
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -653,6 +653,8 @@
+ +
+     cmp #'('
+     beq .group
++    bit expression_type
++    bvs .length
+     cmp #literal_quote
+     beq .character
+     cmp #'$'
+@@ -709,12 +711,11 @@
+     tax
+     tya
+     jmp save_term
++.length:
++    jsr parse_length_operand
++    jmp .save_kind
+ .group:
+-    jsr enter_expression
+-    jsr bump
+-    jsr parse_expression
+-    +punctuation ')'
+-    dec expression_depth
++    jsr parse_parenthesized_expression
+     lda constant_expression
+     beq .group_term
+     lda current_term
+@@ -950,14 +951,29 @@
+ +
+     jmp syntax
+ 
+-parse_literal_length:
+-    jsr count_string_literal
+-    pha
++; Parse string-only sums with the existing expression grouping. Each leaf
++; produces its word length without copying the string to a temporary.
++!zone parse_string_length
++parse_string_length:
++    lda #type_word
++    jsr require_operand_type
++    lda #type_length_expression
++    sta expression_type
++    jsr parse_parenthesized_expression
++    lda #type_word
++    sta expression_type
++    jmp finish_length_expression
++
++parse_length_factor:
++    jsr term
++    jmp peek
++
++parse_parenthesized_expression:
++    jsr enter_expression
++    +punctuation '('
++    jsr parse_expression
+     +punctuation ')'
+-    pla
+-    sta value
+-    lda #0
+-    sta value+1
++    dec expression_depth
+     rts
+ 
+ ; Arguments follow the call term. Store each end at that argument's
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -1,18 +1,10 @@
+-; Only the lower initializer page overlaps the assembler Layout input.
+-asm_transfer_initializer:
+-    ldx #phase_transfer_asm_initializer
+-    ; fall through to the shared DMA setup
+-
+-; Ctrl-L can stage a parent in the two CPU pages occupied by typed tools.
+-; Macro expansion has returned before this disk-only loan is acquired.
+-!zone transfer_phase_data
+-transfer_phase_data:
++!macro transfer_descriptors .table {
+     pha
+     txa
+     tay
+     ldx #0
+ .next:
+-    lda phase_transfer_descriptors,y
++    lda .table,y
+     sta dma_c64,x
+     iny
+     inx
+@@ -28,9 +20,36 @@
+     bcc .next
+     pla
+     jmp dma
++}
++
++; Only the lower initializer page overlaps the assembler Layout input.
++asm_transfer_initializer:
++    ldx #phase_transfer_asm_initializer
++    ; fall through to the shared DMA setup
++
++; Ctrl-L can stage a parent in the two CPU pages occupied by typed tools.
++; Macro expansion has returned before this disk-only loan is acquired.
++!zone transfer_phase_data
++transfer_phase_data:
++    +transfer_descriptors phase_transfer_descriptors
+ 
+ !if host_resident_snapshot {
+ read_phase_data:
+     lda #$91
+     bne transfer_phase_data
+ }
++
++!zone read_dispatch_data
++read_dispatch_data:
++    lda #$91
++    bne transfer_dispatch_data
++transfer_dispatch_data:
++    +transfer_descriptors dispatch_descriptors
++
++dispatch_descriptors:
++dispatch_snapshot = *-dispatch_descriptors
++    !word host_dispatch_begin,host_dispatch_begin-$1000,host_dispatch_end-host_dispatch_begin
++dispatch_restore = *-dispatch_descriptors
++    !word host_resident_stage,host_dispatch_begin-$1000,host_dispatch_token_bytes
++dispatch_emit_tail = *-dispatch_descriptors
++    !word emit_packed_end-emit_tail_bytes,emit_tail_reu,emit_tail_bytes
+--- /dev/null
++++ b/src/readyos_cold.asm
+@@ -0,0 +1,82 @@
++; This entry is used before the launcher resume cookie is set.
++; Cold start. Round trip the last reserved byte and restore it afterward.
++!zone cold_start
++runtime_init:
++    lda #<reu_probe
++    sta dma_c64
++    lda #>reu_probe
++    sta dma_c64+1
++    lda #$ff
++    sta dma_reu
++    lda host_reu_page
++    clc
++    adc #>(reu_bytes-1)
++    sta dma_reu+1
++    lda host_reu_bank
++    sta dma_reu+2
++    lda #0
++    sta dma_len+1
++    lda #1
++    sta dma_len
++    lda #$91
++    jsr dma
++    lda reu_probe
++    sta reu_probe_original
++    eor #$ff
++    sta reu_probe_expected
++    sta reu_probe
++    lda #$90
++    jsr dma
++    lda reu_probe_original
++    sta reu_probe
++    lda #$91
++    jsr dma
++    lda reu_probe
++    cmp reu_probe_expected
++    php
++    lda reu_probe_original
++    sta reu_probe
++    lda #$90
++    jsr dma
++    plp
++    beq .present
++    lda #err_reu
++    jmp fail
++.present:
++!if hosted = 0 {
++    lda standalone_seeded
++    bne .seeded
++}
++!if host_seed_file {
++    jmp seed_file_init
++runtime_init_seeded:
++} else {
++    jsr seed_runtime
++}
++!if hosted = 0 {
++    inc standalone_seeded
++.seeded:
++}
++    lda #$ff
++    sta active_overlay
++    sta current_slot
++    sta buffer_owner
++    jsr park_library
++    lda #0
++    sta module_count
++    sta module_slots
++    ldx #max_modules-1
++-   sta module_extensions,x
++    sta module_compact_size,x
++    sta module_deps,x
++    dex
++    bpl -
++    sta active_providers
++    sta active_heap_providers
++    jsr reset_heap
++    jsr reset_source_buffer
++    sta last_error
++    sta link_error_name
++    clc
++    rts
++
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -20,7 +20,7 @@
+     tya
+     tax
+     jsr read_phase_data
+-    jmp host_leave
++    jmp stage_dispatch_and_leave
+ } else {
+     !if host_resident_snapshot {
+         jmp stage_resident_and_leave
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -16,6 +16,9 @@
+     tax
+     cpx #phase_transfer_resident_restore_end
+     bcc .next
++    ldx #dispatch_restore
++    jsr read_dispatch_data
++    jsr unpack_staged_block
+ } else {
+     jsr read_phase_data
+     jsr unpack_staged_block
+@@ -71,3 +74,8 @@
+     sty dma_len+1
+     lda #$91
+     jmp dma
++
++stage_dispatch_and_leave:
++    ldx #dispatch_snapshot
++    jsr read_dispatch_data
++    jmp host_leave
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -1,3 +1,9 @@
++; Cold boot and resume restore the dispatcher from its own packed
++; shadow. Emit uses the bytes after that packet for its final tokens.
++host_dispatch_token_bytes = host_dispatch_end-host_dispatch_begin-emit_tail_bytes
++emit_tail_reu = host_dispatch_begin-$1000+host_dispatch_token_bytes
++!if host_dispatch_end > host_resident_begin { !error "dispatcher overlaps resident snapshot" }
++
+ ; The snapshot holds a packed copy of these resident routines. Their
+ ; work variables are local to a Build, Run, or Disk operation.
+ !if public_array_wire {
+@@ -5,8 +11,8 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cd0
+-                    host_resident_tail_bytes = $d30
++                    host_resident_head_bytes = $cd1
++                    host_resident_tail_bytes = $d2f
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+                     host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2
+                     !if intern_typed_imports {
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -1,3 +1,4 @@
++host_dispatch_begin:
+ ; public build_current: parse -> emit canonical code -> link and publish.
+ ; Carry set on failure, status and error_at exposed to the host.
+ !zone build_phase
+@@ -229,17 +230,18 @@
+     jsr overlay_cache_descriptor
+     jmp load_window
+ .packed:
+-    jsr overlay_descriptor
++    cpx #phase_emit
++    bne +
++    ldx #dispatch_emit_tail
++    jsr read_dispatch_data
++    ldx #phase_emit
+++   jsr overlay_descriptor
+     lda overlay_staging_lo,x
+     sta dma_c64
+     lda overlay_staging_hi,x
+     sta dma_c64+1
+     jsr fetch_overlay
+     jmp compiler_unpack
+-; The packer fills the staged address, REU offset and size of the four phases.
+-overlay_staging_lo: !fill phase_count,0
+-overlay_staging_hi: !fill phase_count,0
+-
+ ; The extra compiler extent belongs to this app on either target.
+ !zone overlay_cache_descriptor
+ overlay_cache_descriptor:
+@@ -327,86 +329,11 @@
+     sta dma_len+1
+     rts
+ 
+-; Cold start. Round trip the last reserved byte and restore it afterward.
+-!zone cold_start
+-runtime_init:
+-    lda #<reu_probe
+-    sta dma_c64
+-    lda #>reu_probe
+-    sta dma_c64+1
+-    lda #$ff
+-    sta dma_reu
+-    lda host_reu_page
+-    clc
+-    adc #>(reu_bytes-1)
+-    sta dma_reu+1
+-    lda host_reu_bank
+-    sta dma_reu+2
+-    lda #0
+-    sta dma_len+1
+-    lda #1
+-    sta dma_len
+-    lda #$91
+-    jsr dma
+-    lda reu_probe
+-    sta reu_probe_original
+-    eor #$ff
+-    sta reu_probe_expected
+-    sta reu_probe
+-    lda #$90
+-    jsr dma
+-    lda reu_probe_original
+-    sta reu_probe
+-    lda #$91
+-    jsr dma
+-    lda reu_probe
+-    cmp reu_probe_expected
+-    php
+-    lda reu_probe_original
+-    sta reu_probe
+-    lda #$90
+-    jsr dma
+-    plp
+-    beq .present
+-    lda #err_reu
+-    jmp fail
+-.present:
+-!if hosted = 0 {
+-    lda standalone_seeded
+-    bne .seeded
+-}
+-!if host_seed_file {
+-    jmp seed_file_init
+-runtime_init_seeded:
+-} else {
+-    jsr seed_runtime
+-}
+-!if hosted = 0 {
+-    inc standalone_seeded
+-.seeded:
+-}
+-    lda #$ff
+-    sta active_overlay
+-    sta current_slot
+-    sta buffer_owner
+-    jsr park_library
+-    lda #0
+-    sta module_count
+-    sta module_slots
+-    ldx #max_modules-1
+--   sta module_extensions,x
+-    sta module_compact_size,x
+-    sta module_deps,x
+-    dex
+-    bpl -
+-    sta active_providers
+-    sta active_heap_providers
+-    jsr reset_heap
+-    jsr reset_source_buffer
+-    sta last_error
+-    sta link_error_name
+-    clc
+-    rts
++!source "src/compilecandidate.asm"
++host_dispatch_end:
++; The packer fills the staged address, REU offset and size of the four phases.
++overlay_staging_lo: !fill phase_count,0
++overlay_staging_hi: !fill phase_count,0
+ 
+ ; Immediate transfers, no REU IRQs. Protect the descriptor from CPU IRQs.
+ ; Fixed-address fills restore increment mode before restoring P.
+--- a/src/scanexpect.asm
++++ b/src/scanexpect.asm
+@@ -15,15 +15,6 @@
+     jmp syntax
+ +   rts
+ 
+-; A failed constant lookup restores the two saved source coordinates.
+-rewind_constant_name:
+-    pla
+-    sta source_read+2
+-    pla
+-    sta cursor
+-    sec
+-    rts
+-
+ rewind_name:
+     lda name_source
+     sta cursor
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -32,22 +32,22 @@
+ .limit:
+     jmp limit
+ 
+-; Length uses the ordinary wide byte read for the header at offset zero.
+-; That provider also returns X=0, making the result a word in expressions.
+-!zone parse_string_length
+-parse_string_length:
+-    lda #type_word
+-    jsr require_operand_type
+-    +punctuation '('
+-    jsr peek
++!zone parse_length_operand
++; Literal lengths are folded. Named lengths use Array.ReadXB at index zero.
++parse_length_operand:
+     cmp #literal_quote
+-    bne +
+-    jmp parse_literal_length
+-+   jsr name
++    bne .named
++    jsr count_string_literal
++    sta value
++    lda #0
++    sta value+1
++    rts
++.named:
++    jsr name
++    jsr record_term_source
+     jsr lookup_string_target
+     bcs .syntax
+     stx array_reference_id
+-    +punctuation ')'
+     ldy #16*8                      ; Array.ReadXB
+     jsr reserve_array_key
+     tax
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -101,11 +101,18 @@
+ 
+     window = symbols["window"]
+     phases = bytearray()
++    emit_tail = b""
+     for name, begin, end in (("edit", 0, parser_start), ("parse", parser_start, emitter_start),
+                              ("emit", emitter_start, disk_start)):
+         tokens, stage = pack_phase(name, [(window, data[begin:end])])
+         if name == "edit" and start + len(tokens) > symbols["compiler_key_ram"]:
+             raise ValueError("Packed editor boot input overlaps installed compiler helpers")
++        if name == "emit" and symbols.get("emit_tail_bytes"):
++            length = symbols["emit_tail_bytes"]
++            if not 0 < length < len(tokens):
++                raise ValueError("Emit tail must be a proper suffix of the overlay")
++            emit_tail = tokens[-length:]
++            tokens = tokens[:-length]
+         placements[symbols[f"phase_{name}"]] = stage, len(phases), len(tokens)
+         phases.extend(tokens)
+     budget = symbols["phase_token_budget"]
+@@ -190,7 +197,7 @@
+              macro + link_fragments.get("macro", b""),
+              macro_map + link_fragments.get("map", b""),
+              validation + link_fragments.get("validate", b""), control, typed)
+-    return seeds, placements, support[symbols["run_support_head_bytes"]:], typed_tail
++    return seeds, placements, support[symbols["run_support_head_bytes"]:], typed_tail, emit_tail
+ 
+ 
+ def pack_boot(raw, symbols, *, seed_file=None):
+@@ -373,7 +380,7 @@
+                     compare_head = compare_seed[:head_bytes]
+                     compare_tail = compare_seed[head_bytes:]
+                 resident_compare_tail = symbols.get("pointer_postfix", 0)
+-                seeds, placements, run_support_tail, typed_tail = pack_main_seed(data, start, symbols, raw[control_start:control_end],
++                seeds, placements, run_support_tail, typed_tail, emit_tail = pack_main_seed(data, start, symbols, raw[control_start:control_end],
+                                                    raw[typed_start:typed_end], link_fragments,
+                                                    b"" if resident_compare_tail else compare_tail)
+                 if typed_tail:
+@@ -500,6 +507,19 @@
+                 for phase, (destination, offset, length) in placements.items():
+                     for field, value in (("staging", destination), ("offsets", offset), ("sizes", length)):
+                         patch_word(f"overlay_{field}", phase, value)
++                if emit_tail:
++                    begin, end = symbols["host_dispatch_begin"], symbols["host_dispatch_end"]
++                    reserve = symbols["host_dispatch_token_bytes"]
++                    if not symbols["host_shell_end"] <= begin < end <= symbols["host_resident_begin"]:
++                        raise ValueError("Dispatcher shadow overlaps another resident packet")
++                    if reserve + len(emit_tail) != end - begin:
++                        raise ValueError("Invalid Build and Run dispatcher snapshot bounds")
++                    code = raw[begin - origin:end - origin]
++                    wire = struct.pack("<H", begin) + pack_block(code)
++                    if unpack_stream_block(wire, 2) != (code, len(wire)):
++                        raise ValueError("Packed dispatcher changes decoded bytes")
++                    packet = checked_header(wire, reserve, symbols["host_resident_stage"] & 255)
++                    packed[begin - origin:end - origin] = packet + emit_tail
+                 for seed_index, seed in enumerate(seeds):
+                     patch_word("boot_seed_source", seed_index, origin + len(packed))
+                     patch_word("boot_seed_length", seed_index, len(seed))

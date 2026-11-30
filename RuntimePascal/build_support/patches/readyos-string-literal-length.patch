@@ -1,0 +1,141 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -71,7 +71,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $66+2*public_array_native
++    asm_typed_parse_bytes = $63+2*public_array_native
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -105,15 +105,15 @@
+     link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a0+intern_typed_imports
++    host_mid_token_bytes = $6a0
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $686
++    host_banked_token_bytes = $684
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $103
++    asm_typed_banked_bytes = $105
+     host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+     !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+@@ -388,7 +388,7 @@
+ heap_code_pages = 2
+ heap_token_bytes = $159
+ buffer_token_bytes = $b1+2*hosted
+-run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls
++run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls-9
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -438,8 +438,8 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34f-7*public_pointer_var_calls
+-phase_token_budget = $21f4+2*bare_pointer_calls-scanner_token_bytes-asm_opcode_token_bytes
++scanner_token_bytes = $351-7*public_pointer_var_calls
++phase_token_budget = $21f4+2*bare_pointer_calls+9-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-13*hosted
+--- a/src/parsebool.asm
++++ b/src/parsebool.asm
+@@ -172,21 +172,23 @@
+     sta cursor
+     rts
+ 
+-; Return 1 for a character token and 2 for empty or longer text.
++; Share the decoded length with the parser for Length('...').
+ !zone skip_string_literal
+ skip_string_literal:
+-    jsr bump
+-    ldx #0
+-.next:
+-    jsr read_string_character
+-    bcs .done
+-    cpx #2
+-    beq .next
+-    inx
+-    bne .next
+-.done:
+-    txa
++    jsr count_string_literal
+     cmp #1
+     beq +
+     lda #2
+ +   rts
++count_string_literal:
++    jsr bump
++    ldx #0
++.next:
++    jsr read_initializer_character
++    bcs .done
++    inx
++    bne .next
++    jmp limit
++.done:
++    txa
++    rts
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -950,6 +950,16 @@
+ +
+     jmp syntax
+ 
++parse_literal_length:
++    jsr count_string_literal
++    pha
++    +punctuation ')'
++    pla
++    sta value
++    lda #0
++    sta value+1
++    rts
++
+ ; Arguments follow the call term. Store each end at that argument's
+ ; first term. An inner call's arguments start on later terms.
+ !zone call_arguments
+@@ -1047,7 +1057,8 @@
+ local_group_first = parameter_grouped+1
+ local_group_type = local_group_first+1
+ parameter_slots = local_group_type+1
+-parser_scratch_end = parameter_slots+max_args
++string_character_source = parameter_slots+max_args
++parser_scratch_end = string_character_source+1
+ 
+ !source "src/parsebool.asm"
+ 
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -39,7 +39,11 @@
+     lda #type_word
+     jsr require_operand_type
+     +punctuation '('
+-    jsr name
++    jsr peek
++    cmp #literal_quote
++    bne +
++    jmp parse_literal_length
+++   jsr name
+     jsr lookup_string_target
+     bcs .syntax
+     stx array_reference_id
+@@ -206,8 +210,6 @@
+     sta term_flags,x
+     jmp finish_string_arguments
+ 
+-string_character_source: !byte 0
+-
+ !zone parse_string_operand
+ save_string_operand_shape:
+     txa

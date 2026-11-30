@@ -1,0 +1,41 @@
+--- a/src/asmencode.asm
++++ b/src/asmencode.asm
+@@ -25,8 +25,12 @@
+     ldx asm_pass
+     bne +
+     sta asm_label_count
+ +   lda #>object
+-    sta put_byte+2
++!if hosted {
++    jsr load_indexed_emit
++} else {
++    jsr indexed_emit_begin
++}
+     lda #$ff
+     sta asm_page
+ .body:
+@@ -39,21 +43,23 @@
+     bne .source
+ .export:
+     ldy export_offset
++    beq .entry_ready             ; catalog emission sets the first entry to zero
+     lda scratch_offset
+     sta exports+9,y
++.entry_ready:
+     lda exports+8,y
+     jsr use_call_signature
+     lda exports+8,y
+     and #signature_type_mask
+     cmp #type_procedure
+     bne +
+     jsr use_procedures
+ +   ldx body_index
+     lda code_page
+     beq +
+     lda slot_bits,x
+     ora m_entry_pages
+     sta m_entry_pages
+-+   lda export_offset
+++   tya                          ; the signature helpers preserve Y
+     clc
+     adc #10

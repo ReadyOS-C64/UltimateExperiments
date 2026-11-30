@@ -1,0 +1,1046 @@
+--- /dev/null
++++ b/src/appendpointerhandle.asm
+@@ -0,0 +1,46 @@
++!zone append_pointer_handle
++append_pointer_handle:
++    cmp #local_stack_tag
++    bcs .frame
++    cmp #pointer_record_parameter_tag
++    bcc .unit
++    cmp #pointer_record_parameter_tag+2*max_args
++    bcs .plain
++    ldy #var_record_pointer
++    bne .check
++.unit:
++    cmp #max_vars
++    bcs .plain
++    tax
++    ldy var_kinds,x
++    jmp .check
++.frame:
++    tay
++    and #max_routine_locals-1
++    tax
++    tya
++    ldy routine_local_types,x
++.check:
++    cpy #var_record_pointer
++    bne .plain
++    ldy record_offset
++    bne .projection
++    cmp #pointer_record_parameter_tag
++    bcc .plain
++    cmp #pointer_record_parameter_tag+2*max_args
++    bcs .plain
++    and #7
++    sta value
++    lda #0
++    sta value+1
++    jmp reference_parameter_term
++.projection:
++    sta value
++    tya
++    ora #record_pointer_projection
++    sta value+1
++    lda #term_variable
++    jmp append_generated_term
++.plain:
++    jmp append_variable_term
++
+--- a/src/arrayimage.asm
++++ b/src/arrayimage.asm
+@@ -127,16 +127,3 @@
+ array_image_start: !word 0
+ array_image_length: !word 0
+ 
+-; The lookahead also scans ordinary character literals, which retain
+-; their existing rules. Stored strings accept printable bytes only.
+-!zone read_initializer_character
+-read_initializer_character:
+-    jsr read_string_character
+-    bcs +
+-    cmp #32
+-    bcc .invalid
+-    clc
+-+   rts
+-.invalid:
+-    jmp syntax
+-
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -108,27 +108,27 @@
+     jsr unpack_block
+     jsr unpack_block             ; upper Array and declaration helper staging
+     jsr unpack_block             ; restore the packed resident linker
++}
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_arena
++    jsr transfer_phase_data
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_packed
++    jsr transfer_phase_data
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_strings
++    jsr transfer_phase_data
++!if hosted = 0 {
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_array_var
++    jsr transfer_phase_data
+ !if pointer_postfix {
+-    jsr unpack_block
+-}
+-}
+-    jsr unpack_block
+-    lda #$90
+-    ldx #phase_transfer_frame_arena
+-    jsr transfer_phase_data
+-    jsr unpack_block
+-    lda #$90
+-    ldx #phase_transfer_frame_packed
+-    jsr transfer_phase_data
+-    jsr unpack_block
+-    lda #$90
+-    ldx #phase_transfer_frame_strings
+-    jsr transfer_phase_data
+-!if hosted = 0 {
+-    jsr unpack_block
+-    lda #$90
+-    ldx #phase_transfer_frame_array_var
+-    jsr transfer_phase_data
++    jsr unpack_block             ; stage high flow after the earlier input is spent
++}
+ }
+     ; Install the staged helper pages before the final record decode.
+     lda #>boot_upper_stage
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -15,7 +15,7 @@
+     beq .call_width
+     jsr lookup_parameter
+     bcs .variable
+-    jsr reference_parameter_type
++    jsr record_parameter_width
+     bcc .known
+ .word:
+     lda #type_word
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -13,7 +13,15 @@
+ .ready:
+     lda #$92
+     jsr transfer_local_record_tool
++    jsr swap_record_parameter_tool
++    jsr swap_record_parameter_gate
+     jsr parse_loaded
++    php
++    pha
++    jsr swap_record_parameter_gate
++    jsr swap_record_parameter_tool
++    pla
++    plp
+     bcs .restore
+     lda assembly_source
+     beq .pascal
+@@ -36,4 +44,9 @@
+     ldx #phase_transfer_local_records
+     jmp transfer_phase_data
+ 
++swap_record_parameter_tool:
++    ldx #phase_transfer_record_parameter
++    lda #$92
++    jmp transfer_phase_data
++
+ record_stock_loaded: !byte 0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -566,6 +566,7 @@
+ buffer_ram = $7000
+ local_record_kind = var_array
+ local_record_tool_ram = buffer_ram
++record_parameter_tool_reu = standalone_library_reu ; the cold copy has already been decoded
+ local_record_tool_reu = $6600  ; bank one, between macro libraries and text
+ buffer_pages = 2
+ buffer_bytes = buffer_pages*$100
+@@ -1886,7 +1887,6 @@
+ 
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpointeremit.asm"
+-    !source "src/pointerlocaltarget.asm"
+     !source "src/localrecordloan.asm"
+ fixup_id:
+     stx term_offset
+@@ -1919,12 +1919,31 @@
+ ; record stock. Only a complete, verified file can replace that page.
+ record_loader_ram = load_stage+$100
+ record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
++record_parameter_pages = 3
++record_file_pages = record_stock_pages+record_parameter_pages
+ seed_record_stock_loader:
+ !pseudopc record_loader_ram {
+     !source "src/recordstockloader.asm"
+ }
+ end_record_stock_loader:
++seed_record_parameter_tool:
++!pseudopc array_image_ram {
++    !source "src/recordparameters.asm"
++    !source "src/appendpointerhandle.asm"
++    !source "src/pointerlocaltarget.asm"
++    !if * > array_upper_ram { !error "record parameter compiler overlaps the source aperture" }
++    !fill array_upper_ram-*,0
++}
++!pseudopc array_gate_ram {
++    !source "src/recordparametergate.asm"
++    !source "src/readinitializercharacter.asm"
++    !if * > array_gate_ram+$100 { !error "record parameter probe exceeds the Array gate loan" }
++    !fill array_gate_ram+$100-*,0
++}
++end_record_parameter_tool:
+ record_stock_loader_bytes = end_record_stock_loader-seed_record_stock_loader
++!if record_parameter_tool_reu+record_parameter_pages*$100 > standalone_library_reu+standalone_library_token_bytes { !error "record parameter compiler exceeds spent cold stock" }
++!if array_image_ram+2*$100 <> array_upper_ram { !error "record parameter tool must occupy the two Array pages" }
+ !if record_stock_loader_bytes > $100 { !error "record disk loader exceeds the first backing page" }
+ !if (record_loader_ram & $ff) | (local_record_tool_reu & $ff) { !error "record disk stock requires aligned pages" }
+ !if local_record_tool_reu+record_stock_pages*$100 > asm_macro_text_reu { !error "record disk stock overlaps native macro text" }
+@@ -2001,6 +2020,7 @@
+ !word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
+ !word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
+ !word record_loader_ram, seed_record_stock_loader, record_stock_loader_bytes
++!word array_image_ram, seed_record_parameter_tool, end_record_parameter_tool-seed_record_parameter_tool
+ !word frame_array_var_ram, seed_frame_array_var, frame_array_var_size
+ }
+ end_boot_manifest:
+--- a/src/parsecalltypes.asm
++++ b/src/parsecalltypes.asm
+@@ -15,6 +15,8 @@
+     cpx header_descriptor+1
+     bne +
+     cmp header_descriptor
++    bne +
++    jmp compare_record_parameters
+ +   rts
+ .different:
+     lda #1
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -13,12 +13,19 @@
+ !if public_pointer_var_calls {
+     jsr peek
+     cmp #'('
+-    beq .call_target
++    bne +
++    jmp .call_target
+++
+ }
+     jsr lookup_parameter
+     bcs .variable
+     lda parameter_kinds,x
+-    cmp #typed_argument_var_word
++    and #15
++    cmp #typed_argument_record_pointer
++    bne +
++    jsr mark_record_parameter
++    bne .record
+++   cmp #typed_argument_var_word
+     bcs .scalar_reference
+     jsr pointer_parameter_type
+     bcc +
+@@ -332,63 +339,3 @@
+     ldx #0
+     jmp save_term
+ 
+-!zone is_pointer_comparison
+-is_pointer_comparison:
+-    jsr peek
+-    cmp #'@'
+-    beq .hit
+-    ora #$20
+-    jsr is_letter
+-    bcc .miss
+-    jsr name
+-!if public_pointer_use {
+-    jsr lookup_public_pointer_result
+-    bcc .call_suffix
+-}
+-    jsr lookup_parameter
+-    bcs .variable
+-    jsr pointer_parameter_type
+-    bcs .miss
+-    bcc .suffix
+-.variable:
+-    jsr lookup_routine_local
+-    bcc .kind
+-    jsr lookup_unit_variable
+-!if pointer_results {
+-    bcc +
+-    jsr lookup_private_pointer_result
+-!if pointer_postfix {
+-    bcc .call_suffix
+-} else {
+-    bcc .suffix
+-}
+-    bcs .nil
+-+
+-} else {
+-    bcs .nil
+-}
+-    lda var_kinds,x
+-.kind:
+-    and #var_array|var_pointer
+-    cmp #var_pointer
+-    bne .miss
+-.suffix:
+-    jsr peek
+-    cmp #'^'
+-    bne .hit
+-.miss:
+-    sec
+-    rts
+-.nil:
+-    jsr rewind_name
+-    +try_kw key_nil
+-    bcs .miss
+-    jsr lookup_constant
+-    bcc .miss
+-.hit:
+-    clc
+-    rts
+-!if pointer_postfix {
+-.call_suffix:
+-    jmp probe_pointer_call_suffix
+-}
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -121,6 +121,7 @@
+ +   jsr routine_keyword
+     bcs .implementation
+     jsr declaration
++    jsr require_scalar_interface
+     jsr lookup_named_declaration
+     bcc .interface_bad
+     jsr lookup_variable
+@@ -251,6 +252,7 @@
+     ldx body_count
+     dex
+ .start:
++    jsr save_record_parameters
+     jsr routine_signature
+     sta body_types,x
+     lda #0
+@@ -362,6 +364,7 @@
+     sta declaration_names_count
+     sta header_descriptor
+     sta header_descriptor+1
++    jsr reset_record_parameters
+     sta declared_array
+     sta header_typed
+     jsr peek
+@@ -432,7 +435,10 @@
+     bit header_by_value
+     bpl .reference
+     jsr pointer_named_kind
+-    ldx #typed_argument_boolean
++    cmp #var_record_pointer
++    bne +
++    jmp declare_record_parameter
+++   ldx #typed_argument_boolean
+     cmp #type_boolean
+     beq .kind_done
+     ldx #typed_argument_word
+@@ -537,6 +543,7 @@
+ 
+ !zone extern_decl
+ declare_external:
++    jsr require_scalar_interface
+ !if pointer_results & (public_pointer = 0) {
+     jsr require_public_result
+ }
+@@ -845,7 +852,7 @@
+     bcs .constant
+     jmp named_variable_operand
+ .parameter:
+-    jmp parameter_operand
++    jmp record_parameter_operand
+ .constant:
+     jsr lookup_constant
+     bcs .routine
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -145,6 +145,10 @@
+     !word record_loader_ram, local_record_tool_reu
+     +phase_transfer_bank 1
+     !word record_stock_loader_bytes
++phase_transfer_record_parameter = *-phase_transfer_descriptors
++    !word array_image_ram,record_parameter_tool_reu
++    +phase_transfer_bank 1
++    !word 2*$100
+ }
+ !if hosted {
+ phase_transfer_array_gate_packet = *-phase_transfer_descriptors
+--- a/src/pointervalue.asm
++++ b/src/pointervalue.asm
+@@ -23,7 +23,7 @@
+ }
+     bcs .owned
+     pla
+-    jmp borrowed_comparison_operand
++    jmp parse_formal_pointer_value
+ .owned:
+ !if public_pointer_use {
+     jmp parse_pointer_named_value
+--- /dev/null
++++ b/src/readinitializercharacter.asm
+@@ -0,0 +1,13 @@
++; The lookahead also scans ordinary character literals, which retain
++; their existing rules. Stored strings accept printable bytes only.
++!zone read_initializer_character
++read_initializer_character:
++    jsr read_string_character
++    bcs +
++    cmp #32
++    bcc .invalid
++    clc
+++   rts
++.invalid:
++    jmp syntax
++
+--- a/src/recordcopypath.asm
++++ b/src/recordcopypath.asm
+@@ -3,7 +3,17 @@
+ !zone read_copy_path
+ read_copy_path:
+     jsr lookup_parameter
+-    bcc .miss
++    bcs .local_lookup
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .miss
++    ldy #record_copy_pointer
++    sty .kind
++    jsr mark_record_parameter
++    txa
++    bne .direct_shape
++.local_lookup:
+     jsr lookup_routine_local
+     bcs .unit
+     cmp #local_record_kind
+--- /dev/null
++++ b/src/recordparametergate.asm
+@@ -0,0 +1,129 @@
++!zone is_pointer_comparison
++is_pointer_comparison:
++    jsr peek
++    cmp #'@'
++    beq .hit
++    ora #$20
++    jsr is_letter
++    bcc .miss
++    jsr name
++!if public_pointer_use {
++    jsr lookup_public_pointer_result
++    bcc .call_suffix
++}
++    jsr lookup_parameter
++    bcs .variable
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    beq .suffix
++    jsr pointer_parameter_type
++    bcs .miss
++    bcc .suffix
++.variable:
++    jsr lookup_routine_local
++    bcc .kind
++    jsr lookup_unit_variable
++!if pointer_results {
++    bcc +
++    jsr lookup_private_pointer_result
++!if pointer_postfix {
++    bcc .call_suffix
++} else {
++    bcc .suffix
++}
++    bcs .nil
+++
++} else {
++    bcs .nil
++}
++    lda var_kinds,x
++.kind:
++    and #var_array|var_pointer
++    cmp #var_pointer
++    bne .miss
++.suffix:
++    jsr peek
++    cmp #'^'
++    bne .hit
++.miss:
++    sec
++    rts
++.nil:
++    jsr rewind_name
++    +try_kw key_nil
++    bcs .miss
++    jsr lookup_constant
++    bcc .miss
++.hit:
++    clc
++    rts
++!if pointer_postfix {
++.call_suffix:
++    jmp probe_pointer_call_suffix
++}
++; Preserve the address flag on the ordinary borrowed pointer path.
++!zone parse_formal_pointer_value
++parse_formal_pointer_value:
++    pha
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .borrowed
++    pla
++    beq .plain
++    jsr mark_record_parameter
++    jsr check_owned_comparison
++    jmp take_record_dereference
++.plain:
++    jsr check_owned_comparison
++    jsr mark_record_parameter
++    jsr record_parameter_shape
++    lda array_lower
++    jsr check_record_type_id
++    txa
++    and #7
++    sta value
++    lda #0
++    sta value+1
++    lda #term_parameter
++    rts
++.borrowed:
++    pla
++    jmp borrowed_comparison_operand
++
++
++
++!zone note_record_parameter
++note_record_parameter:
++    cmp #typed_argument_record_pointer
++    bne .store
++    lda record_group_type
++    ldy header_record_count
++    cpy #1
++    beq .second
++    lsr
++    lsr
++    lsr
++    lsr
++    cpy #0
++    bne .third
++    sta header_record_low
++    jmp .kind
++.second:
++    ora header_record_low
++    sta header_record_low
++    bcs .kind
++.third:
++    sta header_record_high
++.kind:
++    inc header_record_count
++    lda record_group_type
++    ora #typed_argument_record_pointer
++.store:
++    sta parameter_kinds,x
++    ldy parameter_grouped
++    lda header_kind
++    rts
++
++
+--- /dev/null
++++ b/src/recordparameters.asm
+@@ -0,0 +1,252 @@
++; Private Pascal calls can pass the owning unit's arena handle directly.
++; The nominal IDs live only in the compiler's declaration table.
++typed_argument_record_pointer = typed_argument_limit
++pointer_record_parameter_tag = $10
++!if max_vars > pointer_record_parameter_tag { !error "record parameters overlap unit pointer IDs" }
++!if pointer_record_parameter_tag+2*max_args > pointer_call_tag { !error "record parameters overlap call pointer IDs" }
++!if max_named_declarations <> 16 { !error "record parameters require nibble-sized type IDs" }
++
++body_record_low = body_argument_words+max_bodies
++body_record_high = body_record_low+max_bodies
++header_record_low = body_record_high+max_bodies
++header_record_high = header_record_low+1
++header_record_count = header_record_high+1
++record_group_type = header_record_count+1
++!if record_group_type >= module_ram { !error "record parameters exceed the compiler's signature rows" }
++
++reset_record_parameters:
++    sta header_record_low
++    sta header_record_high
++    sta header_record_count
++    rts
++
++require_scalar_interface:
++    lda header_record_count
++    bne bad_record_parameter
++    rts
++
++!zone declare_record_parameter
++declare_record_parameter:
++    lda assembly_source
++    bne bad_record_parameter
++    ldx #0
++    ldy #0
++.next:
++    lda declaration_types,x
++    cmp #var_record|type_byte
++    bne .advance
++    lda declaration_shapes,y
++    cmp array_lower
++    beq .found
++.advance:
++    iny
++    iny
++    iny
++    iny
++    inx
++    cpx declaration_count
++    bcc .next
++bad_record_parameter:
++    jmp syntax_at_name
++.found:
++    txa
++    asl
++    asl
++    asl
++    asl
++    sta record_group_type
++    lda #typed_argument_record_pointer
++    rts
++
++save_record_parameters:
++    lda header_record_low
++    sta body_record_low,x
++    lda header_record_high
++    sta body_record_high,x
++    rts
++
++compare_record_parameters:
++    lda header_record_count
++    beq +
++    cpy #max_bodies
++    bcs .different
++    lda body_record_high,y
++    cmp header_record_high
++    bne +
++    lda body_record_low,y
++    cmp header_record_low
+++   rts
++.different:
++    lda #1
++    rts
++
++; A record formal's position is a word index including open-array bounds.
++!zone record_parameter_shape
++record_parameter_shape:
++    lda parameter_kinds-pointer_record_parameter_tag,x
++    and #$f0
++    lsr
++    lsr
++    tay
++    lda declaration_shapes,y
++    sta array_lower
++    lda declaration_shapes+1,y
++    sta array_lower+1
++    rts
++
++mark_record_parameter:
++    txa
++    ora #pointer_record_parameter_tag
++    tax
++    rts
++
++record_parameter_operand:
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .ordinary_operand
++    jsr mark_record_parameter
++    lda #0
++    jmp parse_record_pointer_access
++.ordinary_operand:
++    jmp parameter_operand
++
++record_parameter_width:
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .ordinary
++    jsr peek
++    cmp #'^'
++    bne .pointer
++    jsr mark_record_parameter
++    jmp read_record_pointer_field
++.pointer:
++    lda #type_word
++    clc
++    rts
++.ordinary:
++    jmp reference_parameter_type
++
++; Called from the typed argument loop with its original marker on the
++; CPU stack. The high bits of the depth row count record actuals only.
++!zone compile_record_argument
++compile_record_argument:
++    tsx
++    lda $0103,x
++    cmp #typed_body_marker
++    bcc .bad
++    cmp #typed_body_marker+4*max_bodies
++    bcs .bad
++    lsr
++    lsr
++    sec
++    sbc #typed_body_marker/4
++    tay
++    ldx expression_depth
++    lda compile_arg_words-1,x
++    and #$18
++    cmp #8
++    bcc .first_byte
++    bne .third
++    lda body_record_low,y
++    lsr
++    lsr
++    lsr
++    lsr
++    bpl .first
++.third:
++    lda body_record_high,y
++    bpl .first
++.first_byte:
++    lda body_record_low,y
++.first:
++    and #15
++    asl
++    asl
++    tay
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    lda #0
++    sta pointer_comparison
++    lda declaration_shapes,y
++    jsr set_record_type_id
++    lda compile_arg_words-1,x
++    clc
++    adc #8
++    sta compile_arg_words-1,x
++    lda term_count
++    pha
++    jsr parse_pointer_term
++    pla
++    tay
++    lda term_count
++    sta argument_end,y
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    rts
++.bad:
++    jmp syntax_at_name
++
++; Return the Array stubs before leaving Parse. These pages are separate
++; so the parked long-source reader retains its existing CPU address.
++swap_record_parameter_gate:
++    lda #>array_gate_ram
++    sta dma_c64+1
++    lda #>(record_parameter_tool_reu+$200)
++    sta dma_reu+1
++    lda #0
++    sta dma_c64
++    sta dma_reu
++    sta dma_len
++    lda #1
++    sta dma_reu+2
++    sta dma_len+1
++    lda #$92
++    jmp dma
++
++!zone compiler_argument_word
++compiler_argument_word:
++    pha
++    ldx expression_depth
++    ldy #4
++.shift:
++    lsr compile_arg_high-1,x
++    ror compile_arg_low-1,x
++    dey
++    bne .shift
++    inc compile_arg_words-1,x
++    pla
++    cmp #typed_argument_byte_pointer
++    bcc .scalar
++    cmp #typed_argument_byte_array
++    bcc .pointer
++    cmp #typed_argument_var_word
++    bcc +
++    cmp #typed_argument_record_pointer
++    beq .record
++    jmp compile_reference_argument
++.record:
++    jmp compile_record_argument
+++
++    tay
++    lda legacy_parameter_flag,y
++    inc compile_arg_words-1,x
++    jmp parse_array_argument
++.pointer:
++    sec
++    sbc #typed_argument_byte_pointer-type_byte
++    sta expression_type
++    jmp pointer_call_argument
++.scalar:
++    eor #3
++    beq .boolean
++    sta expression_type
++    jmp typed_scalar_argument
++.boolean:
++    jmp reference_boolean_argument
++
+--- a/src/recordpointeremit.asm
++++ b/src/recordpointeremit.asm
+@@ -9,10 +9,18 @@
+ !zone emit_record_projection
+ emit_record_projection:
+     lda term_low,x
+-    bpl .unit
++    bmi .frame
++    cmp #pointer_record_parameter_tag
++    bcc .unit
++    and #7
++    bpl .load
++.frame:
++    lda term_low,x
++.load:
++    pha
+     lda expression_stack
+     sta argument_stack
+-    lda term_low,x
++    pla
+     jsr load_parameter
+     jmp .offset_code
+ .unit:
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -50,13 +50,18 @@
+ record_root_shape:
+     ldx array_reference_id
+     cpx #pointer_frame_tag
+-    bcc +
+-    jmp record_frame_shape
+-+   lda array_origin_hi,x
++    bcs .frame
++    cpx #pointer_record_parameter_tag
++    bcs .parameter
++    lda array_origin_hi,x
+     sta array_lower+1
+     lda array_origin_lo,x
+     sta array_lower
+     rts
++.frame:
++    jmp record_frame_shape
++.parameter:
++    jmp record_parameter_shape
+ copy_record_pointer:
+     pla
+     beq +
+@@ -93,35 +98,6 @@
+     ora .mode+1
+     jmp prepare_pointer_operand
+ 
+-!zone append_pointer_handle
+-append_pointer_handle:
+-    cmp #local_stack_tag
+-    bcs .frame
+-    cmp #max_vars
+-    bcs .plain
+-    tax
+-    ldy var_kinds,x
+-    jmp .check
+-.frame:
+-    tay
+-    and #max_routine_locals-1
+-    tax
+-    tya
+-    ldy routine_local_types,x
+-.check:
+-    cpy #var_record_pointer
+-    bne .plain
+-    ldy record_offset
+-    beq .plain
+-    sta value
+-    tya
+-    ora #record_pointer_projection
+-    sta value+1
+-    lda #term_variable
+-    jmp append_generated_term
+-.plain:
+-    jmp append_variable_term
+-
+ !zone parse_frame_pointer
+ parse_frame_pointer:
+     tay
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -59,7 +59,7 @@
+     beq .bad                     ; file longer than the exact extent
+     jsr .transfer_page
+     inx
+-    cpx #record_stock_pages
++    cpx #record_file_pages
+     bcc +
+     ldx #0
+ +   stx .page
+@@ -86,8 +86,13 @@
+ 
+ .transfer_page:
+     txa
+-    clc
++    cpx #record_stock_pages
++    bcc .record
++    adc #(>record_parameter_tool_reu)-record_stock_pages-1
++    bne .destination
++.record:
+     adc #>local_record_tool_reu
++.destination:
+     sta dma_reu+1
+     lda #>load_stage
+     sta dma_c64+1
+@@ -104,5 +109,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTA,S"
++.name: !text "RPRSTB,S"
+ .name_end:
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -267,7 +267,7 @@
+     txa
+     sta parameter_slots,y
+     lda header_kind
+-    sta parameter_kinds,x
++    jsr note_record_parameter
+     inc declaration_arity
+     cmp #typed_argument_byte_array
+     bcc +
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -42,7 +42,7 @@
+ legacy_parameter_flag:
+     !byte 0,0,$ff,$ff,signature_pointer,signature_pointer|signature_pointer_word
+     !byte signature_array,signature_array|signature_array_word,signature_array|signature_string
+-    !byte $ff,$ff,$ff
++    !byte $ff,$ff,$ff,$ff
+ header_typed: !byte 0
+ header_by_value: !byte 0
+ 
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -57,6 +57,7 @@
+ .finish:
+     ldy expression_depth
+     lda compile_arg_words-1,y
++    and #7
+     ldx current_term
+     jsr set_term_arity
+     dec expression_depth
+@@ -70,41 +71,6 @@
+     lda compile_arg_low-1,y
+     and #$0f
+     rts
+-
+-!zone compiler_argument_word
+-compiler_argument_word:
+-    pha
+-    ldx expression_depth
+-    ldy #4
+-.shift:
+-    lsr compile_arg_high-1,x
+-    ror compile_arg_low-1,x
+-    dey
+-    bne .shift
+-    inc compile_arg_words-1,x
+-    pla
+-    cmp #typed_argument_byte_pointer
+-    bcc .scalar
+-    cmp #typed_argument_byte_array
+-    bcc .pointer
+-    cmp #typed_argument_var_word
+-    bcs compile_reference_argument
+-    tay
+-    lda legacy_parameter_flag,y
+-    inc compile_arg_words-1,x
+-    jmp parse_array_argument
+-.pointer:
+-    sec
+-    sbc #typed_argument_byte_pointer-type_byte
+-    sta expression_type
+-    jmp pointer_call_argument
+-.scalar:
+-    eor #3
+-    beq .boolean
+-    sta expression_type
+-    jmp typed_scalar_argument
+-.boolean:
+-    jmp reference_boolean_argument
+ 
+ ; Evaluate the lvalue once. A forwarded reference already names its owner.
+ !zone compile_reference_argument
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -418,7 +418,12 @@
+                         if not 256 < len(record) <= capacity:
+                             raise ValueError("Invalid standalone record stock size")
+                         padded = record.ljust(capacity, b"\0")
+-                        packet = padded[256:] + padded[:256]
++                        param_first = symbols["seed_record_parameter_tool"] - origin
++                        param_last = symbols["end_record_parameter_tool"] - origin
++                        parameter_tool = raw[param_first:param_last]
++                        if len(parameter_tool) != symbols["record_parameter_pages"] * 256:
++                            raise ValueError("Record parameter tool has the wrong page count")
++                        packet = padded[256:] + parameter_tool + padded[:256]
+                         compiler_stock.extend(packet)
+                         crc = crc_hqx(packet, 0xffff)
+                         first = symbols["seed_record_stock_loader"] - origin
+@@ -488,7 +493,7 @@
+             late_upper.append((target, data))
+             continue
+         if start in (symbols.get("seed_local_record_tool"), symbols.get("seed_frame_array_var"),
+-                     symbols.get("seed_record_stock_loader")):
++                     symbols.get("seed_record_stock_loader"), symbols.get("seed_record_parameter_tool")):
+             continue
+         if start == symbols.get("seed_cold_reclaim"):
+             cold_reclaim.append((target, data))
+@@ -522,11 +527,12 @@
+     deferred = cold_reclaim + late_parse + late_array + late_banked + late_upper
+     if resident_tail < stream:
+         deferred.append((resident_tail, raw[resident_tail - origin:stream - origin]))
+-    deferred.extend(late_flow + [frame, packed_frame, frame_string_pair])
++    deferred.extend((frame, packed_frame, frame_string_pair))
+     if "seed_frame_array_var" in symbols:
+         begin = symbols["seed_frame_array_var"] - origin
+         end = symbols["end_frame_array_var"] - origin
+         deferred.append((symbols["frame_array_var_ram"], raw[begin:end]))
++    deferred.extend(late_flow)
+     for target, data in deferred:
+         block = struct.pack("<H", target) + pack_block(data)
+         if unpack_stream_block(block, 2) != (data, len(block)):

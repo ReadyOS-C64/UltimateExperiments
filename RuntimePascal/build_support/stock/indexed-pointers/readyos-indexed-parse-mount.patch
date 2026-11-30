@@ -1,0 +1,235 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -104,7 +104,7 @@
+ 
+ !zone array_store_term
+ array_store_term:
+-    lda current_term
++    jmp indexed_parse_store
+     pha
+     jsr reserve_term
+     jsr record_term_source
+--- a/src/comparetool.asm
++++ b/src/comparetool.asm
+@@ -40,6 +40,11 @@
+     jsr swap_public_array_compiler
+ }
+     jsr swap_boolean_tool
++    ; The Parse fragments used the idle Run prefix. The candidate is above
++    ; the packed provider staging pages, which the library restore also uses.
++    lda #>host_provider_reu
++    ldy #>host_provider_bytes
++    jsr restore_snapshot_packet
+ !if public_pointer {
+     lda #((>host_library_packet_ram)-$10)
+     ldy #>(library_disk_limit-host_library_packet_ram)
+--- a/src/compilerunpack.asm
++++ b/src/compilerunpack.asm
+@@ -7,8 +7,8 @@
+     jsr unpack_staged_block
+     ldx active_overlay
+ !if hosted {
+-    lda parser_helpers_bank
+-    cmp #$ff
++    ldy parser_helpers_bank
++    iny
+     beq .done
+ }
+     jsr overlay_cache_descriptor
+--- a/src/lengthbyte.asm
++++ b/src/lengthbyte.asm
+@@ -3,7 +3,7 @@
+ parse_length_byte:
+     lda #type_byte
+     sta expression_type
+-    lda #0
++    lsr                         ; type_byte is one, so the child is positive
+     jsr term
+     lda #type_length_expression
+     sta expression_type
+--- a/src/linkstate.asm
++++ b/src/linkstate.asm
+@@ -18,8 +18,7 @@
+     tax
+     lda resolved_lo-1,x
+     sec
+-    sbc #<gates               ; offset modulo 256, even if the gates span two pages
+-    sec
++    sbc #<gates               ; the export gates fit within one page
+     ldx #$ff
+ .divide:
+     inx
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -87,7 +87,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $61+2*public_array_native-public_array_callers
++    asm_typed_parse_bytes = $5c+2*public_array_native-public_array_callers
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -121,12 +121,12 @@
+     link_high_fragment = $f0
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $69e
++    host_mid_token_bytes = $69d
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $681-public_array_callers
++    host_banked_token_bytes = $67e-public_array_callers
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+     ; Keep the Boolean swap at the end of the banked snapshot. The
+@@ -135,10 +135,10 @@
+     host_banked_seed_bytes = host_banked_bytes-boolean_tool_capacity
+     asm_typed_banked_bytes = host_banked_seed_bytes-host_banked_token_bytes
+     !if asm_typed_banked_bytes <= 0 { !error "packed banked seed leaves no typed assembly fragment" }
+-    asm_typed_schema_bytes = $2e
++    asm_typed_schema_bytes = $2f
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes-asm_typed_schema_bytes
+     ; The tail carries the typed Parse suffix and the last Run fragment.
+-    host_library_token_bytes = $4f0
++    host_library_token_bytes = $4ed
+ }
+ ; Parse and Emit exchange this prefix with its REU stock. Disk owns
+ ; these bytes again before the compiler hands its candidate to Link.
+@@ -911,6 +911,12 @@
+ statement_code = record_names
+ statement_code_page = parse_metadata_ram+$81
+ branch_target = statement_code_page+max_statements
++indexed_parse_mount = 1
++indexed_parse_stage = call_names
++indexed_parse_driver_ram = declaration_names
++indexed_parse_argument_ram = provider_ram
++indexed_parse_driver_bytes = link_library_fragment-compare_tool_tail_bytes
++!source "src/indexed-parse-entries.asm"
+ ; The assembler consumes these records before common finalization takes them.
+ asm_body_begin_lo = statement_code_page
+ asm_body_begin_hi = asm_body_begin_lo+max_bodies
+@@ -993,7 +999,7 @@
+ term_paging = body_variables+max_bodies ; bit 7 pages, bit 6 learns for the editor, bit 0 signals table overflow
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+-typed_parse_bytes = $162-pointer_postfix-2*public_pointer_use-2*hosted*public_pointer_use
++typed_parse_bytes = $165-pointer_postfix-2*public_pointer_use-2*hosted*public_pointer_use
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -102,7 +102,7 @@
+     lda var_kinds,x
+     and #signature_type_mask
+ pointer_operand:
+-    stx array_reference_id
++    jmp indexed_parse_operand
+     pha
+     lda #'^'
+ record_scalar_caret_hook:
+@@ -422,7 +422,7 @@
+     cmp #var_pointer
+     bne .miss
+ .suffix:
+-    jsr peek
++    jsr indexed_parse_compare
+     cmp #'^'
+     bne .hit
+ .miss:
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -485,7 +485,8 @@
+     txa
+     rts
+ .reference:
+-    jmp declare_reference_type
++    jsr load_typed_parse
++    jmp parse_reference_declaration
+ .bad_kind:
+     jmp syntax
+ 
+@@ -1113,14 +1114,10 @@
+ .header_ready:
+     jmp unpack_two_staged_blocks
+ .pascal:
+-    jmp rewind_name
++    jsr rewind_name
+ .done:
+-    rts
++    jmp ensure_indexed_parse_mounted
+ .marker: !text "assembly"
+-
+-declare_reference_type:
+-    jsr load_typed_parse
+-    jmp parse_reference_declaration
+ 
+ ; The phase window is installed before the scanner loader is called.
+ ; Reuse the launch snapshot after an Assembly Build borrowed its helpers.
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -193,5 +193,6 @@
+ }
+ phase_transfer_compare_tail = *-phase_transfer_descriptors
+     !word compare_tool_stage+compare_tool_head_bytes, compare_tool_tail_reu
+-    !word compare_tool_tail_bytes
++    ; The comparison checksum ends before the optional early Parse loader.
++    !word link_library_fragment
+ }
+--- a/src/pointerroutinescope.asm
++++ b/src/pointerroutinescope.asm
+@@ -14,3 +14,10 @@
+     jmp lookup_constant
+ .done:
+     rts
++
++
++; The other Parse tools may have used the declaration staging area.
++ensure_indexed_parse_mounted:
++    ldx #phase_transfer_compare_tail
++    jsr read_phase_data
++    jmp indexed_parse_driver_ram
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -93,8 +93,7 @@
+ 
+ stage_dispatch_and_leave:
+     ldx #dispatch_snapshot
+-    jsr read_dispatch_data
+-    lda #$91
++    jsr read_dispatch_data    ; returns the DMA read command in A
+     jsr transfer_frame_shadow
+     jmp host_leave
+ 
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -114,7 +114,7 @@
+     lda scalar_reference_local_kinds-typed_argument_var_word,y
+     sta expression_type
+     jsr name
+-    jsr peek
++    jsr indexed_parse_var_actual
+     cmp #'^'
+     beq .pointer
+ !if public_pointer_var_calls {
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -332,8 +332,14 @@
+                 raise ValueError("Catalog prefix emitter changes decoded bytes")
+             high_size = symbols["link_high_fragment"]
+             emit_packet = checked_header(emitted, high_size, start & 255)
++            parse_driver = b""
++            if "indexed_parse_mount" in symbols:
++                parse_driver = Path(__file__).resolve().parent.parent.joinpath(
++                    "indexed-parse-driver.bin").read_bytes()
++                if not parse_driver or len(shared_tail) + len(parse_driver) > limit - offset:
++                    raise ValueError("Indexed Parse loader overlaps the Link or comparison stock")
+             sealed = (loader.ljust(offset - high_size, bytes(1)) + emit_packet
+-                      + shared_tail).ljust(limit, bytes(1))
++                      + shared_tail + parse_driver).ljust(limit, bytes(1))
+         else:
+             sealed = checked_header(wire, limit, input_address & 255)
+         if "host_high_seed_reu" not in symbols:

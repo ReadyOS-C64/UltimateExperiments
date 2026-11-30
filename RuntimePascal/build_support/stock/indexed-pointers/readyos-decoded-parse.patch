@@ -1,0 +1,45 @@
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -68,6 +68,8 @@
+ 
+ dispatch_emit_finalize = *-dispatch_descriptors
+     !word emit_finalize_ram,emit_finalize_reu,emit_finalize_bytes
++dispatch_decoded_parse_transfer = *-dispatch_descriptors
++    !word indexed_parse_cache_transfer,decoded_parse_transfer_reu,decoded_parse_transfer_bytes
+ dispatch_indexed_parse_cache_driver = *-dispatch_descriptors
+     !word indexed_parse_cache_driver_ram,indexed_parse_cache_driver_reu,indexed_parse_cache_driver_bytes
+ dispatch_asm_typed_schema = *-dispatch_descriptors
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -205,9 +205,9 @@
+     ldx #phase_run
+     jsr overlay_descriptor
+ load_window:
+-    lda #>window
+-    sta dma_c64+1
+     lda #<window
+     sta dma_c64
++    lda #>window
++    sta dma_c64+1
+     jsr fetch_overlay
+ finish_overlay_load:
+     cpx #phase_run
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -346,6 +346,16 @@
+         if "catalog_native_link_ram" in symbols:
+             _, shared_tail = pack_compare_tool(raw, symbols, origin)
+             offset = limit - symbols["link_library_fragment"]
++            if "decoded_parse_stage" in symbols:
++                transfer = Path(__file__).resolve().parent.parent.joinpath(
++                    "decoded-parse-transfer.bin").read_bytes()
++                capacity = symbols["decoded_parse_transfer_bytes"]
++                map_end = (symbols["link_validator_head_bytes"] + symbols["link_header_fragment"]
++                           + symbols["link_map_fragment"])
++                start = map_end - capacity
++                if len(transfer) != capacity or len(wire) > start:
++                    raise ValueError("Decoded Parse transfer overlaps Link map stock")
++                wire = wire.ljust(start, b"\0") + transfer
+             if "provider_prefix_return_ram" in symbols:
+                 driver = Path(__file__).resolve().parent.parent.joinpath(
+                     "provider-prefix-return.bin").read_bytes()

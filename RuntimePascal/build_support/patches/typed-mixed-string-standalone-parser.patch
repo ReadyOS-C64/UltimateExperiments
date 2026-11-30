@@ -1,0 +1,269 @@
+--- a/src/compilecandidate.asm
++++ b/src/compilecandidate.asm
+@@ -4,11 +4,11 @@
+ compile_loaded_candidate:
+     jsr swap_boolean_tool
+     jsr parse_loaded
+-    bcs .done
++    bcs restore_compiler_tool
+     lda #phase_emit
+     jsr overlay_call
+     jsr restore_asm_buffers
+-.done:
++restore_compiler_tool:
+     php
+     pha
+     jsr swap_boolean_tool
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -98,7 +98,7 @@
+ !if hosted {
+     boolean_tool_reu = host_banked_reu+host_banked_seed_bytes
+ } else {
+-    boolean_tool_reu = $ce00
++    boolean_tool_reu = $cd00
+ }
+ load_stage = $5000              ; aliases idle compiler scratch
+ string_concat_buffer = load_stage ; page stack used only during Run
+@@ -586,7 +586,7 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
+-typed_parse_bytes = $15d+hosted
++typed_parse_bytes = $15e
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+@@ -697,9 +697,13 @@
+ boot_high_stage = extended_ram
+ ; The cold Run packet transfers before the overlapping library decodes.
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+-; The packed PRG stays below the ReadyOS shim on either target.
++; ReadyOS reserves the shim. Standalone can use the next page at launch.
+ boot_stage = app_high_end-$100
+-boot_load_limit = library_disk_limit
++!if hosted {
++    boot_load_limit = library_disk_limit
++} else {
++    boot_load_limit = library_disk_limit+$100
++}
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -813,8 +817,6 @@
+     !source "src/parser.asm"
+     !source "src/stringselect.asm"
+     !source "src/uses.asm"
+-    !source "src/stringlookahead.asm"
+-    !source "src/stringcondition.asm"
+     !source "src/parsepointer.asm"
+     !source "src/routinelocals.asm"
+     !source "src/stringcharacter.asm"
+@@ -1239,6 +1241,9 @@
+ ; The compiler bank provides the retry and extended-source paths.
+ compile_parse:
+     jsr overlay_load
++    jsr swap_boolean_tool
++    jsr parse_loaded
++    jmp restore_compiler_tool
+ parse_loaded:
+ !if hosted {
+     ldx parser_helpers_bank
+@@ -1564,10 +1569,12 @@
+ !pseudopc boolean_tool_ram {
+     !source "src/booleanvalueparse.asm"
+     !source "src/booleanvalueemit.asm"
++    !source "src/stringcondition.asm"
++    !source "src/stringlookahead.asm"
+ }
+ end_boolean_tool:
+ boolean_tool_size = end_boolean_tool-seed_boolean_tool
+-!if boolean_tool_size > $100 { !error "Boolean tool exceeds the DLL reader loan" }
++!if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
+ !if hosted {
+     !if boolean_tool_reu+boolean_tool_size > host_banked_reu+host_banked_bytes { !error "Boolean tool exceeds the banked snapshot tail" }
+ } else {
+--- a/src/stringcondition.asm
++++ b/src/stringcondition.asm
+@@ -27,9 +27,13 @@
+     lda current_term
+     pha
+     jsr reserve_term
++    lda #term_external
++    sta term_kind,y
+     jsr peek
+     jsr record_constant_term_source
+     jsr .arguments
++    ldx current_term
++    lda term_kind,x
+     ldx #0
+     jmp save_term
+ .arguments:
+@@ -40,16 +44,32 @@
+     pha
+     txa
+     pha
+-    jsr parse_comparison_string_operand
++    jsr .operand
++    bcs .char_left
++    lda #array_string_compare_mode
++    jsr append_string_operand
++    jmp .relation
++.char_left:
++    lda #array_string_compare_char
++    jsr .tag
++    jsr .character
++.relation:
+     lda string_operand_shape+1
+     pha
+-    lda #array_string_compare_mode
+-    jsr append_string_operand
+     jsr read_relation
+-    sta condition_kind
+-    jsr parse_comparison_string_operand
++    pha
++    jsr .operand
++    bcs .char_right
+     lda #0
+     jsr append_string_operand
++    jmp .finish_right
++.char_right:
++    jsr .character
++    lda #string_character_bound
++    jsr .tag
++.finish_right:
++    pla
++    sta condition_kind
+     pla
+     ora string_operand_shape+1
+     bmi .borrowed
+@@ -59,3 +79,40 @@
+     lda #term_string_reference_compare
+ .finish:
+     jmp finish_string_operation
++.tag:
++    sta value+1
++    lda #0
++    sta value
++    jmp array_literal_argument
++.operand:
++    lda #$ff
++    sta array_span
++    jsr peek
++    jmp parse_string_assignment_source
++.character:
++    ; A numeric literal alone keeps its scalar comparison semantics.
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    lda #0
++    sta width_groups
++    jsr width_prefix
++    ora #$20
++    jsr is_letter
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    bcs +
++    jmp syntax
+++
++    ldx current_term
++    lda #term_string_mixed_compare
++    sta term_kind,x
++    lda #type_byte
++    sta expression_type
++    jsr typed_scalar_argument
++    lda #0
++    sta string_operand_shape+1
++    rts
+--- a/src/stringlookahead.asm
++++ b/src/stringlookahead.asm
+@@ -1,5 +1,5 @@
+-; Try whole strings before scalar width inference. A one-character
+-; literal selects string semantics only beside a whole string.
++; Try whole strings before scalar width inference. A byte expression
++; on the left still selects string semantics beside a whole string.
+ !zone try_string_comparison
+ try_string_comparison:
+     lda cursor
+@@ -9,17 +9,53 @@
+     jsr .operand
+     cmp #2
+     beq .restore
+-    cmp #1
+-    bne .scalar
++    ldx #0
+     jsr peek
++.scan:
++    beq .scalar
++    cmp #';'
++    beq .scalar
++    cmp #literal_quote
++    beq .quote
++    cmp #'('
++    beq .open
++    cmp #'['
++    beq .open
++    cmp #')'
++    beq .close
++    cmp #']'
++    beq .close
++    cpx #0
++    bne .skip
++    cmp #','
++    beq .scalar
+     cmp #'<'
+-    bcc .scalar
++    bcc .skip
+     cmp #'>'+1
+-    bcs .scalar
++    bcs .skip
+     jsr read_relation
+     jsr .operand
+     cmp #2
+     beq .restore
++    bne .scalar
++.open:
++    inx
++    bne .skip
++.close:
++    dex
++    bmi .scalar
++.skip:
++    jsr bump
++.peek:
++    jsr peek
++    jmp .scan
++.quote:
++    txa
++    pha
++    jsr skip_string_literal
++    pla
++    tax
++    bpl .peek
+ .scalar:
+     clc
+ .restore:
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -214,18 +214,6 @@
+ string_character_source: !byte 0
+ 
+ !zone parse_string_operand
+-parse_comparison_string_operand:
+-    lda #$ff
+-    sta array_span
+-    jsr peek
+-parse_string_operand_at_token:
+-    cmp #literal_quote
+-    bne +
+-    jmp parse_string_operand_literal
+-+
+-    jsr name
+-    jsr lookup_string_target
+-    bcs .syntax
+ save_string_operand_shape:
+     txa
+     bmi .parameter

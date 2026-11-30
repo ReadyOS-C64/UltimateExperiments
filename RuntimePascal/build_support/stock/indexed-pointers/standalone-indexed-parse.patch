@@ -1,0 +1,223 @@
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -126,7 +126,7 @@
+     and #signature_type_mask
+     bne pointer_operand
+ pointer_operand:
+-    stx array_reference_id
++    jmp indexed_parse_operand
+     pha
+     +punctuation '^'
+     pla
+@@ -163,52 +163,10 @@
+     pha
+     txa
+     pha
+-    lda actual_signature
+-    and #$81|pointer_address_signature|array_scalar_reference
+-    eor #array_pointer_read|1
+-!if public_pointer {
+-    jsr select_standalone_record_access
+-    bmi .transported
+-    cpx #pointer_borrowed_call_tag
+-    bcc +
+-    cpx #pointer_frame_tag
+-    bcs +
+-.transported:
+-} else {
+-    bit array_reference_id
+-    bpl +
+-}
+-    ora #array_pointer_borrowed
+-+
+-    sta value+1
+-    lda #0
+-    sta value
+-    jsr array_literal_argument
++    jsr emit_pointer_mode_argument
+     jsr record_zero_argument
+-    lda array_reference_id
+-    bmi .borrowed_argument
+-    cmp #pointer_frame_tag
+-!if pointer_postfix {
+-    bcs .frame_handle
+-    cmp #pointer_call_tag
+-    bcc +
+-    jsr parse_standalone_pointer_handle
+-    jmp .after_handle
+-.frame_handle:
+-} else {
+-    bcc +
+-}
+-    eor #pointer_frame_tag|local_stack_tag
+-+
+-    jsr append_pointer_handle
+-    jsr single_term_argument
+-    jmp .after_handle
+-.borrowed_argument:
+-    and #$7f
+-    tax
+-    lda #0
+-    jsr reference_parameter_argument
+-.after_handle:
++    jsr pointer_handle_argument
++finish_pointer_arguments:
+     lda actual_signature
+     pha
+     bpl .empty
+@@ -234,6 +192,53 @@
+     sta argument_end,x
+     jmp finish_pointer_gate
+ 
++; Both caret and indexed access pass mode and handle as ordinary arguments.
++emit_pointer_mode_argument:
++    lda actual_signature
++    and #$81|pointer_address_signature|array_scalar_reference
++    eor #array_pointer_read|1
++!if public_pointer {
++    jsr select_standalone_record_access
++    bmi .transported
++    cpx #pointer_borrowed_call_tag
++    bcc +
++    cpx #pointer_frame_tag
++    bcs +
++.transported:
++} else {
++    bit array_reference_id
++    bpl +
++}
++    ora #array_pointer_borrowed
+++
++    sta value+1
++    lda #0
++    sta value
++    jmp array_literal_argument
++
++pointer_handle_argument:
++    lda array_reference_id
++    bmi .borrowed_argument
++    cmp #pointer_frame_tag
++!if pointer_postfix {
++    bcs .frame_handle
++    cmp #pointer_call_tag
++    bcc +
++    jmp parse_standalone_pointer_handle
++.frame_handle:
++} else {
++    bcc +
++}
++    eor #pointer_frame_tag|local_stack_tag
+++
++    jsr append_pointer_handle
++    jmp single_term_argument
++.borrowed_argument:
++    and #$7f
++    tax
++    lda #0
++    jmp reference_parameter_argument
++
+ !zone encode_frame_pointer
+ encode_frame_pointer:
+     and #var_pointer|signature_type_mask
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -104,7 +104,7 @@
+ 
+ !zone array_store_term
+ array_store_term:
+-    lda current_term
++    jmp indexed_parse_store
+     pha
+     jsr reserve_term
+     jsr record_term_source
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -80,7 +80,7 @@
+     lda .local_kinds-typed_argument_var_word,y
+     sta expression_type
+     jsr name
+-    jsr peek
++    jsr indexed_parse_var_actual
+     cmp #'^'
+     beq .pointer
+ !if public_pointer_var_calls {
+--- a/src/recordparametergate.asm
++++ b/src/recordparametergate.asm
+@@ -43,7 +43,7 @@
+     cmp #var_pointer
+     bne .miss
+ .suffix:
+-    jsr peek
++    jsr indexed_parse_compare
+     cmp #'^'
+     bne .hit
+ .miss:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1015,7 +1015,6 @@
+     !source "src/bootstrap_unpack.asm"
+     !source "src/bootstrap.asm"
+     ; The reclaimed cold block ends before these permanent drive shims.
+-    !fill 1,0
+     !source "src/standalone-drive.asm"
+ cold_bootstrap_end:
+ standalone_comparison_ram:
+@@ -2124,6 +2123,15 @@
+     !error "indexed gateway overlaps the bootstrap completion"
+ }
+ 
++; The standalone build leaves the ReadyOS shim window available.
++indexed_parse_ram = library_disk_limit
++indexed_parse_operand = indexed_parse_ram
++indexed_parse_store = indexed_parse_ram+3
++indexed_parse_var_actual = indexed_parse_ram+6
++indexed_parse_compare = indexed_parse_ram+9
++indexed_parse_limit = indexed_parse_ram+$200
++!if indexed_parse_limit > app_high_ram { !error "indexed parser overlaps the high DLL window" }
++
+ boot_manifest:
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -36,7 +36,9 @@
+     bne -
+ }
+ restore_seed_context:
++!if hosted {
+     ldx #0
++}
+ -   pla
+     sta ptr,x
+     inx
+@@ -132,6 +134,7 @@
+ }
+     jsr unpack_block             ; cold signature stock loader
+     jsr unpack_block             ; replace the spent cold decoder
++    jsr unpack_block             ; install the standalone indexed parser
+ }
+     ; Install the staged helper pages before the final record decode.
+     lda #>boot_upper_stage
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -195,7 +195,7 @@
+ 
+ 
+ def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None, record_schema_seed=None, record_qualifier_seed=None, qualifier_cold=None,
+-              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None, detached_manifest=None, indexed_run_stock=None):
++              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None, detached_manifest=None, indexed_run_stock=None, indexed_parse_code=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -611,6 +611,11 @@
+     if "seed_signature_boot" in symbols:
+         deferred.append(signature_boot)
+     deferred.extend(indexed_gateway)
++    if "indexed_parse_ram" in symbols:
++        target = symbols["indexed_parse_ram"]
++        if not indexed_parse_code or target + len(indexed_parse_code) > symbols["indexed_parse_limit"]:
++            raise ValueError("Indexed Parse helper exceeds its standalone window")
++        deferred.append((target, indexed_parse_code))
+     for target, data in deferred:
+         block = struct.pack("<H", target) + pack_block(data)
+         if unpack_stream_block(block, 2) != (data, len(block)):

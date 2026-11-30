@@ -1,0 +1,821 @@
+--- a/src/arraypublish.asm
++++ b/src/arraypublish.asm
+@@ -16,41 +16,9 @@
+     tya
+     rts
+ 
+-; Return the start of the scalar records without disturbing Y.
+-!zone sparse_initial_start
+-sparse_initial_start:
+-    lda initial_count
+-    cmp #max_vars+1
+-    bcs .bad_count
+-    asl
+-    adc initial_count
+-    sta .record_bytes
+-    lda #$ff
+-    ldx magic+2
+-    cpx #object_array_initial
+-    bcc .legacy
+-    lda #$fe
+-    cpx #object_array_slice
+-    bcc .ready
+-    lda #$fc
+-    bne .ready
+-.legacy:
+-    ldx initial_count
+-    beq .bad_count
+-.ready:
+-    sta initial_record_end
+-    sec
+-    sbc .record_bytes
+-    ldx #0
+-    stx initial_slot_floor
+-    clc
+-    rts
+-.bad_count:
+-    sec
+-    rts
+-.record_bytes: !byte 0
+-initial_record_end: !byte 0
++!if public_pointer_use = 0 { !source "src/sparseinitial.asm" }
+ 
++!zone clear_wide_array
+ clear_wide_array:
+     lda pending_heap_providers
+     bpl .done
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -95,6 +95,11 @@
+     jsr stage_compiler_seeds
+     jsr stage_array_gate_packet
+ !if host_resident_snapshot {
++!if public_pointer_use {
++    lda #$90
++    ldx #phase_transfer_shell_snapshot
++    jsr transfer_phase_data
++}
+     lda #$90
+     ldx #phase_transfer_resident_snapshot
+     jsr transfer_phase_data
+--- /dev/null
++++ b/src/fixupid.asm
+@@ -0,0 +1,6 @@
++fixup_id:
++    stx term_offset
++fixup_read:
++    lda object,y
++    tax
++    rts
+--- a/src/loadpublicpointer.asm
++++ b/src/loadpublicpointer.asm
+@@ -1,5 +1,9 @@
+ !zone load_public_pointer_tools
+ load_public_pointer_tools:
++!if public_pointer_use {
++    ldx #phase_transfer_public_compiler_tail
++    jsr read_phase_data
++}
+     ldx #phase_transfer_public_array_compiler
+     jsr read_phase_data
+     ldx #>meta
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -10,6 +10,8 @@
+ !ifndef pointer_results { pointer_results = 0 }
+ !ifndef pointer_postfix { pointer_postfix = 0 }
+ !ifndef public_pointer { public_pointer = 0 }
++!ifndef public_pointer_use { public_pointer_use = 0 }
++!if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+ !if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+ !if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+ !if hosted & pointer_results & (public_array_callers = 0) { !error "hosted pointer results use the expanded compiler loan" }
+@@ -666,7 +668,7 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
+-typed_parse_bytes = $15e-pointer_postfix
++typed_parse_bytes = $15e-pointer_postfix-2*public_pointer_use
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+@@ -867,19 +869,16 @@
+ !source "src/standalone.asm"
+ !source "src/resident.asm"
+ !source "src/compilerunpack.asm"
+-!source "src/typedsource.asm"
+-!source "src/typeddeclarations.asm"
++!if public_pointer_use = 0 {
++    !source "src/typedsource.asm"
++    !source "src/typeddeclarations.asm"
++}
+ ; Shared Emit helpers stay below the phase window.
+ !if hosted = 0 {
+     !source "src/emitfailure.asm"
+ }
+ 
+-fixup_id:
+-    stx term_offset
+-fixup_read:
+-    lda object,y
+-    tax
+-    rts
++!if public_pointer_use = 0 { !source "src/fixupid.asm" }
+ 
+ !if hosted {
+     !source "src/readyos_library.asm"
+@@ -887,7 +886,7 @@
+ }
+ 
+ !source "src/linkstate.asm"
+-!source "src/scannerload.asm"
++!if (hosted & public_pointer_use) = 0 { !source "src/scannerload.asm" }
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+ !source "src/bootstrap_unpack.asm"
+@@ -917,6 +916,7 @@
+         !source "src/parsevarargument.asm"
+     }
+     !if public_pointer { !source "src/loadpublicpointer.asm" }
++    !if public_pointer_use { !source "src/publicpointerargs.asm" }
+     !if pointer_results & (public_array_callers = 0) {
+         !source "src/privatepointerresult.asm"
+     }
+@@ -1264,6 +1264,7 @@
+     !source "src/libraryframe.asm"
+     !source "src/arraypublish.asm"
+     !source "src/storepointer.asm"
++    !if public_pointer_use { !source "src/sparseinitial.asm" }
+ }
+ end_library_seed:
+ library_seed_size = end_library_seed-seed_library
+@@ -1377,7 +1378,7 @@
+     !source "src/sourcepaging.asm"
+ !if hosted {
+     !source "src/readyos_high.asm"
+-    !source "src/emitfailure.asm"
++    !if public_pointer_use = 0 { !source "src/emitfailure.asm" }
+ }
+ }
+ end_placement:
+@@ -1641,6 +1642,7 @@
+     !if public_array_native {
+         !source "src/publicarraytrailer.asm"
+     }
++    !if public_pointer_use { !source "src/fixupid.asm" }
+ }
+ end_emit_finalize:
+ emit_finalize_bytes = end_emit_finalize-seed_emit_finalize
+@@ -1725,6 +1727,11 @@
+         !if pointer_results {
+             !if public_pointer = 0 { !source "src/privatepointerresult.asm" }
+             !if pointer_postfix { !source "src/pointerpostfix.asm" }
++            !if public_pointer_use {
++                !source "src/pointerresultdeclare.asm"
++                !source "src/publicpointeruse.asm"
++                !source "src/publicpointervar.asm"
++            }
+         }
+     }
+ }
+@@ -1732,13 +1739,27 @@
+ public_array_compiler_bytes = end_public_array_compiler-seed_public_array_compiler
+ !if public_pointer {
+     compare_tool_tail_reu = host_resident_end-$1000-compare_tool_tail_bytes
+-    public_compiler_token_bytes = compare_tool_tail_reu-public_array_compiler_reu
+-    public_compiler_stage = meta-public_compiler_token_bytes
+-    !if public_compiler_stage < declaration_names { !error "compiler tools exceed inactive Parse staging" }
++    public_compiler_head_bytes = compare_tool_tail_reu-public_array_compiler_reu
++    !if public_pointer_use {
++        public_compiler_tail_reu = host_shell_begin-$1000+host_shell_token_bytes
++        public_compiler_tail_bytes = host_shell_end-$1000-public_compiler_tail_reu
++        !if public_compiler_tail_bytes <= 0 { !error "packed shell leaves no compiler backing" }
++        public_compiler_token_bytes = public_compiler_head_bytes+public_compiler_tail_bytes
++        public_compiler_stage = meta-public_compiler_token_bytes
++        !if public_compiler_stage < parse_packed_end { !error "compiler tools cross the unpacked Parse overlay" }
++    } else {
++        public_compiler_token_bytes = public_compiler_head_bytes
++        public_compiler_stage = meta-public_compiler_token_bytes
++        !if public_compiler_stage < declaration_names { !error "compiler tools exceed inactive Parse staging" }
++    }
+ seed_public_pointer_tool:
+     !pseudopc emitter_imports {
+         !source "src/privatepointerresult.asm"
+         !source "src/publicpointercall.asm"
++        !if public_pointer_use {
++            !if * < emitter_imports+max_imports*17 { !error "Emit errors overlap the import table" }
++            !source "src/emitfailure.asm"
++        }
+     }
+ end_public_pointer_tool:
+     !if emitter_imports+end_public_pointer_tool-seed_public_pointer_tool > parse_lookup_ram { !error "pointer tool overlaps Parse lookup code" }
+@@ -1748,7 +1769,11 @@
+     !if compare_tool_tail_reu+compare_tool_tail_bytes > host_resident_end-$1000 { !error "comparison tail exceeds snapshot backing" }
+ }
+ !if public_array_callers {
+-    !if public_array_compiler_ram+public_array_compiler_bytes > array_payload_start { !error "public array compiler crosses live initializer routines" }
++    !if public_pointer_use {
++        !if public_array_compiler_ram+public_array_compiler_bytes > sparse_initial_start { !error "compiler tool crosses Emit's initializer routine" }
++    } else {
++        !if public_array_compiler_ram+public_array_compiler_bytes > array_payload_start { !error "public array compiler crosses live initializer routines" }
++    }
+ } else {
+     !if public_array_compiler_ram+public_array_compiler_bytes > read_object { !error "public array compiler crosses the DLL reader loan" }
+ }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -273,6 +273,12 @@
+     lda #0
+     jmp reference_parameter_argument
+ .owned:
++!if public_pointer_use {
++    jsr lookup_public_pointer_result
++    bcs +
++    jmp public_pointer_argument
+++
++}
+     jsr rewind_name
+ .capture:
+ capture_public_pointer_result:
+@@ -338,6 +344,10 @@
+     jsr is_letter
+     bcc .miss
+     jsr name
++!if public_pointer_use {
++    jsr lookup_public_pointer_result
++    bcc .call_suffix
++}
+     jsr lookup_parameter
+     bcs .variable
+     jsr pointer_parameter_type
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -180,7 +180,12 @@
+     pla
+     jmp borrowed_comparison_operand
+ .owned:
++!if public_pointer_use {
++    jmp parse_pointer_named_value
++} else {
+     jsr check_owned_comparison
++}
++parse_owned_pointer_value:
+     jsr lookup_routine_local
+     bcs +
+     jmp parse_frame_pointer
+--- a/src/parsestateref.asm
++++ b/src/parsestateref.asm
+@@ -10,7 +10,11 @@
+     jsr qualified_variable_id
+     jmp qualified_reference_term
+ .missing:
++!if public_pointer_use {
++    jmp public_pointer_var
++} else {
+     jmp syntax_at_name
++}
+ 
+ compile_alias_reference:
+     lda var_kinds,x
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -30,7 +30,11 @@
+ !if public_array_native {
+ phase_transfer_public_array_compiler = *-phase_transfer_descriptors
+ !if public_pointer {
+-    !word public_compiler_stage,public_array_compiler_reu,public_compiler_token_bytes
++    !word public_compiler_stage,public_array_compiler_reu,public_compiler_head_bytes
++!if public_pointer_use {
++phase_transfer_public_compiler_tail = *-phase_transfer_descriptors
++    !word public_compiler_stage+public_compiler_head_bytes,public_compiler_tail_reu,public_compiler_tail_bytes
++}
+ } else {
+     !word public_array_compiler_ram,public_array_compiler_reu,public_array_compiler_bytes
+ }
+@@ -163,10 +167,23 @@
+     !word compare_tool_stage, compare_tool_head_reu
+     !word compare_tool_head_bytes
+ !if host_resident_snapshot {
++!if public_pointer_use {
++phase_transfer_shell_snapshot = *-phase_transfer_descriptors
++    !word host_shell_begin,host_shell_begin-$1000,host_shell_end-host_shell_begin
++}
+ phase_transfer_resident_snapshot = *-phase_transfer_descriptors
+     !word host_resident_begin,host_resident_begin-$1000,host_resident_end-host_resident_begin
+ phase_transfer_resident_restore = *-phase_transfer_descriptors
++!if public_pointer_use {
++    !word host_resident_stage,host_resident_begin-$1000,host_resident_head_bytes
++phase_transfer_resident_tail = *-phase_transfer_descriptors
++    !word host_resident_stage,host_resident_begin-$1000+host_resident_head_bytes,host_resident_tail_bytes
++phase_transfer_shell_restore = *-phase_transfer_descriptors
++    !word host_resident_stage,host_shell_begin-$1000,host_shell_token_bytes
++phase_transfer_resident_restore_end = *-phase_transfer_descriptors
++} else {
+     !word host_resident_stage,host_resident_begin-$1000,host_resident_token_bytes
++}
+ }
+ phase_transfer_compare_tail = *-phase_transfer_descriptors
+     !word compare_tool_stage+compare_tool_head_bytes, compare_tool_tail_reu
+--- a/src/placement.asm
++++ b/src/placement.asm
+@@ -50,7 +50,8 @@
+     cpx #single_execution_pages
+     bcc .pair
+ .failed:
+-    sec
++    ; Both exhausted scans arrive with carry set by CPX.
++    !if public_pointer_use = 0 { sec }
+     rts
+ .free:
+     clc
+--- /dev/null
++++ b/src/pointerresultdeclare.asm
+@@ -0,0 +1,30 @@
++!zone declare_function_result
++declare_function_result:
++    jsr pointer_named_kind
++    cmp #var_pointer|type_byte
++    beq .pointer
++    cmp #var_pointer|type_word
++    beq .pointer
++    tax
++    and #var_array|var_pointer
++    bne .invalid
++    txa
++    rts
++.pointer:
++    ldx assembly_source
++    bne .invalid
++    inc header_typed
++    and #signature_type_mask
++    +encode_pointer_result
++    rts
++.invalid:
++    jmp syntax_at_name
++
++!if public_pointer = 0 {
++require_public_result:
++    lda header_descriptor+1
++    cmp #pointer_result_byte*16
++    bcs .invalid
++    rts
++}
++
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -1,32 +1,4 @@
+-!zone declare_function_result
+-declare_function_result:
+-    jsr pointer_named_kind
+-    cmp #var_pointer|type_byte
+-    beq .pointer
+-    cmp #var_pointer|type_word
+-    beq .pointer
+-    tax
+-    and #var_array|var_pointer
+-    bne .invalid
+-    txa
+-    rts
+-.pointer:
+-    ldx assembly_source
+-    bne .invalid
+-    inc header_typed
+-    and #signature_type_mask
+-    +encode_pointer_result
+-    rts
+-.invalid:
+-    jmp syntax_at_name
+-
+-!if public_pointer = 0 {
+-require_public_result:
+-    lda header_descriptor+1
+-    cmp #pointer_result_byte*16
+-    bcs .invalid
+-    rts
+-}
++!if public_pointer_use = 0 { !source "src/pointerresultdeclare.asm" }
+ 
+ !zone parse_result_expression
+ parse_result_expression:
+@@ -84,12 +56,17 @@
+     cpx m_exports
+     bcc .invalid
+ }
++parse_checked_pointer_call:
+     +pointer_result_width
+     jsr match_pointer_type
+     +encode_pointer_result
+     sta expression_type
+     lda pointer_comparison
+     pha
++!if public_pointer_use {
++    lda #0
++    sta pointer_comparison
++}
+     jsr named_call_term
+     tay
+     pla
+--- /dev/null
++++ b/src/publicpointerargs.asm
+@@ -0,0 +1,25 @@
++parse_borrowed_pointer_operand:
++    pha
++    jsr rewind_name
++    jsr name
++    pla
++    jmp parse_checked_pointer_call
++
++!zone public_pointer_argument
++public_pointer_argument:
++    tax
++    lda term_count
++    pha
++    jsr .term
++    pla
++    tax
++    jmp end_argument_at_x
++.term:
++    lda current_term
++    pha
++    jsr reserve_term
++    txa
++    jsr parse_borrowed_pointer_operand
++    ldx #0
++    jmp save_term
++
+--- a/src/publicpointercall.asm
++++ b/src/publicpointercall.asm
+@@ -1,6 +1,11 @@
+ ; Keep the provider key before reserving the Array accessor's key.
+ !zone parse_public_call_operand
+ parse_public_call_operand:
++!if public_pointer_use {
++    ldy #0
++parse_public_call_mode:
++    sty .mode+1
++}
+     tax
+     and #signature_type_mask
+     bne .ordinary
+@@ -11,6 +16,13 @@
+     tax
+     pla
+     bcs .known
++!if public_pointer_use {
++    ldy expression_type
++    cpy #pointer_result_byte
++    beq .known
++    cpy #pointer_result_word
++    beq .known
++}
+     sta .signature+1
+     txa
+     pha
+@@ -19,6 +31,11 @@
+     sty .key_high+1
+     pla
+     tax
++!if public_pointer_use {
++.mode:
++    ldy #0
++    bne .reference
++}
+     lda expression_type
+     cmp #type_procedure
+     beq .write
+@@ -28,6 +45,13 @@
+ .write:
+     txa
+     ora #$80
++!if public_pointer_use {
++    bne .prepare
++.reference:
++    txa
++    jsr match_pointer_type
++    ora #pointer_address_signature
++}
+ .prepare:
+     ldx #pointer_external_call_tag
+     stx array_reference_id
+@@ -35,6 +59,12 @@
+ .ordinary:
+     txa
+ .known:
++!if public_pointer_use {
++    ldy .mode+1
++    beq +
++    jmp pointer_syntax
+++
++}
+     jmp typed_call_known
+ 
+ ; Push the key of this call before recursively parsing its actuals.
+--- /dev/null
++++ b/src/publicpointeruse.asm
+@@ -0,0 +1,67 @@
++; Return a public pointer result's type. A qualified match advances to
++; the member's suffix for the comparison probe. A miss restores the
++; prefix so ordinary pointer name lookup can continue.
++!zone lookup_public_pointer_result
++lookup_public_pointer_result:
++    jsr peek
++    cmp #'.'
++    beq .qualified
++    ; An unqualified bare name can belong to a local, parameter or state.
++    cmp #'('
++    bne .missing
++    jsr lookup_routine
++    bcs .alias
++    ldx lookup_index
++    cpx m_exports
++    bcs .missing
++.result:
++    jsr compile_return_type
++    jmp check_private_pointer_result
++.alias:
++    jsr lookup_external
++    bcs .used
++    lda lookup_index
++    jsr external_key_offset
++    lda extern_keys+16,y
++    bne .result
++.used:
++    jsr lookup_used_routine
++    bcc .result
++    bcs .missing
++.qualified:
++    jsr qualified_tail
++    jsr qualified_signature
++    bcs .rewind
++    jsr .result
++    bcc .found
++.rewind:
++    jsr rewind_name
++    jsr name
++.missing:
++    sec
++.found:
++    rts
++
++!zone parse_pointer_named_value
++parse_pointer_named_value:
++    pla                         ; the scanner's pending address-of marker
++    bne .owned
++    bit pointer_comparison
++    bpl .owned
++    jsr lookup_public_pointer_result
++    bcs .plain
++    ldx pointer_comparison
++    cpx #$81
++    beq .mixed
++    ldx #$82
++    stx pointer_comparison
++    jmp parse_borrowed_pointer_operand
++.plain:
++    lda #0
++.owned:
++    pha
++    jsr check_owned_comparison
++    jmp parse_owned_pointer_value
++.mixed:
++    jmp pointer_syntax
++
+--- /dev/null
++++ b/src/publicpointervar.asm
+@@ -0,0 +1,13 @@
++!zone public_pointer_var
++public_pointer_var:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr qualified_signature
++    bcc +
++    jmp pointer_syntax
+++   ldy #pointer_address_signature
++    jsr parse_public_call_mode
++    ldx #0
++    jmp save_term
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -14,10 +14,19 @@
+     jsr stage_compiler_seeds
+     dex
+     bpl .stage
+-!if host_resident_snapshot {
+-    jmp stage_resident_and_leave
++!if public_pointer_use {
++    ldx #phase_transfer_shell_snapshot
++    jsr read_phase_data
++    tya
++    tax
++    jsr read_phase_data
++    jmp host_leave
+ } else {
+-    jmp host_leave
++    !if host_resident_snapshot {
++        jmp stage_resident_and_leave
++    } else {
++        jmp host_leave
++    }
+ }
+ .pages:
+     !byte >asm_abi_snapshot_ram,>asm_record_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram,>array_gate_ram
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -5,8 +5,21 @@
+ restore_library_helpers:
+ !if host_resident_snapshot {
+     ldx #phase_transfer_resident_restore
++!if public_pointer_use {
++!zone restore_resident_packets
++.next:
++    jsr read_phase_data
++    tya
++    pha
++    jsr unpack_staged_block
++    pla
++    tax
++    cpx #phase_transfer_resident_restore_end
++    bcc .next
++} else {
+     jsr read_phase_data
+     jsr unpack_staged_block
++}
+ }
+     lda $01
+     pha
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -4,7 +4,15 @@
+     !if public_array_native {
+         !if public_array_callers {
+             !if pointer_postfix {
+-                host_resident_token_bytes = $18d0-$60*public_pointer
++                !if public_pointer_use {
++                    host_resident_head_bytes = $cd0
++                    host_resident_tail_bytes = $d30
++                    host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
++                    host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2
++                    host_shell_token_bytes = $298
++                } else {
++                    host_resident_token_bytes = $18d0-$60*public_pointer
++                }
+             } else {
+                 host_resident_token_bytes = $12e0
+             }
+@@ -25,14 +33,22 @@
+ }
+ host_resident_stage_end = $5900+$400*pointer_postfix
+ !if host_resident_stage_end > compiler_key_ram { !error "resident restore clobbers compiler keys" }
+-host_resident_stage = host_resident_stage_end-host_resident_token_bytes
++!if public_pointer_use {
++    host_resident_stage = $4800
++    !if host_resident_stage+host_resident_head_bytes > host_resident_stage_end { !error "resident head exceeds restore staging" }
++    !if host_resident_stage+host_resident_tail_bytes > host_resident_stage_end { !error "resident tail exceeds restore staging" }
++} else {
++    host_resident_stage = host_resident_stage_end-host_resident_token_bytes
++}
+ host_resident_available = host_resident_end-host_resident_begin-host_resident_token_bytes
+ !if public_array_native = 0 {
+     !if host_resident_stage < load_stage { !error "resident packet exceeds inactive compiler scratch" }
+ }
+ !if host_resident_available < $140 { !error "resident shadow has insufficient tool space" }
+ !if host_resident_end-$1000 > asm_macro_library_reu { !error "resident shadow overlaps macro libraries" }
++!if public_pointer_use = 0 {
+ stage_resident_and_leave:
+     ldx #phase_transfer_resident_snapshot
+     jsr read_phase_data
+     jmp host_leave
++}
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -508,6 +508,10 @@
+ !source "src/arithmetic.asm"
+ }
+ !if host_resident_snapshot {
++!if public_pointer_use {
++    !source "src/typedsource.asm"
++    !source "src/typeddeclarations.asm"
++}
+ host_resident_end:
+     !source "src/readyos_resident.asm"
+ }
+--- /dev/null
++++ b/src/sparseinitial.asm
+@@ -0,0 +1,35 @@
++; Return the start of the scalar records without disturbing Y.
++!zone sparse_initial_start
++sparse_initial_start:
++    lda initial_count
++    cmp #max_vars+1
++    bcs .bad_count
++    asl
++    adc initial_count
++    sta .record_bytes
++    lda #$ff
++    ldx magic+2
++    cpx #object_array_initial
++    bcc .legacy
++    lda #$fe
++    cpx #object_array_slice
++    bcc .ready
++    lda #$fc
++    bne .ready
++.legacy:
++    ldx initial_count
++    beq .bad_count
++.ready:
++    sta initial_record_end
++    sec
++    sbc .record_bytes
++    ldx #0
++    stx initial_slot_floor
++    clc
++    rts
++.bad_count:
++    sec
++    rts
++.record_bytes: !byte 0
++initial_record_end: !byte 0
++
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -51,6 +51,9 @@
+     ldx #<load_stage
+     ldy #>load_stage
+     jsr say
++!if hosted & public_pointer_use {
++host_shell_begin:
++}
+ shell_poll:
+     jsr $ffe4                    ; GETIN
+     beq shell_poll
+@@ -472,6 +475,10 @@
+     bcc .next
+     rts
+ 
++!if hosted & public_pointer_use {
++    !source "src/scannerload.asm"
++host_shell_end:
++}
+ !zone shell_output
+ say:
+     stx .get+1
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -218,12 +218,31 @@
+         capacity = symbols["host_resident_token_bytes"]
+         if not load <= target < end <= stream or not 2 < capacity <= end - target:
+             raise ValueError("Invalid resident tool snapshot bounds")
+-        code = raw[target - origin:end - origin]
+-        wire = struct.pack("<H", target) + pack_block(code)
++        if "host_resident_split" in symbols:
++            split = symbols["host_resident_split"]
++            blocks = ((target, split, symbols["host_resident_head_bytes"]),
++                      (split, end, symbols["host_resident_tail_bytes"]))
++        else:
++            blocks = ((target, end, capacity),)
++        packet = bytearray()
++        for begin, stop, reserve in blocks:
++            code = raw[begin - origin:stop - origin]
++            wire = struct.pack("<H", begin) + pack_block(code)
++            if unpack_stream_block(wire, 2) != (code, len(wire)):
++                raise ValueError("Packed resident tools change decoded bytes")
++            packet.extend(checked_header(wire, reserve, symbols["host_resident_stage"] & 255))
++        packed[target - origin:end - origin] = packet.ljust(end - target, b"\0")
++    if "host_shell_begin" in symbols:
++        begin, end = symbols["host_shell_begin"], symbols["host_shell_end"]
++        reserve = symbols["host_shell_token_bytes"]
++        if not load <= begin < end <= symbols["host_resident_begin"] or not 2 < reserve < end - begin:
++            raise ValueError("Invalid shell snapshot bounds")
++        code = raw[begin - origin:end - origin]
++        wire = struct.pack("<H", begin) + pack_block(code)
+         if unpack_stream_block(wire, 2) != (code, len(wire)):
+-            raise ValueError("Packed resident tools change decoded bytes")
+-        packet = checked_header(wire, capacity, symbols["host_resident_stage"] & 255)
+-        packed[target - origin:end - origin] = packet.ljust(end - target, b"\0")
++            raise ValueError("Packed shell changes decoded bytes")
++        packet = checked_header(wire, reserve, symbols["host_resident_stage"] & 255)
++        packed[begin - origin:end - origin] = packet.ljust(end - begin, b"\0")
+     link_fragments = {}
+     link_seed = b""
+     for tool in ("link_validator",):
+@@ -383,7 +402,16 @@
+                                 wire.extend(tokens)
+                             compiler = checked_header(wire, symbols["public_compiler_token_bytes"],
+                                                       symbols["public_compiler_stage"] & 255)
+-                        shadow_additions.append((symbols["public_array_compiler_reu"], compiler))
++                        head_bytes = symbols.get("public_compiler_head_bytes", len(compiler))
++                        shadow_additions.append((symbols["public_array_compiler_reu"], compiler[:head_bytes]))
++                        if "host_shell_begin" in symbols:
++                            tail_start = symbols["public_compiler_tail_reu"] + 0x1000
++                            if tail_start != symbols["host_shell_begin"] + symbols["host_shell_token_bytes"]:
++                                raise ValueError("Compiler tail crosses packed shell code")
++                            tail = compiler[head_bytes:]
++                            if tail_start + len(tail) != symbols["host_shell_end"]:
++                                raise ValueError("Compiler tail exceeds the shell snapshot")
++                            packed[tail_start - origin:tail_start + len(tail) - origin] = tail
+                     if resident_compare_tail:
+                         shadow_additions.append((symbols["compare_tool_tail_reu"], compare_tail))
+                     for offset, part in shadow_additions:

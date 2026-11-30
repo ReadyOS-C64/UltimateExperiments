@@ -1,0 +1,2307 @@
+--- a/src/asmemit.asm
++++ b/src/asmemit.asm
+@@ -44,7 +44,7 @@
+     sta dma_reu+1
+     lda host_reu_bank
+ !if hosted = 0 {
+-    cpx #2
++    cpx #1
+     bcc +
+     lda #1
+ +
+@@ -60,14 +60,23 @@
+     bne asm_tool_unavailable
+     jmp unpack_staged_block
+ asm_tool_unavailable:
+-    lda #err_reu
++    cpx #asm_seed_macro_control
++    bne +
++    jsr macro_control_restore
+++   lda #err_reu
+     jmp abort_emit
+ .targets_lo: !byte <asm_opcode_packed_ram,<asm_encoder_packed_ram,<asm_layout_packed_ram,<asm_abi_packed_ram,<asm_macro_packed_ram,<asm_macro_map_packed_ram,<asm_validate_packed_ram
++    !byte <asm_macro_control_packed_ram
+ .targets_hi: !byte >asm_opcode_packed_ram,>asm_encoder_packed_ram,>asm_layout_packed_ram,>asm_abi_packed_ram,>asm_macro_packed_ram,>asm_macro_map_packed_ram,>asm_validate_packed_ram
++    !byte >asm_macro_control_packed_ram
+ .sources_lo: !byte <asm_opcode_reu,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu
++    !byte <asm_macro_control_reu
+ .sources_hi: !byte >asm_opcode_reu,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu
++    !byte >asm_macro_control_reu
+ .lengths_lo: !byte <asm_opcode_token_bytes,<asm_encoder_token_bytes,<asm_layout_token_bytes,<asm_abi_token_bytes,<asm_macro_token_bytes,<asm_macro_map_token_bytes,<asm_validate_token_bytes
++    !byte <asm_macro_control_token_bytes
+ .lengths_hi: !byte >asm_opcode_token_bytes,>asm_encoder_token_bytes,>asm_layout_token_bytes,>asm_abi_token_bytes,>asm_macro_token_bytes,>asm_macro_map_token_bytes,>asm_validate_token_bytes
++    !byte >asm_macro_control_token_bytes
+ 
+ ; Layout loads on demand for relaxable branches and the typed ABI.
+ load_asm_layout:
+--- /dev/null
++++ b/src/asmlayoutstart.asm
+@@ -0,0 +1,9 @@
++!zone asm_load_state_layout
++asm_load_state_layout:
++    lda array_init_present
++    beq .layout
++    lda #$90
++    jsr asm_transfer_initializer
++.layout:
++    jmp load_asm_layout
++
+--- a/src/asmmacro.asm
++++ b/src/asmmacro.asm
+@@ -307,10 +307,8 @@
+ 
+ ; Return the immutable compiler tool before the shared DFS can abort.
+ macro_control_restore:
+-    ; Return the raw seed in its original form after every execution.
+-    lda #>source
+-    sta macro_source_operand_page
+-    jmp macro_control_swap
++    lda #$91
++    jmp transfer_macro_workspace
+ 
+ macro_graph_finalize:
+     jsr macro_control_restore
+--- a/src/asmmacrobridge.asm
++++ b/src/asmmacrobridge.asm
+@@ -7,9 +7,10 @@
+     jsr load_asm_seed
+     ldx #4
+     jsr load_asm_seed
+-    jsr macro_control_swap
++    lda #$90
++    jsr transfer_macro_workspace
+     ldx #asm_seed_macro_control
+-    jsr verify_asm_swapped_seed
++    jsr load_asm_seed
+     jmp asm_macro_expand
+ 
+ ; Every layout pass reads the same expanded stream from REU.
+@@ -25,14 +26,15 @@
+ 
+ ; This loan may also cover the start of the ABI tool. Return it
+ ; before either starting Emit or unwinding an unsuccessful prepass.
+-!zone macro_control_swap
+-macro_control_swap:
+-    lda host_reu_page
+-    clc
+-    adc #>asm_macro_control_reu
++!zone transfer_macro_workspace
++transfer_macro_workspace:
++    pha
++    lda #>asm_macro_backup_reu
+     ldy #>asm_macro_control_ram
+     jsr macro_page_dma
+-    lda #asm_macro_control_pages
++    lda #<asm_macro_control_loan
++    sta dma_len
++    lda #>asm_macro_control_loan
+     sta dma_len+1
+-    lda #$92
++    pla
+     jmp dma
+--- a/src/booleanconstants.asm
++++ b/src/booleanconstants.asm
+@@ -1,26 +1,3 @@
+-!zone try_boolean_literal
+-try_boolean_literal:
+-    jsr peek
+-    ora #$20
+-    cmp #'t'
+-    beq .true
+-    cmp #'f'
+-    bne .absent
+-    ldx #key_false-keywords
+-    jsr match_word_at_cursor
+-    bcs .absent
+-    lda #0
+-    rts
+-.true:
+-    ldx #key_true-keywords
+-    jsr match_word_at_cursor
+-    bcs .absent
+-    lda #1
+-    rts
+-.absent:
+-    sec
+-    rts
+-
+ ; Compile-time Boolean values accept literals and earlier constants.
+ !zone try_boolean_constant
+ try_boolean_constant:
+@@ -49,10 +26,7 @@
+ .done:
+     rts
+ .rewind:
+-    pla
+-    sta source_read+2
+-    pla
+-    sta cursor
++    jmp rewind_constant_name
+ .miss:
+     sec
+     rts
+--- /dev/null
++++ b/src/booleanliteral.asm
+@@ -0,0 +1,22 @@
++!zone try_boolean_literal
++try_boolean_literal:
++    jsr peek
++    ora #$20
++    cmp #'t'
++    beq .true
++    cmp #'f'
++    bne .absent
++    ldx #key_false-keywords
++    jsr match_word_at_cursor
++    bcs .absent
++    lda #0
++    rts
++.true:
++    ldx #key_true-keywords
++    jsr match_word_at_cursor
++    bcs .absent
++    lda #1
++    rts
++.absent:
++    sec
++    rts
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -1,5 +1,6 @@
+ ; Cold-only code. Once seeding is done, the phase windows can overwrite
+ ; this routine and its input bytes.
++boot_direct_seeds = 14
+ !zone seed_runtime
+ seed_runtime:
+     lda $01
+@@ -11,6 +12,7 @@
+     pha
+     dex
+     bpl -
++    jsr install_link_validator
+     ; Install the primary spans and tool seeds before unpacking any CPU
+     ; helpers that can reuse their launch addresses.
+     ldx #0
+@@ -21,7 +23,7 @@
+     sta dma_c64+1
+     jsr .transfer
+     inx
+-    cpx #12
++    cpx #boot_direct_seeds
+     bne .seed
+     lda boot_seed_source_lo,x
+     sta ptr
+@@ -33,7 +35,7 @@
+     sta dma_c64
+     lda #>boot_stage
+     sta dma_c64+1
+-    ldx #13
++    ldx #boot_direct_seeds
+     jsr .transfer
+ .helpers:
+     jsr unpack_boot_block
+@@ -51,13 +53,6 @@
+     ldy #>compiler_high_ram
+     ldx #(library_disk_ram-compiler_high_ram)/$100
+     jsr .copy_pages
+-    ; The upper array data is unused during cold installation.
+-    lda #<array_upper_ram
+-    sta dma_c64
+-    lda #>array_upper_ram
+-    sta dma_c64+1
+-    ldx #12
+-    jsr .transfer
+     jsr seed_parser_helpers
+ 
+     ldx #0
+@@ -88,9 +83,9 @@
+ .transfer:
+     lda host_reu_bank
+ !if hosted = 0 {
+-    cpx #3
++    cpx #2
+     bcc +
+-    cpx #13
++    cpx #boot_direct_seeds
+     bcs +
+     lda #1
+ +
+@@ -108,13 +103,37 @@
+     sta dma_len+1
+     lda #$90
+     jmp dma
+-.reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_pointer_reu,<asm_record_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<tail_seed_reu
+-.reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>tail_seed_reu
+-; Twelve direct seeds, then the start of the compressed CPU images.
+-boot_seed_source_lo: !fill 14,0
+-boot_seed_source_hi: !fill 14,0
+-boot_seed_length_lo: !byte 0,0,0,0,0,0,0,0,0,0,0,0,<asm_macro_control_size,<(end_tail_seed-seed_runner)
+-boot_seed_length_hi: !byte 0,0,0,0,0,0,0,0,0,0,0,0,>asm_macro_control_size,>(end_tail_seed-seed_runner)
++.reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_pointer_reu,<asm_record_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<typed_abi_reu,<tail_seed_reu
++.reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu,>tail_seed_reu
++; The final source points to the compressed CPU images.
++boot_seed_source_lo: !fill boot_direct_seeds+1,0
++boot_seed_source_hi: !fill boot_direct_seeds+1,0
++boot_seed_length_lo: !fill boot_direct_seeds,0
++    !byte <(end_tail_seed-seed_runner)
++boot_seed_length_hi: !fill boot_direct_seeds,0
++    !byte >(end_tail_seed-seed_runner)
++
++install_link_validator:
++    lda #<link_validator_shadow
++    sta dma_c64
++    lda #>link_validator_shadow
++    sta dma_c64+1
++    lda #<link_validator_reu
++    sta dma_reu
++    lda #>link_validator_reu
++    sta dma_reu+1
++!if hosted {
++    lda host_reu_bank
++} else {
++    lda #link_validator_bank
++}
++    sta dma_reu+2
++    lda #<link_validator_head_bytes
++    sta dma_len
++    lda #>link_validator_head_bytes
++    sta dma_len+1
++    lda #$90
++    jmp dma
+ 
+ !zone seed_parser_helpers
+ seed_parser_helpers:
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -759,7 +759,22 @@
+     !byte .b0+3-.next,.b1+3-.next,.b2+3-.next,.b3+3-.next
+     !byte .b4+3-.next,.b5+3-.next,.b6+3-.next,.b7+3-.next
+ 
+-!source "src/validate.asm"
++
++image_page = validation_work
++object_code_page = image_page+1
++last_rts = object_code_page+1
++next_operand = last_rts+2
++operand_page = next_operand+2
++opcode = operand_page+1
++canonical_low = opcode+1
++canonical_high = canonical_low+1
++export_checks = canonical_high+1
++export_pages = export_checks+1
++next_entry = export_pages+1
++validation_work_end = next_entry+2
++
++!source "src/linkvalidate.asm"
++
+ 
+ runnable_slots: !byte 0
+ checksum: !word 0
+--- /dev/null
++++ b/src/checkstagedseed.asm
+@@ -0,0 +1,8 @@
++; Check a salted two-sum seed staged in the two pages ending at
++; declaration_names. The loaded extent starts at dma_c64.
++!zone checksum_staged_seed
++checksum_through_page:
++    stx checksum_seed_end+1
++    ldx dma_c64+1
++    stx checksum_seed_input+2
++    jmp checksum_seed_loop
+--- /dev/null
++++ b/src/checksumseedloop.asm
+@@ -0,0 +1,28 @@
++checksum_staged_seed:
++    ldx #>declaration_names
++    jmp checksum_through_page
++
++!zone checksum_seed_loop
++checksum_seed_loop:
++    ldy dma_c64
++    sty .rolling+1
++    tya
++.next:
++    clc
++checksum_seed_input:
++    adc load_stage,y
++    tax
++    clc
++.rolling:
++    adc #0
++    sta .rolling+1
++    txa
++    iny
++    bne .next
++    inc checksum_seed_input+2
++    ldx checksum_seed_input+2
++checksum_seed_end:
++    cpx #0
++    bcc .next
++    ora .rolling+1
++    rts
+--- a/src/librarydisk.asm
++++ b/src/librarydisk.asm
+@@ -32,18 +32,7 @@
+     rts
+ 
+ read_library_file:
+-    ; Save the actual filename before OPEN appends its channel suffix.
+-    jsr library_file_index
+-    ldy #0
+--   lda disk_name,y
+-    sta library_filenames,x
+-    inx
+-    iny
+-    cpy name_length
+-    bcc -
+-    lda #0
+-    sta library_filenames,x
+-    lda #0
++    jsr remember_library_filename
+     sta data_open
+     sta command_open
+     jsr open_source
+@@ -55,17 +44,6 @@
+     sec
+     rts
+ +   clc
+-    rts
+-
+-library_file_index:
+-    lda library_depth
+-    asl
+-    asl
+-    asl
+-    asl
+-    asl
+-    sta library_filename_offset
+-    tax
+     rts
+ 
+ library_full:
+@@ -140,6 +118,10 @@
+     pha
+     lda disk_compact_size
+     pha
++    lda last_rts
++    pha
++    lda last_rts+1
++    pha
+     ldy library_stage_pages,x
+     cpy #>library_stage_upper
+     bcs .park
+@@ -177,6 +159,12 @@
+     dec library_depth
+     jsr library_file_index
+     pla
++    sta last_rts+1
++    pla
++    sta last_rts
++    lda #>object
++    sta object_code_page
++    pla
+     sta disk_compact_size
+     ldx library_depth
+     lda library_stage_pages,x
+@@ -209,6 +197,8 @@
+     pla
+     pla
+     pla
++    pla
++    pla
+     sec
+     rts
+ .bad_dependency:
+@@ -229,9 +219,8 @@
+ ; Reject an inadmissible root before any child disk I/O.
+ ; The walk only adds missing units. The root check covers the final commit.
+ validate_library_node:
+-    jsr validate_object
++    jsr validate_disk_object
+     bcc +
+-    lda #err_cache
+     jmp fail
+ +   lda library_depth
+     bne .valid
+@@ -407,19 +396,7 @@
+     sta aux
+     rts
+ 
+-library_stage_pages:
+-    !byte >library_stage_window, >(library_stage_window+$300), >(library_stage_window+$600)
+-    !byte >library_stage_terms, >library_stage_compiler, >library_stage_deep
+-    !byte >library_stage_upper
++library_depth: !byte 0
+ library_name_offsets:
+     !byte 0,8,16,24,32,40,48,56
+-library_missing: !fill 8
+ library_suffix: !text ".RPD"
+-library_depth: !byte 0
+-library_original_slots: !byte 0
+-library_selection: !byte 0
+-library_new_root: !byte 0
+-library_root_mask: !byte 0
+-library_frame: !byte 0
+-library_import_index: !byte 0
+-library_validation: !byte 0
+--- a/src/linker.asm
++++ b/src/linker.asm
+@@ -383,7 +383,14 @@
+     jmp .activate
+ .provider_mismatch:
+     jmp .cache_error
+-+   jsr reset_unit_variables
+++   lda magic+2
++    cmp #object_typed_signature
++    bcc .store_generation
++    jsr commit_typed_exports
++    bcc .store_generation
++    jmp .cache_error
++.store_generation:
++    jsr reset_unit_variables
+     jsr reset_unit_buffer
+     jsr store_cached_object
+ 
+@@ -425,7 +432,7 @@
+ .invalidate:
+     jsr invalidate_runnable
+ .existing_exports:
+-    ldy module_export_counts,x
++    ldy #0
+ .commit_slot:
+     lda pending_deps
+     sta module_deps,x
+@@ -443,10 +450,8 @@
+     sta module_sum_hi,x
+     stx current_slot
+     lda m_exports
+-    ; Existing names and signatures passed check_exports. Gate offsets
+-    ; come from the candidate object below, so copy only appended records.
+-    cpy m_exports
+-    beq .activate
++    ; Compatible replacement can change a signature's representation.
++    ; Rewrite its records while retaining the same executable gate IDs.
+     sta module_export_counts,x
+ .next_export:
+     jsr export_addresses
+@@ -524,27 +529,54 @@
+     sta compare_published+1
+     lda registry_hi,x
+     sta compare_published+2
++    txa
++    asl
++    asl
++    sta .gate+1
+     lda m_exports
+     cmp exports_left
+     bcc .removed
+     ldy #0
+     ldx #0
+ .next:
+-    lda #registry_stride
+-    sta entry_page_bits
++    tya
++    clc
++    adc #8
++    sta .signature_field+1
+ .fields:
++    jsr compare_published
++    cmp exports,y
++    bne .changed
++    iny
++    inx
++.signature_field:
++    cpy #0
++    bne .fields
++    txa
++    pha
++    tya
++    pha
++    lda exports,y
++    tay
++    jsr compare_published
++.gate:
++    ldx #0
++    jsr compare_bound_signature
++    pla
++    tay
++    pla
++    tax
++    bcs .changed
++    inc .gate+1
++    inx
++    iny
++    iny
++    dec exports_left
++    bne .next
++    clc
++    rts
+ compare_published:
+     lda $ffff,x
+-    cmp exports,y
+-    bne .changed
+-    iny
+-    inx
+-    dec entry_page_bits
+-    bne .fields
+-    iny
+-    dec exports_left
+-    bne .next
+-    clc
+     rts
+ .removed:
+     lda #export_removed
+@@ -553,17 +585,12 @@
+     bne .describe
+ .changed:
+     lda #export_name_changed
+-    ldx entry_page_bits
+-    cpx #1
++    cpy .signature_field+1
+     bne +
+     lda #export_signature_changed
+ +   sta link_error_reason
+-    ; Y is the canonical byte offset. Recover 10 * ordinal.
+-    tya
+-    clc
+-    adc entry_page_bits
+-    sec
+-    sbc #registry_stride
++    ; The signature is at 10 * ordinal + 8.
++    lda .signature_field+1
+     lsr
+     and #max_exports-1
+     tax
+@@ -603,9 +630,8 @@
+ find_export:
+     jsr lookup_export_name
+     bcs .done
+-    cmp (aux),y
+-    bne .signature
+-    clc
++    jsr compare_import_key
++    bcs .signature
+ .done:
+     rts
+ .signature:
+@@ -720,6 +746,13 @@
+     ldy #16
+     lda (aux),y
+     tax
++    and #signature_type_mask
++    bne .ordinary_key
++    lda magic+2
++    cmp #object_typed_signature
++    bcs .supported
++.ordinary_key:
++    txa
+     and #signature_array|signature_pointer
+     cmp #signature_pointer
+     bne .return_kind
+--- /dev/null
++++ b/src/linklegacy.asm
+@@ -0,0 +1,60 @@
++; Convert one declared legacy signature to the typed descriptor in A/X.
++; The shape index is the old pointer, array, and physical-arity field.
++!zone legacy_signature
++typed_signature_legacy:
++    cmp #$87
++    bne .routine
++    lda #3
++    ldx #$30
++    clc
++    rts
++.routine:
++    tay
++    and #3
++    beq .bad
++    cpy #$80
++    bcc .result
++    cmp #1
++    bne .bad
++    lda #4
++.result:
++    asl
++    asl
++    asl
++    asl
++    tax
++    tya
++    lsr
++    lsr
++    and #$1f
++    tay
++    lda .first_two,y
++    cmp #$f0
++    bcc .done
++    and #$0f
++    cmp #6
++    bcs .bad
++    sta .kind+1
++    txa
++.kind:
++    ora #0
++    tax
++    lda #$11
++.done:
++    rts
++.bad:
++    sec
++    rts
++
++; For a trailing third kind, the first two parameters are always words.
++; A $f0 prefix carries that third kind and keeps the table to one byte per shape.
++.first_two:
++    !byte $00,$01,$11,$f1 ; scalar words
++    !byte $ff,$ff,$ff,$ff ; reserved
++    !byte $ff,$ff,$06,$61 ; byte array
++    !byte $ff,$ff,$08,$81 ; string
++    !byte $ff,$04,$41,$f4 ; byte pointer
++    !byte $ff,$05,$51,$f5 ; word pointer
++    !byte $ff,$ff,$07,$71 ; word array
++    !byte $ff,$ff,$ff,$ff ; reserved
++end_typed_legacy:
+--- /dev/null
++++ b/src/linkvalidate.asm
+@@ -0,0 +1,124 @@
++; Link validation runs after generation or before invocation. Its five
++; pages can hold an inactive overlay or staged parents, so save all bytes.
++link_validator_ram = library_stage_window
++link_validator_end = link_validator_ram+$500
++link_validator_token_bytes = $382
++link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment
++link_validator_packed_ram = link_validator_end-link_validator_token_bytes
++compare_signature_right = next_operand
++link_validator_backup_reu = asm_macro_backup_reu+$200
++!if link_validator_backup_reu+link_validator_end-link_validator_ram > asm_macro_backup_reu+asm_macro_control_loan { !error "link validator exceeds shared loan backing" }
++!if hosted {
++    link_validator_reu = link_validator_shadow-$1000
++    link_validator_bank = 1
++} else {
++    link_validator_reu = $f600
++    link_validator_bank = 0
++}
++
++!zone checked_link_validator
++validate_object:
++    lda #>object
++    sta object_code_page
++validate_code_at:
++    lda magic+2
++    sec
++    sbc #object_typed_signature
++    cmp #2
++    bcc validate_typed_at
++    ldy #<validate_code_at_overlay
++    bne .start
++validate_code_end:
++    ldy #<validate_code_end_overlay
++.start:
++    sty .validator+1
++    pha
++    txa
++    pha
++    lda #$90
++    ldx #phase_transfer_validator_backup
++    jsr transfer_phase_data
++    ldx #phase_transfer_validator_fetch
++    lda #$91
++    jsr transfer_phase_data
++!if hosted {
++    ldx #phase_transfer_link_fragments
++.next_fragment:
++    txa
++    pha
++    lda #$91
++    jsr transfer_phase_data
++    pla
++    clc
++    adc #7
++    tax
++    cpx #phase_transfer_link_end
++    bcc .next_fragment
++    lda #<link_validator_packed_ram
++    sta dma_c64
++    lda #>link_validator_packed_ram
++    sta dma_c64+1
++}
++    ldx #>link_validator_end
++    jsr checksum_through_page
++    bne .damaged
++    jsr unpack_staged_block
++    pla
++    tax
++    pla
++.validator:
++    jsr link_validator_ram
++.restore:
++    php
++    pha
++    lda #$91
++    ldx #phase_transfer_validator_backup
++    jsr transfer_phase_data
++    pla
++    plp
++    rts
++.damaged:
++    pla
++    tax
++    pla
++    sec
++    bcs .restore
++
++!source "src/typedlink.asm"
++!source "src/linklegacy.asm"
++!source "src/typedregistry.asm"
++!source "src/checkstagedseed.asm"
++!source "src/phasetransferdata.asm"
++phase_transfer_validator_backup = *-phase_transfer_descriptors
++    !word link_validator_ram, link_validator_backup_reu
++    !byte 1
++    !word link_validator_end-link_validator_ram
++phase_transfer_validator_fetch = *-phase_transfer_descriptors
++    !word link_validator_packed_ram, link_validator_reu
++    !byte link_validator_bank
++    !word link_validator_head_bytes
++!if hosted {
++phase_transfer_link_fragments = *-phase_transfer_descriptors
++    !word link_validator_packed_ram+link_validator_head_bytes
++    !word (asm_header_reu+readyos_tail+asm_header_token_bytes)&$ffff
++    !byte 1
++    !word link_header_fragment
++    !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment
++    !word (asm_macro_map_seed_reu+readyos_tail+asm_macro_map_token_bytes)&$ffff
++    !byte 1
++    !word link_map_fragment
++    !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment
++    !word (asm_validate_reu+readyos_tail+asm_validate_token_bytes)&$ffff
++    !byte 1
++    !word link_validate_fragment
++    !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment+link_validate_fragment
++    !word (asm_macro_reu+readyos_tail+asm_macro_token_bytes)&$ffff
++    !byte 1
++    !word link_macro_fragment
++phase_transfer_link_end = *-phase_transfer_descriptors
++}
++
++; This immutable prefix is also the ReadyOS snapshot shadow. Decoding
++; never changes it, so suspend can preserve it with the rest of the app.
++link_validator_shadow:
++    !fill link_validator_head_bytes,0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -221,6 +221,7 @@
+ object_image_relocation = 75
+ object_raw_near = 77
+ object_latest = 78
++object_typed_signature = 79
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+     lda magic+2
+@@ -282,33 +283,49 @@
+ emit_packed_end = load_stage
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+ asm_opcode_token_bytes = $2ce
+-asm_macro_map_token_bytes = $a9
++!if hosted {
++    ; Existing snapshot gaps carry the tail of the checked Link validator.
++    asm_header_token_bytes = $1ac
++    asm_macro_map_token_bytes = $a8
++    asm_validate_token_bytes = $e0
++    link_header_fragment = $200-asm_header_token_bytes
++    link_map_fragment = $100-asm_macro_map_token_bytes
++    link_validate_fragment = $100-asm_validate_token_bytes
++    link_macro_fragment = $21
++} else {
++    asm_header_token_bytes = $1c0
++    asm_macro_map_token_bytes = $a9
++    asm_validate_token_bytes = $100
++    link_header_fragment = 0
++    link_map_fragment = 0
++    link_validate_fragment = 0
++    link_macro_fragment = 0
++}
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+ scanner_token_bytes = $356
+ phase_token_budget = $21b4-scanner_token_bytes-asm_opcode_token_bytes
+-asm_encoder_token_bytes = $568
++asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+ asm_owned_token_bytes = $1b1
+ asm_macro_token_bytes = $508
+-asm_validate_token_bytes = $100
+-asm_header_token_bytes = $1c0
+ asm_record_seed_capacity = $dd
+ asm_pointer_seed_capacity = $fa
+ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ !if <declaration_names { !error "assembly header checksum must end at a page boundary" }
+ asm_macro_control_pages = 8
++asm_macro_control_token_bytes = $620
++asm_macro_control_loan = asm_macro_control_pages*$100+$40
+ !if hosted {
+     asm_abi_token_bytes = $90e
+-    disk_seed_capacity = $46c
+ } else {
+     asm_abi_token_bytes = $90f
+-    disk_seed_capacity = $470
+ }
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+ disk_snapshot_ram = asm_snapshot_ram+asm_encoder_token_bytes
+ !if hosted {
++    disk_seed_capacity = host_high_stage-disk_snapshot_ram-asm_owned_token_bytes
+     ; Precog stashes CPU $1000 at its app bank's offset zero.
+     disk_seed_reu = (disk_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_owned_reu = disk_seed_reu+disk_seed_capacity
+@@ -323,17 +340,21 @@
+     asm_pointer_reu = (asm_pointer_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_header_reu = (asm_header_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_macro_reu = (asm_macro_snapshot_ram-$1000-readyos_tail) & $ffff
++    !if asm_macro_snapshot_ram+asm_macro_token_bytes+link_macro_fragment > asm_validate_snapshot_ram { !error "Link seed fragments overlap assembler validation" }
+     asm_validate_reu = (asm_validate_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_macro_control_reu = (asm_macro_control_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_macro_map_seed_reu = (asm_macro_map_snapshot_ram-$1000-readyos_tail) & $ffff
+     ; This scratch is between the bankless ABI loan and macro work.
+     asm_macro_library_reu = $aa00
++    asm_macro_backup_reu = $5800
+     asm_initializer_reu = $6e00
+     !if disk_snapshot_ram+disk_seed_capacity+asm_owned_token_bytes > host_high_stage { !error "assembly tools cross ReadyOS high staging" }
+     asm_layout_reu = (asm_layout_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_abi_reu = (asm_abi_snapshot_ram-$1000-readyos_tail) & $ffff
+ } else {
+-    disk_seed_reu = $f600+asm_encoder_token_bytes
++    ; Keep Encoder and Disk together in standalone bank one.
++    disk_seed_reu = $c000+asm_encoder_token_bytes
++    disk_seed_capacity = $cf00-disk_seed_reu
+     asm_owned_reu = $bb40
+     asm_pointer_reu = $bd00
+     asm_validate_reu = $bf00
+@@ -341,6 +362,7 @@
+     asm_header_reu = $a000
+     asm_macro_reu = asm_header_reu+asm_header_token_bytes
+     asm_macro_control_reu = $a800
++    asm_macro_backup_reu = $5700
+     asm_macro_map_seed_reu = asm_macro_reu+asm_macro_token_bytes
+     asm_macro_library_reu = $6000
+     asm_initializer_reu = $cf00
+@@ -348,6 +370,12 @@
+     asm_abi_reu = asm_layout_reu+asm_layout_token_bytes
+ }
+ asm_encoder_reu = (disk_seed_reu-asm_encoder_token_bytes) & $ffff
++typed_abi_reu = asm_macro_control_reu+asm_macro_control_token_bytes
++typed_abi_token_bytes = $1a0
++typed_registry_reu = typed_abi_reu+typed_abi_token_bytes
++typed_registry_bytes = max_modules*max_exports*2
++typed_abi_ram = load_stage
++typed_abi_packed_ram = cache_move_stage-typed_abi_token_bytes
+ buffer_code_ram = window+$220  ; lazy code in the Run phase's unused window
+ buffer_gates_ram = $4900       ; compiler and disk can reclaim these Run-only gates
+ buffer_ram = $7000
+@@ -524,6 +552,7 @@
+ asm_macro_text_reu = $7000
+ asm_macro_map_reu = $9000
+ asm_macro_control_ram = buffer_ram
++asm_macro_control_packed_ram = asm_macro_control_ram+asm_macro_control_loan-asm_macro_control_token_bytes
+ asm_macro_library = $c000
+ asm_macro_library_pages = 3
+ asm_macro_library_count = 2
+@@ -660,6 +689,7 @@
+     !source "src/routinelocals.asm"
+     !source "src/stringcharacter.asm"
+     !source "src/constantoperand.asm"
++    !source "src/scanexpect.asm"
+ }
+ end_parser:
+ seed_emitter:
+@@ -692,6 +722,7 @@
+ seed_disk:
+ !pseudopc window {
+     !source "src/sourceio.asm"
++    !source "src/typeddisk.asm"
+ }
+ end_disk:
+ disk_size = end_disk-seed_disk
+@@ -800,6 +831,7 @@
+ seed_parse_scanner:
+ !pseudopc parse_scanner_ram {
+     !source "src/parsescan.asm"
++    !source "src/booleanliteral.asm"
+     !source "src/recordshape.asm"
+     !source "src/recordlayout.asm"
+ }
+@@ -983,6 +1015,7 @@
+ seed_library:
+ !pseudopc library_disk_ram {
+     !source "src/librarydisk.asm"
++    !source "src/typedrun.asm"
+     !source "src/objectio.asm"
+     !source "src/libraryframe.asm"
+     !source "src/arraypublish.asm"
+@@ -1166,14 +1199,18 @@
+     !source "src/extensionplacement.asm"
+     !source "src/booleanconstants.asm"
+     !source "src/conditionwidth.asm"
++    !source "src/checksumseedloop.asm"
+ }
+ end_app_high:
+ seed_term_archive:
+ !pseudopc term_archive_ram {
+     !source "src/termarchive.asm"
+     !source "src/editarena.asm"
++!if hosted {
++    !source "src/asmlayoutstart.asm"
++}
+ unpack_asm_header:
+-    jsr checksum_asm_header
++    jsr checksum_staged_seed
+     bne +
+     jmp unpack_two_staged_blocks
+ +   lda #err_reu
+@@ -1254,11 +1291,10 @@
+ !if (<body_archive_reu) | (body_archive_reu+body_archive_bank0_slots*body_archive_stride > $10000) { !error "routine archives cross the compiler REU bank" }
+ !if hosted = 0 {
+     !if (<body_archive_bank1_reu) | (body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride > $10000) { !error "routine archives cross standalone bank one" }
+-    !if body_archive_reu+body_archive_bank0_slots*body_archive_stride > asm_encoder_reu { !error "standalone archives overlap the assembler and Disk seeds" }
+-    !if disk_seed_reu+disk_seed_capacity > $10000 { !error "standalone Disk seed crosses its REU bank" }
+     !if asm_abi_reu+asm_abi_token_bytes > asm_owned_reu { !error "assembly ABI and owned-reference seeds overlap" }
+     !if asm_record_reu+asm_record_seed_capacity > asm_validate_reu { !error "record and validator seeds overlap" }
+-    !if asm_validate_reu+asm_validate_token_bytes > asm_initializer_reu { !error "validator seed overlaps initializer backing" }
++    !if asm_validate_reu+asm_validate_token_bytes > asm_encoder_reu { !error "validator seed overlaps the encoder" }
++    !if disk_seed_reu+disk_seed_capacity > asm_initializer_reu { !error "Disk seed overlaps initializer backing" }
+     !if asm_owned_reu+asm_owned_token_bytes > asm_pointer_reu { !error "owned-reference and pointer seeds overlap" }
+     !if asm_pointer_reu+asm_pointer_size > asm_record_reu { !error "pointer seed overlaps record addressing" }
+     !if asm_record_reu+asm_record_size > asm_initializer_reu { !error "record seed overlaps initializer scratch" }
+@@ -1287,24 +1323,42 @@
+     !source "src/asmmacrolibrary.asm"
+     !source "src/asmreach.asm"
+     asm_macro_control_code_size = *-asm_macro_control_ram
+-    !fill asm_macro_control_pages*$100-asm_macro_control_code_size,0
+ }
+ end_asm_macro_control:
+ asm_macro_control_size = end_asm_macro_control-seed_asm_macro_control
+ !if asm_macro_control_size > asm_macro_control_pages*$100 { !error "macro control exceeds its temporary loan" }
+-!if asm_macro_control_ram+asm_macro_control_pages*$100 > $8000 { !error "macro control exceeds DLL buffer pages" }
+-!if array_upper_ram+asm_macro_control_size > array_data_ram { !error "cold macro control staging overlaps lower array data" }
++!if asm_macro_control_ram+asm_macro_control_loan > $8000 { !error "macro control exceeds DLL buffer pages" }
+ !if hosted {
++    !if asm_macro_backup_reu < asm_validate_snapshot_ram-$1000+asm_validate_token_bytes { !error "macro workspace backup overlaps validator seed" }
++    !if asm_macro_backup_reu+asm_macro_control_loan > asm_abi_ram-$1000 { !error "macro workspace backup overlaps ABI loan" }
+     !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > readyos_tail { !error "macro libraries overlap the app tail" }
+-    !if asm_header_snapshot_ram+asm_header_token_bytes > asm_macro_control_snapshot_ram { !error "assembly header shadow overlaps macro control" }
++    !if asm_header_snapshot_ram+asm_header_token_bytes+link_header_fragment > asm_macro_control_snapshot_ram { !error "assembly header shadow overlaps macro control" }
+     !if asm_macro_map_snapshot_ram <> parse_lookup_ram { !error "macro seed shadows must be contiguous" }
+     !if asm_macro_map_snapshot_ram+$100 > record_init_helpers_ram { !error "macro map seed overlaps record initialization helpers" }
+     !if asm_macro_map_token_bytes > $100 { !error "macro map seed exceeds its shadow page" }
+-    !if asm_macro_map_reu < asm_macro_control_snapshot_ram-$1000+asm_macro_control_pages*$100 { !error "macro map overlaps control seed" }
++    !if asm_macro_control_snapshot_ram+asm_macro_control_token_bytes+typed_abi_token_bytes+typed_registry_bytes > asm_macro_map_snapshot_ram { !error "typed ABI backing overlaps macro map seed" }
+ } else {
++    !if asm_macro_backup_reu+asm_macro_control_loan > asm_macro_library_reu { !error "macro workspace backup overlaps libraries" }
+     !if asm_macro_map_seed_reu+asm_macro_map_token_bytes > asm_macro_control_reu { !error "macro map overlaps control seed" }
+-    !if asm_macro_control_reu+asm_macro_control_pages*$100 > asm_layout_reu { !error "macro control seed overlaps assembly Layout" }
+-}
++    !if typed_registry_reu+typed_registry_bytes > asm_layout_reu { !error "typed ABI backing overlaps assembly Layout" }
++}
++seed_typed_abi:
++!pseudopc typed_abi_ram {
++    !source "src/typedabi.asm"
++    !source "src/typedpublish.asm"
++}
++end_typed_abi:
++typed_abi_size = end_typed_abi-seed_typed_abi
++!if typed_abi_ram+typed_abi_size > cache_move_stage { !error "typed ABI tool overlaps cache move staging" }
++!if typed_abi_packed_ram < typed_abi_ram { !error "typed ABI packed input precedes the tool workspace" }
++
++seed_link_validator:
++!pseudopc link_validator_ram {
++    !source "src/validate.asm"
++}
++end_link_validator:
++!if link_validator_ram+end_link_validator-seed_link_validator > link_validator_end { !error "link validation exceeds its execution loan" }
++!if >validate_object_overlay <> >validate_code_end_overlay { !error "link validation entries cross a page" }
+ 
+ ; The packer writes the main REU seed as a prefix, then a compressed stream.
+ ; The first compressed block is staged for REU before RAM installation.
+@@ -1334,7 +1388,9 @@
+ !word editor_boot_stage+editor_size, seed_edit_extension, end_edit_extension-seed_edit_extension
+ !word editor_seed_ram, seed_editor_installer, end_editor_installer-seed_editor_installer
+ !word editor_arena_stage, seed_editor_arena, editor_arena_size
+-!word array_upper_ram, seed_asm_macro_control, asm_macro_control_size
++!word asm_macro_control_packed_ram, seed_asm_macro_control, asm_macro_control_size
++!word typed_abi_packed_ram, seed_typed_abi, typed_abi_size
++!word link_validator_ram, seed_link_validator, end_link_validator-seed_link_validator
+ end_boot_manifest:
+ !if main_seed_size > cache_first_page*$100 { !error "main REU seed overlaps DLL cache slots" }
+ !if tail_seed_reu+end_tail_seed-seed_runner > reu_bytes { !error "runner seed exceeds the far-state tail" }
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -334,30 +334,3 @@
+ .syntax:
+     jmp syntax
+ 
+-; The fixed reservation ends at the page following the packed input.
+-; Include both verification bytes and salt both sums with its low address.
+-!zone checksum_asm_header
+-checksum_asm_header:
+-    ldx #>asm_header_packed_ram
+-    stx .input+2
+-    ldy #<asm_header_packed_ram
+-    sty .rolling+1
+-    tya
+-.next:
+-    clc
+-.input:
+-    adc asm_header_packed_ram & $ff00,y
+-    tax
+-    clc
+-.rolling:
+-    adc #0
+-    sta .rolling+1
+-    txa
+-    iny
+-    bne .next
+-    inc .input+2
+-    ldx .input+2
+-    cpx #>declaration_names
+-    bcc .next
+-    ora .rolling+1
+-    rts
+--- /dev/null
++++ b/src/phasetransfer.asm
+@@ -0,0 +1,26 @@
++; Only the lower initializer page overlaps the assembler Layout input.
++asm_transfer_initializer:
++    ldx #phase_transfer_asm_initializer
++    ; fall through to the shared DMA setup
++
++; Ctrl-L can stage a parent in the two CPU pages occupied by typed tools.
++; Macro expansion has returned before this disk-only loan is acquired.
++!zone transfer_phase_data
++transfer_phase_data:
++    pha
++    txa
++    tay
++    ldx #0
++.next:
++    lda phase_transfer_descriptors,y
++    sta dma_c64,x
++    iny
++    inx
++    cpx #7
++    bcc .next
++!if hosted {
++    lda host_reu_bank
++    sta dma_reu+2
++}
++    pla
++    jmp dma
+--- /dev/null
++++ b/src/phasetransferdata.asm
+@@ -0,0 +1,18 @@
++phase_transfer_descriptors:
++phase_transfer_typed_backup = *-phase_transfer_descriptors
++    !word typed_abi_ram, asm_macro_backup_reu
++    !byte 1
++    !word cache_move_stage-typed_abi_ram
++phase_transfer_typed_tool = *-phase_transfer_descriptors
++    !word typed_abi_packed_ram
++!if hosted {
++    !word (typed_abi_reu+readyos_tail)&$ffff
++} else {
++    !word typed_abi_reu
++}
++    !byte 1
++    !word typed_abi_token_bytes
++phase_transfer_asm_initializer = *-phase_transfer_descriptors
++    !word array_initial_work, asm_initializer_reu
++    !byte 1
++    !word $100
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -5,22 +5,20 @@
+     ; The namespaces have distinct initials. A matching initial
+     ; still needs an exact match, including the name's zero padding.
+     ldy #0
++    ldx #0
++.scan:
+     lda (aux),y
+-    ldx #0
+-    cmp #'s'
++    cmp provider_names,x
+     beq .compare
+-    ldx #8
+-    cmp #'f'
+-    beq .compare
+-    ldx #16
+-    cmp #'h'
+-    beq .compare
+-    ldx #24
+-    cmp #'b'
+-    beq .compare
+-    ldx #32
+-    cmp #'a'
+-    bne .absent
++    txa
++    clc
++    adc #8
++    tax
++    cpx #5*8
++    bcc .scan
++.absent:
++    sec
++    rts
+ .compare:
+     inx
+     iny
+@@ -38,9 +36,6 @@
+     tax
+     dex
+     clc
+-    rts
+-.absent:
+-    sec
+     rts
+ 
+ ; aux points to a 17-byte typed import. A/Y return the entry address.
+@@ -70,9 +65,8 @@
+ lookup_provider:
+     jsr lookup_provider_name
+     bcs .done
+-    cmp (aux),y
+-    bne .signature
+-    clc
++    jsr compare_import_key
++    bcs .signature
+ .done:
+     rts
+ .signature:
+@@ -87,21 +81,19 @@
+ lookup_provider_export:
+     lda provider_group_start,x
+     sta provider_index
+-    asl
+-    asl
+-    asl
+-    tay
+     lda provider_group_count,x
+     sta provider_left
+-    tya
++.start:
++    ldx provider_index
++    lda provider_name_offsets,x
+     tax
+-.start:
+     ldy #8
+ .compare:
+-    lda (aux),y
+-    cmp provider_functions,x
++    lda provider_functions,x
++    beq +
++    inx
+++   cmp (aux),y
+     bne .try_next
+-    inx
+     iny
+     cpy #16
+     bne .compare
+@@ -110,11 +102,6 @@
+     clc
+     rts
+ .try_next:
+-    txa
+-    and #$f8
+-    clc
+-    adc #8
+-    tax
+     inc provider_index
+     dec provider_left
+     bne .start
+@@ -126,18 +113,51 @@
+     sec
+     rts
+ 
+-; The group start indexes these parallel tables. Names are exactly eight
+-; bytes and signatures are the normal packed word-call ABI.
++!macro provider_function_offset .label {
++    !byte .label-provider_functions
++}
++; Parallel to provider_signature and the provider entry table.
++provider_name_offsets:
++    +provider_function_offset .read
++    +provider_function_offset .next
++    +provider_function_offset .read
++    +provider_function_offset .next
++    +provider_function_offset .alloc
++    +provider_function_offset .free
++    +provider_function_offset .read
++    +provider_function_offset .write
++    +provider_function_offset .fetch
++    +provider_function_offset .stash
++    +provider_function_offset .read
++    +provider_function_offset .write
++    +provider_function_offset .readb
++    +provider_function_offset .readw
++    +provider_function_offset .writeb
++    +provider_function_offset .writew
++    +provider_function_offset .readxb
++    +provider_function_offset .readxw
++    +provider_function_offset .writexb
++    +provider_function_offset .writexw
++!if *-provider_name_offsets <> 20 { !error "provider function offset count mismatch" }
+ provider_functions:
+-    !text "read",0,0,0,0,"next",0,0,0,0
+-    !text "read",0,0,0,0,"next",0,0,0,0
+-    !text "alloc",0,0,0,"free",0,0,0,0
+-    !text "read",0,0,0,0,"write",0,0,0
+-    !text "fetch",0,0,0,"stash",0,0,0
+-    !text "read",0,0,0,0,"write",0,0,0
+-    !text "readb",0,0,0,"readw",0,0,0,"writeb",0,0,"writew",0,0
+-    !text "readxb",0,0,"readxw",0,0,"writexb",0,"writexw",0
+-!if *-provider_functions <> 20*8 { !error "provider name table width mismatch" }
++.read: !text "read",0
++.next: !text "next",0
++.alloc: !text "alloc",0
++.free: !text "free",0
++.write: !text "write",0
++.fetch: !text "fetch",0
++.stash: !text "stash",0
++; Array's implicit call-key writer also indexes these padded names.
++provider_array_functions:
++.readb: !text "readb",0,0,0
++.readw: !text "readw",0,0,0
++.writeb: !text "writeb",0,0
++.writew: !text "writew",0,0
++.readxb: !text "readxb",0,0
++.readxw: !text "readxw",0,0
++.writexb: !text "writexb",0
++.writexw: !text "writexw",0
++!if *-provider_functions > $100 { !error "provider function offsets exceed one byte" }
+ 
+ ; Finish parser resolution against the listed providers. Match IDs
+ ; 0..7 name DLL slots and 8..11 name providers. Neither lookup activates
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -9,7 +9,7 @@
+     ldy #>(host_high_stage-asm_abi_snapshot_ram)
+     jsr stage_compiler_seeds
+     lda #>asm_record_snapshot_ram
+-    ldy #>(asm_validate_snapshot_ram+asm_validate_token_bytes-asm_record_snapshot_ram)
++    ldy #>(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
+     jsr stage_compiler_seeds
+     jsr stage_macro_control_seed
+     lda #>app_high_ram
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -99,7 +99,7 @@
+     ldx #0
+ -   lda provider_names+32,x
+     sta import_name,x
+-    lda provider_functions,y
++    lda provider_array_functions-12*8,y
+     sta ident,x
+     iny
+     inx
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -57,31 +57,9 @@
+     rts
+ asm_buffer_loan: !byte 0
+ 
+-!zone asm_load_state_layout
+-asm_load_state_layout:
+-    lda array_init_present
+-    beq .layout
+-    lda #$90
+-    jsr asm_transfer_initializer
+-.layout:
+-    jmp load_asm_layout
+-
+-; The lower initializer page overlaps Layout staging and branches.
+-asm_transfer_initializer:
+-    pha
+-    lda #>asm_initializer_reu
+-    jsr source_reu_setup
+-    lda #>array_initial_work
+-    sta dma_c64+1
+-    inc dma_len+1
+-!if hosted {
+-    lda host_reu_bank
+-} else {
+-    lda #1
+-}
+-    sta dma_reu+2
+-    pla
+-    jmp dma
++!if hosted = 0 {
++    !source "src/asmlayoutstart.asm"
++}
+ 
+ ; X selects an arbitrary canonical object ($ff), a disk-verified object
+ ; ($fe), a validated library node ($fd), an emitter object ($fc), or a slot.
+@@ -139,23 +117,26 @@
+     lda .signature_offsets,y
+     tay
+     jsr read_registry
++    tay
++    and #signature_type_mask
++    beq .typed
+     sta run_type
++    tya
+     and #signature_array|signature_pointer
+     bne .arguments
+-    lda run_type
++    tya
+     lsr
+     and #(max_args*2)
+     cmp run_arg_bytes
++    beq .select
+     bne .arguments
+-    lda run_type
+-    and #signature_type_mask
+-    sta run_type
++.typed:
++    jsr prepare_typed_run
++    bcs .arguments
++.select:
+     lda #phase_run
+-    cmp active_overlay
+-    beq .run
+     jsr overlay_load
+     ldx current_slot
+-.run:
+     lda $01
+     pha
+     and #$fe                    ; restore and execute code in the BASIC shadow
+@@ -303,6 +284,12 @@
+     lda overlay_offsets_lo,x
+     sta dma_reu
+     lda host_reu_bank
++!if hosted = 0 {
++    cpx #phase_disk
++    bne +
++    lda #1
+++
++}
+     sta dma_reu+2
+     lda overlay_offsets_hi,x
+     clc
+@@ -455,6 +442,7 @@
+ !source "src/providers.asm"
+ !source "src/variables.asm"
+ !source "src/scan.asm"
++!source "src/phasetransfer.asm"
+ !source "src/sourceswap.asm"
+ !source "src/pointers.asm"
+ !source "src/scanident.asm"
+--- a/src/scan.asm
++++ b/src/scan.asm
+@@ -1,19 +1,5 @@
+ ; Resident keyword and diagnostic entry points for Parse.
+-!zone parser_expect_char
+-expect_char:
+-    pha
+-    jsr peek
+-    sta token_char
+-    pla
+-    cmp token_char
+-    bne syntax
+-    jmp bump
+-
+ !zone parser_match_word
+-expect_word:
+-    jsr match_word
+-    bcs syntax
+-    rts
+ match_word:
+     jsr peek
+ ; A contains the first token byte, with or without case folding.
+@@ -52,14 +38,6 @@
+ .done:
+     rts
+ 
+-rewind_name:
+-    lda name_source
+-    sta cursor
+-    lda name_source+1
+-    ora #>source
+-    sta source_read+2
+-    rts
+-
+ ; Type lookup has already consumed the identifier. Report its first byte.
+ syntax_at_name:
+     jsr rewind_name
+--- /dev/null
++++ b/src/scanexpect.asm
+@@ -0,0 +1,33 @@
++; These routines are only called while Parse owns the window.
++expect_char:
++    pha
++    jsr peek
++    sta token_char
++    pla
++    cmp token_char
++    beq +
++    jmp syntax
+++   jmp bump
++
++expect_word:
++    jsr match_word
++    bcc +
++    jmp syntax
+++   rts
++
++; A failed constant lookup restores the two saved source coordinates.
++rewind_constant_name:
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    sec
++    rts
++
++rewind_name:
++    lda name_source
++    sta cursor
++    lda name_source+1
++    ora #>source
++    sta source_read+2
++    rts
+--- a/src/sourceio.asm
++++ b/src/sourceio.asm
+@@ -664,11 +664,15 @@
+     and #max_exports-1
+     sta run_export_index
+     tya
++    and #signature_type_mask
++    beq .argument_count
++    tya
+     and #signature_array|signature_pointer
+     bne .bad_argument
+     tya
+     lsr
+     and #(max_args*2)             ; arity bits encode twice the word count
++.argument_count:
+     sta run_arg_bytes
+     beq .ready
+     lda #0
+--- a/src/termarchive.asm
++++ b/src/termarchive.asm
+@@ -14,6 +14,7 @@
+     beq .limit
+     lda #0
+     sta source_diagnostic
++    sta last_error
+     sta error_at
+     sta error_at+1
+     lda #$80
+@@ -22,7 +23,7 @@
+     sta source_paging_hint
+ +
+     sta term_paging
+-    jmp restart_parse
++    jmp parse
+ .limit:
+     lda #err_limit
+     sec
+@@ -147,11 +148,6 @@
+         !byte >(body_archive_bank1_reu+.slot*body_archive_stride)
+     }
+ }
+-
+-restart_parse:
+-    lda #0
+-    sta last_error
+-    jmp parse
+ 
+ ; Relax and resolve jumps while this routine's statement addresses are live.
+ ; The next global Emit pass reconstructs the same import and relocation order.
+--- /dev/null
++++ b/src/typedabi.asm
+@@ -0,0 +1,294 @@
++; One typed signature holds up to three logical parameters.
++; The low nibble is parameter 1, followed by parameters 2 and 3.
++; The highest nibble identifies the result. Unused parameters are zero.
++typed_argument_word = 1
++typed_argument_byte = 2
++typed_argument_boolean = 3
++typed_argument_byte_pointer = 4
++typed_argument_word_pointer = 5
++typed_argument_byte_array = 6
++typed_argument_word_array = 7
++typed_argument_string = 8
++typed_argument_var_word = 9
++typed_argument_var_byte = 10
++typed_argument_var_boolean = 11
++typed_argument_limit = 12
++
++typed_result_byte = 1
++typed_result_word = 2
++typed_result_procedure = 3
++typed_result_boolean = 4
++typed_result_limit = 5
++
++; Input A/X is the little-endian descriptor.
++; On success A is the result kind and X the physical stack word count.
++; Carry set rejects an unknown kind or a hole in the parameter list.
++!zone typed_signature_check
++typed_signature_check:
++    tay
++    txa
++    lsr
++    lsr
++    lsr
++    lsr
++    beq .bad
++    cmp #typed_result_limit
++    bcs .bad
++    pha
++    txa
++    ldx #0
++    and #$0f
++    jsr .argument
++    bcs .discard_result
++    tya
++    lsr
++    lsr
++    lsr
++    lsr
++    jsr .argument
++    bcs .discard_result
++    tya
++    and #$0f
++    jsr .argument
++.discard_result:
++    pla
++    rts
++.bad:
++    sec
++    rts
++.argument:
++    bne .present
++    cpx #1                      ; padding is allowed only after all arguments
++    rts
++.present:
++    cmp #typed_argument_limit
++    bcs .done
++    cmp #typed_argument_byte_array
++    bcc .word
++    cmp #typed_argument_var_word
++    bcs .word
++    inx
++.word:
++    inx
++    clc
++.done:
++    rts
++
++; Input A/X is the aggregate initializer offset and Y the descriptor count.
++; On success subtract the descriptor extent and return its first offset.
++; At least the three-byte code terminator must precede that table.
++!zone typed_signature_start
++typed_signature_start:
++    cpx #2
++    bcs .bad
++    cpy #1
++    bcc .bad
++    cpy #max_exports+max_imports+1
++    bcs .bad
++    pha
++    tya
++    asl
++    sta .length+1
++    pla
++    sec
++.length:
++    sbc #0
++    tay
++    txa
++    sbc #0
++    bcc .bad
++    tax
++    bne .ok
++    cpy #3
++    bcc .bad
++.ok:
++    tya
++    clc
++    rts
++.bad:
++    sec
++    rts
++end_typed_signatures:
++
++; A/X is the initializer offset. Y locates the first signature in the
++; checked compact-import area. Exports and imports retain their sizes.
++; A signature with low bits 00 selects a one-based descriptor ordinal.
++; Ordinals must be dense in export-then-import order. Carry set rejects
++; malformed tables before the linker can look up a signature by ordinal.
++!zone typed_signature_layout
++typed_signature_layout:
++    sta .initializer_low
++    stx .initializer_high
++    sty .first_import
++    lda m_exports
++    beq .bad_header
++    cmp #max_exports+1
++    bcs .bad_header
++    lda m_imports
++    cmp #max_imports+1
++    bcc .header_ok
++.bad_header:
++    sec
++    rts
++.header_ok:
++    lda #4
++    sta .next_marker
++    ldx m_exports
++    ldy #8
++.exports:
++    lda exports,y
++    jsr .marker
++    bcs .bad
++    tya
++    adc #10
++    tay
++    dex
++    bne .exports
++    ldx m_imports
++    beq .extent
++    ldy .first_import
++.imports:
++    lda meta,y
++    jsr .marker
++    bcs .bad
++    dex
++    beq .extent
++    tya
++    adc #10
++    bcs .bad
++    tay
++    bne .imports
++.extent:
++    lda .next_marker
++    lsr
++    lsr
++    tay
++    dey
++    lda .initializer_low
++    ldx .initializer_high
++    jsr typed_signature_start
++    bcs .bad
++    sta .table_low
++    stx .table_high
++    jsr .table_address
++    lda #4
++    sta .check_marker
++.check:
++    lda .check_marker
++    jsr typed_signature_read
++    jsr typed_signature_check
++    bcs .bad
++    lda .check_marker
++    adc #4
++    sta .check_marker
++    cmp .next_marker
++    bne .check
++    lda .table_low
++    ldx .table_high
++    clc
++    rts
++.bad:
++    sec
++    rts
++.marker:
++    pha
++    and #3
++    bne .legacy
++    pla
++    cmp .next_marker
++    bne .bad
++    adc #3                      ; carry set by equality, cannot wrap
++    sta .next_marker
++    rts
++.legacy:
++    pla
++    clc
++    rts
++.initializer_low: !byte 0
++.initializer_high: !byte 0
++.first_import: !byte 0
++.table_low: !byte 0
++.table_high: !byte 0
++.next_marker: !byte 0
++.check_marker: !byte 0
++
++; Y is a marker already checked by typed_signature_layout. Preserve
++; X, the offset of the current export record, and return its result type.
++typed_export_result:
++    tya
++    lsr
++    tay
++    dey
++    jsr .table_address
++    lda (ptr),y
++    lsr
++    lsr
++    lsr
++    lsr
++    cmp #typed_result_boolean
++    bne +
++    lda #type_boolean
+++   clc
++    rts
++
++; Resolve a validated marker from the current candidate. Use its code page
++; on cache restore, even when a different page held the previous copy.
++typed_candidate_descriptor:
++    jsr .table_address
++    tya
++    jmp typed_signature_read
++
++.table_address:
++    lda .table_low
++    sta ptr
++    lda .table_high
++    clc
++    adc object_code_page
++    sta ptr+1
++    rts
++
++; ptr holds the CPU address of a validated table. A is a validated marker.
++; Return the descriptor in A/X. Indirect indexing handles a page split.
++typed_signature_read:
++    lsr
++    sec
++    sbc #2
++    tay
++    lda (ptr),y
++    pha
++    iny
++    lda (ptr),y
++    tax
++    pla
++    rts
++end_typed_layout:
++
++; A is the page of the canonical code. Metadata is still at meta.
++!zone validate_typed_object
++validate_typed_object:
++    sta object_code_page
++    lda magic
++    cmp #'R'
++    bne .bad
++    lda magic+1
++    cmp #'P'
++    bne .bad
++    lda magic+2
++    and #1
++    eor #1
++    sta image_page
++    jsr load_relocations
++    bcs .bad
++    jsr compact_symbol_start
++    adc #9
++    sta .first_import+1
++    jsr array_payload_start
++    bcs .bad
++.first_import:
++    ldy #0
++    jsr typed_signature_layout
++    bcs .bad
++    jmp validate_code_end
++.bad:
++    sec
++    rts
+--- /dev/null
++++ b/src/typeddisk.asm
+@@ -0,0 +1,49 @@
++; Structural validation runs before the dependency walk. Typed objects
++; stay private until the live registry supports their descriptors.
++!zone validate_disk_object
++validate_disk_object:
++    jsr validate_object
++    bcc .done
++    lda #err_cache
++.done:
++    rts
++
++library_file_index:
++    lda library_depth
++    asl
++    asl
++    asl
++    asl
++    asl
++    sta library_filename_offset
++    tax
++    rts
++
++
++remember_library_filename:
++    ; Save the actual filename before OPEN appends its channel suffix.
++    jsr library_file_index
++    ldy #0
++-   lda disk_name,y
++    sta library_filenames,x
++    inx
++    iny
++    cpy name_length
++    bcc -
++    lda #0
++    sta library_filenames,x
++    lda #0
++    rts
++
++library_stage_pages:
++    !byte >library_stage_window, >(library_stage_window+$300), >(library_stage_window+$600)
++    !byte >library_stage_terms, >library_stage_compiler, >library_stage_deep
++    !byte >library_stage_upper
++library_missing: !fill 8
++library_original_slots: !byte 0
++library_selection: !byte 0
++library_new_root: !byte 0
++library_root_mask: !byte 0
++library_frame: !byte 0
++library_import_index: !byte 0
++library_validation: !byte 0
+--- /dev/null
++++ b/src/typedlink.asm
+@@ -0,0 +1,116 @@
++; Load typed structural validation for a checked candidate page. This
++; loan can hold a staged Ctrl-L parent and is independent of Link's loan.
++!zone validate_typed_at
++validate_typed_at:
++    ldx #<validate_typed_object
++    ldy #>validate_typed_object
++    bne .load
++commit_typed_exports:
++    ldx #<write_typed_exports
++    ldy #>write_typed_exports
++.load:
++    stx .call+1
++    sty .call+2
++    lda #$90
++    ldx #phase_transfer_typed_backup
++    jsr transfer_phase_data
++    lda #$91
++    ldx #phase_transfer_typed_tool
++    jsr transfer_phase_data
++    jsr checksum_staged_seed
++    bne .bad
++    jsr unpack_staged_block
++    lda object_code_page
++.call:
++    jsr $ffff
++.return:
++    php
++    lda #$91
++    ldx #phase_transfer_typed_backup
++    jsr transfer_phase_data
++    plp
++    rts
++
++.bad:
++    sec
++    bcs .return
++
++compare_import_key:
++    pha
++    lda (aux),y
++    tay
++    pla
++    jmp compare_bound_signature
++
++; A is the published signature, X its gate. Y is the candidate field.
++!zone compare_bound_signature
++compare_bound_signature:
++    stx .gate+1
++    sty .candidate+1
++    sta .published+1
++    and #signature_type_mask
++    beq .published_typed
++    tya
++    and #signature_type_mask
++    bne .legacy
++.published:
++    lda #0
++    jsr typed_signature_legacy
++    bcs .gate
++    bcc .right
++.published_typed:
++    jsr typed_registry_read
++    bcs .gate
++.right:
++    sta compare_signature_right
++    stx compare_signature_right+1
++.candidate:
++    lda #0
++    tay
++    and #signature_type_mask
++    bne .candidate_legacy
++    lda magic+2
++    cmp #object_typed_signature
++    bcc .mismatch
++    tya
++    jsr candidate_signature
++    jmp .descriptor
++.candidate_legacy:
++    tya
++    jsr typed_signature_legacy
++    bcs .gate
++.descriptor:
++    cpx compare_signature_right+1
++    bne .mismatch
++    cmp compare_signature_right
++    bne .mismatch
++    clc
++.gate:
++    ldx #0
++    rts
++.legacy:
++    tya
++    cmp .published+1
++    bne .mismatch
++    clc
++    rts
++.mismatch:
++    sec
++    bcs .gate
++
++; A is an ordinal marker already validated in this candidate. Its two
++; descriptor bytes start at last_rts+1+marker/2, even on a moved page.
++candidate_signature:
++    lsr
++    sec
++    adc last_rts
++    sta ptr
++    lda object_code_page
++    adc last_rts+1
++    sta ptr+1
++    ldy #1
++    lda (ptr),y
++    tax
++    dey
++    lda (ptr),y
++    rts
+--- /dev/null
++++ b/src/typedpublish.asm
+@@ -0,0 +1,36 @@
++; The candidate has already passed structure, replacement and binding
++; checks. Return the complete descriptor row just before slot publication.
++!zone write_typed_exports
++write_typed_exports:
++    lda #0
++    ldx #max_exports*2-1
++-   sta typed_registry_slot,x
++    dex
++    bpl -
++    ldy #0
++.next:
++    ldx export_record_low,y
++    lda meta+8,x
++    and #signature_type_mask
++    bne .advance
++    sty .ordinal+1
++    lda meta+8,x
++    jsr candidate_signature
++    pha
++    txa
++    pha
++.ordinal:
++    ldy #0
++    tya
++    asl
++    tax
++    pla
++    sta typed_registry_slot+1,x
++    pla
++    sta typed_registry_slot,x
++.advance:
++    iny
++    cpy m_exports
++    bcc .next
++    ldx pending_slot
++    jmp typed_registry_write_slot
+--- /dev/null
++++ b/src/typedregistry.asm
+@@ -0,0 +1,66 @@
++; The directory has four two-byte cells per registered DLL. Reads fetch
++; one checked gate. A publish commits a slot's complete row in one DMA.
++!if hosted {
++    typed_registry_physical = (typed_registry_reu+readyos_tail)&$ffff
++} else {
++    typed_registry_physical = typed_registry_reu
++}
++typed_registry_slot = next_operand
++typed_registry_cell = compare_signature_right
++!if max_modules*max_exports <> 32 { !error "typed registry requires 32 cells" }
++!ifdef typed_registry_physical {
++    !if <typed_registry_physical <> $c0 { !error "typed registry must occupy the final 64 bytes of one REU page" }
++}
++!if >typed_registry_slot <> >typed_registry_cell+1 { !error "typed registry IO area crosses a CPU page" }
++!if typed_registry_slot+max_exports*2 > validation_work_end { !error "typed registry row exceeds Link scratch" }
++
++!zone typed_registry_io
++; X selects a gate. Return the descriptor in A/X, with carry clear.
++typed_registry_read:
++    cpx #max_modules*max_exports
++    bcs .done
++    txa
++    asl
++    ldx #<typed_registry_cell
++    ldy #2
++    jsr .address
++    lda #$91
++    jsr dma
++    ldx typed_registry_cell+1
++    lda typed_registry_cell
++.done:
++    rts
++
++; X selects a DLL slot. The caller supplies all cells in its row.
++typed_registry_write_slot:
++    cpx #max_modules
++    bcs .done
++    txa
++    asl
++    asl
++    asl
++    ldx #<typed_registry_slot
++    ldy #8
++    jsr .address
++    lda #$90
++    jmp dma
++
++; The slot and gate bounds guarantee the final shift left carry clear.
++.address:
++    ora #<typed_registry_physical
++    sta dma_reu
++    lda #>typed_registry_physical
++    sta dma_reu+1
++!if hosted {
++    lda host_reu_bank
++} else {
++    lda #1
++}
++    sta dma_reu+2
++    stx dma_c64
++    lda #>typed_registry_slot
++    sta dma_c64+1
++    sty dma_len
++    lda #0
++    sta dma_len+1
++    rts
+--- /dev/null
++++ b/src/typedrun.asm
+@@ -0,0 +1,29 @@
++; Run uses the published descriptor before parking any live code.
++; The shell can invoke typed exports that take no arguments.
++!zone prepare_typed_run
++prepare_typed_run:
++    txa
++    asl
++    asl
++    ora run_export_index
++    tax
++    jsr typed_registry_read
++    ora run_arg_bytes
++    bne .arguments
++    txa
++    and #$0f
++    bne .arguments
++    txa
++    lsr
++    lsr
++    lsr
++    lsr
++    cmp #typed_result_boolean
++    bne +
++    lda #type_byte
+++   sta run_type
++    clc
++    rts
++.arguments:
++    sec
++    rts
+--- a/src/validate.asm
++++ b/src/validate.asm
+@@ -1,10 +1,10 @@
+ ; Verify canonical offsets before installing a live generation. Candidate
+ ; pages are adjacent in either object scratch or spare execution RAM.
+ !zone validate_object
+-validate_object:
++validate_object_overlay:
+     lda #>object
+     sta object_code_page
+-validate_code_at:
++validate_code_at_overlay:
+     lda magic
+     cmp #'R'
+     beq +
+@@ -48,6 +48,8 @@
+     jsr array_payload_start
+     bcs .bad
+ +
++; The typed path supplies the checked end of executable bytes.
++validate_code_end_overlay:
+     sec
+     sbc #3
+     sta last_rts
+@@ -508,6 +510,7 @@
+     bcc .ordered
+     bne .bad
+     lda exports+8,x
++    jsr validate_export_signature
+     and #signature_type_mask
+     cmp #type_procedure
+     bne .bad
+@@ -557,6 +560,14 @@
+ !zone validate_export_signature
+ validate_export_signature:
+     tay
++    and #signature_type_mask
++    bne .legacy
++    lda magic+2
++    cmp #object_typed_signature
++    bcc .bad
++    jmp typed_export_result
++.legacy:
++    tya
+     and #boolean_type_flag
+     beq .array
+     cpy #signature_boolean_setter
+@@ -620,15 +631,3 @@
+     sec
+     rts
+ 
+-image_page = validation_work
+-object_code_page = image_page+1
+-last_rts = object_code_page+1
+-next_operand = last_rts+2
+-operand_page = next_operand+2
+-opcode = operand_page+1
+-canonical_low = opcode+1
+-canonical_high = canonical_low+1
+-export_checks = canonical_high+1
+-export_pages = export_checks+1
+-next_entry = export_pages+1
+-validation_work_end = next_entry+2
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -26,13 +26,13 @@
+ 
+ def checked_header(tokens, capacity, salt):
+     if len(tokens) > capacity - 2:
+-        raise ValueError(f"Packed assembly header and checksum need {len(tokens) + 2} bytes, with {capacity} reserved")
++        raise ValueError(f"Packed seed and checksum need {len(tokens) + 2} bytes, with {capacity} reserved")
+     padded = tokens.ljust(capacity - 2, b"\0")
+     low, high = rolling_sum(padded, salt)
+     return padded + bytes(((-low - high) & 255, high))
+ 
+ 
+-def pack_main_seed(data, start, symbols, macro_control):
++def pack_main_seed(data, start, symbols, macro_control, typed_abi, link_fragments):
+     disk_start = symbols["seed_disk"] - start
+     disk_end = symbols["end_disk"] - start
+     header_start = symbols["seed_asm_header"] - start
+@@ -108,7 +108,7 @@
+ 
+     disk, disk_stage = pack_phase("disk", [(window, data[disk_start:disk_end])])
+     if len(disk) > symbols["disk_seed_capacity"]:
+-        raise ValueError("Packed Disk exceeds its REU backing")
++        raise ValueError(f"Packed Disk needs {len(disk)} bytes, with {symbols['disk_seed_capacity']} reserved")
+     placements[symbols["phase_disk"]] = disk_stage, symbols["disk_seed_reu"], len(disk)
+ 
+     scanner, _ = pack_phase("scanner", [
+@@ -133,9 +133,17 @@
+     validation, _ = pack_phase("asm_validate", [
+         (symbols["asm_validate_ram"], data[validate_start:validate_end]),
+     ], fixed=True)
++    control, _ = pack_phase("asm_macro_control", [
++        (symbols["asm_macro_control_ram"], macro_control),
++    ], fixed=True)
++    typed, _ = pack_phase("typed_abi", [(symbols["typed_abi_ram"], typed_abi)],
++                          fixed=True, pad=False)
++    typed_capacity = symbols["typed_abi_token_bytes"]
++    typed = checked_header(typed, typed_capacity, -typed_capacity & 255)
++    typed += bytes(symbols["typed_registry_bytes"])
+     guard = bytearray(data[guard_start:guard_end])
+     tools = (opcode, assembly, layout, abi, macro, macro_map, validation,
+-             macro_control, owned, pointer, record)
++             control, owned, pointer, record)
+     sums = [rolling_sum(tool, -len(tool) & 255) for tool in tools]
+     if len(sums) != symbols["asm_seed_count"]:
+         raise ValueError("Assembly tool verification table does not match its descriptors")
+@@ -152,7 +160,12 @@
+             + data[lookup_end:help_start] + help_text + data[help_end:])
+     if budget + len(tail) != symbols["main_seed_size"]:
+         raise ValueError("Packed overlays do not match the REU seed layout")
+-    return (phases, tail, assembly + disk, layout, abi, owned, pointer, record, header, macro, macro_map, validation), placements
++    seeds = (phases, tail, assembly + disk, layout, abi, owned, pointer, record,
++             header + link_fragments.get("header", b""),
++             macro + link_fragments.get("macro", b""),
++             macro_map + link_fragments.get("map", b""),
++             validation + link_fragments.get("validate", b""), control, typed)
++    return seeds, placements
+ 
+ 
+ def pack_boot(raw, symbols):
+@@ -172,6 +185,34 @@
+         raise ValueError("Expected the direct REU seed and staged tail before CPU helpers")
+ 
+     packed = bytearray(raw[:stream - origin])
++    link_fragments = {}
++    for tool in ("link_validator",):
++        if f"{tool}_shadow" not in symbols:
++            continue
++        begin = symbols[f"seed_{tool}"] - origin
++        end = symbols[f"end_{tool}"] - origin
++        code = raw[begin:end]
++        target = symbols[f"{tool}_ram"]
++        input_address = symbols[f"{tool}_packed_ram"]
++        limit = symbols[f"{tool}_token_bytes"]
++        wire = struct.pack("<H", target) + pack_block(code)
++        if check_in_place(wire, input_address, target) != code:
++            raise ValueError(f"{tool} seed changes decoded bytes")
++        sealed = checked_header(wire, limit, input_address & 255)
++        shadow = symbols[f"{tool}_shadow"] - origin
++        if tool == "link_validator":
++            head = symbols["link_validator_head_bytes"]
++            offset = head
++            for target in ("header", "map", "validate", "macro"):
++                extent = symbols[f"link_{target}_fragment"]
++                link_fragments[target] = sealed[offset:offset + extent]
++                offset += extent
++            if offset != limit:
++                raise ValueError("Link validator fragments do not cover its image")
++            sealed = sealed[:head]
++        if not 2 <= shadow <= len(packed) - len(sealed):
++            raise ValueError(f"{tool} shadow must remain in the launch prefix")
++        packed[shadow:shadow + len(sealed)] = sealed
+ 
+     def patch_word(field, index, value):
+         low = symbols[f"{field}_lo"] + index - origin
+@@ -192,7 +233,12 @@
+             if "seed_editor" in symbols:
+                 control_start = symbols["seed_asm_macro_control"] - origin
+                 control_end = symbols["end_asm_macro_control"] - origin
+-                seeds, placements = pack_main_seed(data, start, symbols, raw[control_start:control_end])
++                typed_start = symbols["seed_typed_abi"] - origin
++                typed_end = symbols["end_typed_abi"] - origin
++                seeds, placements = pack_main_seed(data, start, symbols, raw[control_start:control_end],
++                                                   raw[typed_start:typed_end], link_fragments)
++                if len(seeds) != symbols["boot_direct_seeds"]:
++                    raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+                     for field, value in (("staging", destination), ("offsets", offset), ("sizes", length)):
+                         patch_word(f"overlay_{field}", phase, value)
+@@ -204,6 +250,9 @@
+             else:
+                 packed.extend(data)
+             continue
++        if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
++                     symbols.get("seed_link_validator")):
++            continue                   # Packed directly into REU with the tool seeds.
+         end = target + len(data)
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))

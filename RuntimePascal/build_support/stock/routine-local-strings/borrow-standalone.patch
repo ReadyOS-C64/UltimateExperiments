@@ -1,0 +1,236 @@
+--- a/src/arraywide.asm
++++ b/src/arraywide.asm
+@@ -25,7 +25,8 @@
+     ldy #12
+     jsr read_word_arg
+     sta .last
+-    jsr classify_wide_bound
++    jmp classify_wide_bound
++read_classified_wide_index:
+     cpx #2
+     bcs .range
+     bit .mode
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -72,10 +72,26 @@
+     lda boot_seed_source_hi,x
+     sta ptr+1
+ 
++    ; Decode the cold Run seed in RAM beneath the I/O page.
++    php
++    sei
++    lda $01
++    pha
++    and #$fc
++    sta $01
+     jsr unpack_boot_block
+-    lda #<boot_stage
++    ldx #end_tail_seed-seed_runner-1
++.copy_tail:
++    lda boot_stage,x
++    sta boot_tail_copy,x
++    dex
++    bpl .copy_tail
++    pla
++    sta $01
++    plp
++    lda #<boot_tail_copy
+     sta dma_c64
+-    lda #>boot_stage
++    lda #>boot_tail_copy
+     sta dma_c64+1
+     ldx #boot_direct_seeds
+     jsr .transfer
+--- a/src/framestringpair.asm
++++ b/src/framestringpair.asm
+@@ -98,3 +98,43 @@
+ .capacity: !byte 0
+ .slot: !byte 0
+ 
++
++!if * > access_captured_frame_string { !error "string resolver overlaps captured character access" }
++!fill access_captured_frame_string-*,0
++
++; A borrowed string stays inside the caller's active invocation.
++; Validate its full declared span before checking the current length.
++!zone captured_frame_string
++    lda wide_array_mode
++    and #$0f
++    bne .range
++    lda wide_array_base
++    ldy wide_array_bound
++    jsr validate_frame_string_address
++    bcs .range
++    ldy #10
++    jsr read_word_arg
++    cpx #0
++    bne .range
++    bit wide_array_mode
++    bvs .header
++    tay
++    beq .range
++    cmp wide_array_bound
++    bcc .current
++    bne .range
++.current:
++    ldy wide_array_base
++    cmp $0100,y
++    bcc .address
++    bne .range
++.address:
++    clc
++    adc wide_array_base
++    jmp access_frame_reference
++.header:
++    bmi .range
++    tax
++    beq .address
++.range:
++    jmp string_range_error
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -314,3 +314,17 @@
+     jmp finish_pointer_gate
+ .slot: !byte 0
+ .operation: !byte 0
++
++!zone parse_frame_string_actual
++parse_frame_string_actual:
++    cpy #signature_array|signature_string
++    bne .bad
++    jsr lookup_routine_local
++    bcs .bad
++    cmp #var_array|var_string|type_byte
++    bne .bad
++    lda #0
++    ldy #frame_string_bound
++    jmp append_frame_string
++.bad:
++    jmp syntax_at_name
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -577,8 +577,9 @@
+ frame_arena_size = $118
+ frame_string_pair_reu = frame_arena_reu+frame_arena_size
+ validate_frame_string_address = $4fe0 ; Run owns the compiler's branch scratch
+-frame_string_pair_ram = string_character_buffer+$30
+-frame_string_pair_bytes = $90
++frame_string_pair_ram = string_character_buffer+$28
++frame_string_pair_bytes = $d8
++access_captured_frame_string = frame_string_pair_ram+$90
+ prepare_string_destination = frame_string_pair_ram+3
+ resolve_string_address = frame_string_pair_ram
+ copy_frame_record = frame_arena_ram
+@@ -831,9 +832,10 @@
+ ; The cold Run packet transfers before the overlapping library decodes.
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+-boot_stage = app_high_end-$100+$80*bare_pointer_calls
++boot_stage = $d000
++boot_tail_copy = source_stage_extension
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+-boot_load_limit = library_disk_limit+$200*bare_pointer_calls+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use+$80*bare_pointer_calls
++boot_load_limit = $d000
+ boot_flow_stage = $bb00-$100*bare_pointer_calls
+ boot_flow_pages = 2+public_pointer_use+3*bare_pointer_calls
+ boot_upper_stage = parse_helpers_end
+@@ -1175,7 +1177,8 @@
+ !if run_dll_end > library_stage_window { !error "Run DLLs overlap library staging" }
+ !if run_dll_end > string_concat_buffer { !error "Run DLLs overlap string concatenation scratch" }
+ !if <string_concat_buffer { !error "string concatenation scratch must be page aligned" }
+-!if string_character_buffer+2+3*string_concat_pages > compiler_key_ram { !error "string staging overlaps always-resident call helpers" }
++!if string_character_buffer+2+3*string_concat_pages > frame_string_pair_ram { !error "string staging overlaps frame string code" }
++!if frame_string_pair_ram+frame_string_pair_bytes > compiler_key_ram { !error "frame string code overlaps its neighbor" }
+ !if module_ram+single_execution_pages*$100 > placement_ram { !error "DLL pages overlap placement code" }
+ !if single_execution_pages/2+upper_execution_pairs < max_modules+1 { !error "insufficient wide execution pairs" }
+ !if cache_extension_halves <> max_modules { !error "cache extension mask must cover every half page" }
+@@ -1610,7 +1613,7 @@
+ !if parse_helpers_ram+parse_helpers_size > parse_helpers_end { !error "extra parser code overlaps compiler scratch" }
+ !if <boot_upper_stage { !error "cold upper staging must be page aligned" }
+ !if boot_high_stage+library_disk_ram-compiler_high_ram > parse_lookup_ram { !error "cold high staging overlaps parked Parse lookup memory" }
+-!if (boot_stage < app_high_ram) | (boot_stage+end_tail_seed-seed_runner > app_high_end) { !error "cold Run staging leaves the app-high page" }
++!if boot_stage+end_tail_seed-seed_runner > $d080 { !error "cold Run staging exceeds its indexed copy" }
+ !if boot_load_limit > boot_stage { !error "launch input overlaps cold Run staging" }
+ !if parse_helpers_end > boot_stage { !error "cold staging overlaps the Parse helper destination" }
+ !if boot_mid_stage+array_upper_ram-for_parser_ram > source_extension { !error "cold BASIC helper staging exceeds source pages" }
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -197,7 +197,13 @@
+     sta value+1
+     jmp array_literal_argument
+ .bad:
++    ldy .expected
++frame_string_argument_hook:
++!if hosted {
+     jmp syntax_at_name
++} else {
++    jmp parse_frame_string_actual
++}
+ .expected: !byte 0
+ .forwarded_slot: !byte 0
+ 
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -59,17 +59,14 @@
+ check_string_capacity:
+     ; The address resolver checks that this marker agrees with the shape.
+     stx .marker
+-    cpx #0
+-    beq .valid
+     cpx #string_reference_bound
+     beq .valid
+     cpx #frame_string_bound
+-    bne .invalid
++    beq .valid
++    cpx #1
++    rts
+ .valid:
+     clc
+-    rts
+-.invalid:
+-    sec
+     rts
+ .marker: !byte 0
+ string_pair_bound_marker = .marker
+@@ -81,7 +78,10 @@
+ ; selects one-based indexing or a header read through the same gate.
+ !zone classify_wide_bound
+ classify_wide_bound:
+-    cpx #array_element_bound
++    cpx #frame_string_bound
++    bne +
++    jmp access_captured_frame_string
+++   cpx #array_element_bound
+     bcc .store
+     cpx #string_reference_bound
+     beq .string
+@@ -121,7 +121,7 @@
+ .store:
+     stx wide_array_bound_hi
+     lda wide_array_bound
+-    rts
++    jmp read_classified_wide_index
+ 
+ ; The character source uses the same copy path as a one-byte string.
+ !zone prepare_string_source
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -455,7 +455,7 @@
+             continue
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))
+-        if target < stream or (end > symbols["library_disk_limit"] and not in_app_high):
++        if target < stream or (end > symbols["library_disk_limit"] and not in_app_high and target != stage):
+             raise ValueError("Bootstrap output overlaps the unpacker or leaves the app")
+         # The second block is copied to REU before the CPU images install.
+         if any(target < upper and lower < end for lower, upper, _ in cpu_blocks[1:]):
+@@ -493,6 +493,9 @@
+     # can reuse its destination. Install the rest in an order that
+     # leaves all unread input intact, including a block's own tokens.
+     first = cpu_blocks.pop(0)
++    tail_copy = symbols["boot_tail_copy"]
++    if stream > tail_copy or tail_copy + first[1] - first[0] > origin + len(packed):
++        raise ValueError("Cold Run transfer staging overlaps unread input or resident code")
+     if first[0] < packed_end:
+         raise ValueError("Bootstrap staging overlaps unread input")
+     packed.extend(first[2])

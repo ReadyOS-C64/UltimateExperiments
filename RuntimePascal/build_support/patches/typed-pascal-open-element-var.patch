@@ -1,0 +1,765 @@
+--- a/src/arrayinit.asm
++++ b/src/arrayinit.asm
+@@ -69,6 +69,7 @@
+     lda .cursor+1
+     sta .end+1
+     ldx variable_first
++.next_member:
+     inx
+ .group:
+     cpx var_count
+@@ -96,8 +97,7 @@
+     cmp .end+1
+     bne .copy
+     ldx .group_member
+-    inx
+-    bne .group
++    bpl .next_member
+ .done:
+     rts
+ 
+@@ -124,9 +124,9 @@
+     beq .none
+     sta .remaining
+     ldx #0
+-    stx .offset
+     stx .has_narrow
+ .import:
++    stx .offset
+     ldy #0
+ .name:
+     lda emitter_imports,x
+@@ -146,7 +146,6 @@
+     lda .offset
+     clc
+     adc #17
+-    sta .offset
+     tax
+     bcc .import
+ .narrow:
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -110,11 +110,7 @@
+     bcs +
+     jsr array_parameter_type
+     bcs .bad
+-    pha
+-    txa
+-    ora #$80
+-    tax
+-    pla
++    jsr mark_pointer_parameter
+     bne .store
+ +
+     jsr lookup_variable
+@@ -146,6 +142,34 @@
+ ; zero-based index, and optional value are ordinary expression arguments.
+ ; Keep the key and origin on the stack across nested subscripts and calls.
+ record_access_signature = $40
++!zone borrowed_element_argument
++borrowed_element_argument:
++    ; Scalar var and open-array kinds of the same width sum to sixteen.
++    sec
++    eor #$ff
++    adc #16
++    cmp parameter_kinds,x
++    bne .bad
++    sbc #typed_argument_byte_array-type_byte
++    beq .bad                     ; Boolean has no open-array counterpart
++    ora #array_address_signature|2*4
++    sta actual_signature
++    jsr mark_pointer_parameter
++    lda current_term
++    pha
++    jsr reserve_term
++    lda actual_signature
++    jsr array_call
++    pha
++    lda term_count
++    ldx current_term
++    sta argument_end,x
++    pla
++    ldx #0
++    jmp save_term
++.bad:
++    jmp syntax_at_name
++
+ !zone array_call
+ array_call:
+     cpx #$80
+@@ -277,9 +301,9 @@
+     lda #type_word
+     sta expression_type
+     +punctuation '['
+-    lda term_count
+-    pha
+-    jsr parse_expression
++    jsr argument_expression
++    tya
++    pha
+     +punctuation ']'
+     pla
+     tay
+@@ -304,14 +328,12 @@
+     sta expression_type
+     +punctuation ':'
+     +punctuation '='
+-    lda term_count
+-    pha
+-    jsr parse_expression
+-    pla
+-    tay
++    jsr argument_expression
++    jmp mark_array_argument_type
+ finish_array_argument:
+     lda term_count
+     sta argument_end,y
++mark_array_argument_type:
+     ldx expression_type
+     dex                          ; type_byte = 1
+     bne +
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -280,10 +280,7 @@
+     jmp fail
+ 
+ selected_slot:
+-    lda #0
+-    sta last_error
+-    sta error_at
+-    sta error_at+1
++    jsr clear_module_error
+     ldx current_slot
+     bmi +
+     clc
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -175,6 +175,7 @@
+ signature_pointer = $40       ; without the array bit
+ signature_pointer_word = $10
+ signature_array_mask = signature_array|signature_array_word|signature_string
++array_element_bound = $20       ; high-byte flag for a checked borrowed element
+ string_reference_bound = $80     ; high byte of a reference's capacity word
+ string_character_bound = $81     ; right word contains a character and a zero high byte
+ array_capture = $10           ; ask the gate to construct an invocation reference
+@@ -194,7 +195,7 @@
+ frame_reference_tag = $80    ; invocation-only reference to a word on the stack
+ array_element_address = $04
+ array_strided_index = $08
+-array_address_signature = $20 ; parser-only flag in an array call
++array_address_signature = array_element_bound ; copy this flag to the borrowed bound
+ object_version = 7
+ object_extended = 8
+ object_far_increment = 9
+@@ -303,7 +304,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $2c9
++asm_opcode_token_bytes = $2c8+hosted
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1b3
+@@ -324,7 +325,7 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34a
++scanner_token_bytes = $34c
+ phase_token_budget = $21b6-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+@@ -1112,7 +1113,6 @@
+     !source "src/arrayparse.asm"
+     !source "src/subscripts.asm"
+     !source "src/recordlookup.asm"
+-    !source "src/sourcepaging.asm"
+ ; A state variable's reader and writer share one declaration location.
+ record_export_source:
+     lda interface_offset
+@@ -1202,6 +1202,7 @@
+ seed_placement:
+ !pseudopc placement_ram {
+     !source "src/placement.asm"
++    !source "src/sourcepaging.asm"
+ !if hosted {
+     !source "src/readyos_high.asm"
+ }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -59,6 +59,7 @@
+     sta source_read+2
+     jsr park_compiler_tables
+     lda #0
++    sta typed_parse_loaded
+     ldx #parse_reset_end-assembly_source-1
+ -   sta assembly_source,x
+     dex
+--- a/src/placement.asm
++++ b/src/placement.asm
+@@ -103,18 +103,13 @@
+ ; A pending Run error yields the same invalid handle as a failed index.
+ return_array_handle:
+     lda last_error
+-    bne invalid_array_handle
++    bne .invalid
+     inx                          ; pointer high byte is the logical page plus one
+     tya
++    bit wide_array_slot
++    bmi .borrowed_result
+     rts
+-invalid_array_handle:
++.borrowed_result:
++    jmp capture_resolved_pointer
++.invalid:
+     jmp runtime_value_error
+-
+-record_parameter_group:
+--   jsr record_parameter_kind
+-    inc parameter_grouped
+-    lda parameter_grouped
+-    cmp declaration_names_count
+-    bcc -
+-    rts
+-
+--- a/src/pointers.asm
++++ b/src/pointers.asm
+@@ -54,6 +54,7 @@
+ capture_pointer_owner:
+     ldy #10
+     jsr read_word_arg
++capture_resolved_pointer:
+     cpx #3
+     bcs invalid_pointer
+     cpx #0
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -1,21 +1,13 @@
+ !zone array_parameter_type
+ array_parameter_type:
+     lda parameter_kinds,x
+-    cmp #typed_argument_byte_array
+-    bcc .absent
+-    cmp #typed_argument_var_word
++    sec
++    sbc #typed_argument_byte_array
++    cmp #typed_argument_string+1-typed_argument_byte_array
+     bcs .absent
+-    cmp #typed_argument_word_array
+-    beq .word
+-    lda #type_byte
+-    bne .done
+-.word:
+-    lda #type_word
+-.done:
+-    clc
+-    rts
++    and #1
++    adc #type_byte
+ .absent:
+-    sec
+     rts
+ 
+ ; The shape contains base, width and owner. Only stores add the write bit.
+@@ -24,19 +16,26 @@
+     and #$7f
+     tax
+     lda actual_signature
++    and #array_address_signature
++    tay
++    lda actual_signature
+     and #4
+-    beq +
++    beq append_parameter_words
+     lda #$80
+-+
++    bne append_parameter_words
+ array_parameter_words:
++    ldy #0
++append_parameter_words:
++    sty borrowed_bound_mask
+     jsr reference_parameter_argument
+     ldx array_reference_id
+     txa
+     and #$7f
+     tax
+     inx
+-    lda #0
++    lda borrowed_bound_mask
+     jmp reference_parameter_argument
++borrowed_bound_mask: !byte 0
+ 
+ reference_parameter_argument:
+     stx value
+@@ -225,19 +224,10 @@
+     ora #$40
+     sta value+1
+ +   jsr array_literal_argument
+-    lda #3
+-    pha
+--   lda #0
+-    sta value
+-    sta value+1
+-    jsr array_literal_argument
+-    pla
+-    sec
+-    sbc #1
+-    beq +
+-    pha
+-    bne -
+-+   ldx current_term
++    jsr record_zero_argument
++    jsr record_zero_argument
++    jsr record_zero_argument
++    ldx current_term
+     lda #4
+     jsr set_term_arity
+     lda #4*4+type_word
+@@ -249,6 +239,15 @@
+     jsr seal_reserved_call
+     ldx #0
+     jmp save_term
++
++record_parameter_group:
++-   jsr record_parameter_kind
++    inc parameter_grouped
++    lda parameter_grouped
++    cmp declaration_names_count
++    bcc -
++    rts
++
+ 
+ !zone record_parameter_kind
+ record_parameter_kind:
+@@ -323,16 +322,12 @@
+ !zone pointer_parameter_type
+ pointer_parameter_type:
+     lda parameter_kinds,x
+-    cmp #typed_argument_byte_pointer
+-    bcc .absent
+-    cmp #typed_argument_word_pointer+1
++    sec
++    sbc #typed_argument_byte_pointer
++    cmp #2
+     bcs .absent
+-    sec
+-    sbc #typed_argument_byte_pointer-type_byte
+-    clc
+-    rts
++    adc #type_byte
+ .absent:
+-    sec
+     rts
+ 
+ mark_pointer_parameter:
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -22,12 +22,8 @@
+     tya
+     rts
+ .compile:
+-    lda #0
++    jsr clear_link_diagnostic
+     sta source_diagnostic
+-    sta link_error_name
+-    sta last_error
+-    sta error_at
+-    sta error_at+1
+     lda #phase_parse
+     jsr compile_parse
+     bcs .failed
+@@ -71,9 +67,7 @@
+     lda #$ff                     ; a direct publish can reuse the lookup page
+     sta active_overlay
+ +
+-    lda #0
+-    sta last_error
+-    sta link_error_name
++    jsr clear_link_status
+     ; Share the CPU's two indirect pointer pairs only for the linker call.
+     ldx #3
+ -   lda ptr,x
+@@ -88,11 +82,24 @@
+     cpx #4
+     bne -
+     lda last_error
+-    beq +
+-    sec
+-    rts
+-+   clc
+-    rts
++    cmp #1
++    rts
++clear_link_status:
++    lda #0
++    sta last_error
++    sta link_error_name
++    rts
++clear_link_diagnostic:
++    jsr clear_link_status
++    beq clear_error_position
++clear_module_error:
++    lda #0
++    sta last_error
++clear_error_position:
++    sta error_at
++    sta error_at+1
++    rts
++
+ run_current:
+     lda #0
+     sta run_arg_bytes
+@@ -100,11 +107,7 @@
+     sta run_export_index
+     lda #>string_concat_buffer-1
+     sta string_concat_page
+-    lda #0
+-    sta link_error_name
+-    sta last_error
+-    sta error_at
+-    sta error_at+1
++    jsr clear_link_diagnostic
+     ; The registry outlives linked code. A rejected entry should not
+     ; fetch the runner, restore DLL pages or activate providers.
+     ldx current_slot
+@@ -403,16 +406,16 @@
+     sta $df02
+     lda dma_c64+1
+     sta $df03
+-    lda dma_reu
+-    sta $df04
+-    lda dma_reu+1
+-    sta $df05
+-    lda dma_reu+2
+-    sta $df06
+-    lda dma_len
+-    sta $df07
+-    lda dma_len+1
+-    sta $df08
++    ; Update the five contiguous REU address and length registers.
++    txa
++    pha
++    ldx #4
++-   lda dma_reu,x
++    sta $df04,x
++    dex
++    bpl -
++    pla
++    tax
+     pla
+     sta $df01
+     plp
+@@ -500,6 +503,7 @@
+ dma_c64: !word 0
+ dma_reu: !byte 0,0,0
+ dma_len: !word 0
++!if dma_len-dma_reu <> 3 { !error "DMA register shadow must be contiguous" }
+ host_reu_page: !byte 0
+ host_reu_bank: !byte 0
+ !if hosted {
+--- a/src/scan.asm
++++ b/src/scan.asm
+@@ -45,16 +45,11 @@
+     lda #err_syntax
+ abort:
+     pha
++    lda source_read+2
++    eor #>source
++    tay
+     lda cursor
+-    sta error_at
+-    sta source_error_offset
+-    lda source_read+2
+-    sec
+-    sbc #>source
+-    sta error_at+1
+-    sta source_error_offset+1
+-    lda #1
+-    sta source_diagnostic
++    jsr set_link_source
+     ldx parse_sp
+     pla
+     txs
+--- a/src/scanradix.asm
++++ b/src/scanradix.asm
+@@ -2,15 +2,13 @@
+ !zone prefixed_number
+ prefixed_number:
+     ldx #4
++    ldy #16
+     cmp #'$'
+     beq +
+     ldx #1
++    ldy #2
+ +   stx radix_shift
+-    lda #2
+-    cpx #1
+-    beq +
+-    lda #16
+-+   sta radix
++    sty radix
+     lda #0
+     sta value
+     sta value+1
+@@ -38,6 +36,7 @@
+ .range:
+     jmp limit
+ .syntax:
++invalid_high_syntax:
+     jmp syntax
+ .digit:
+     jsr folded
+@@ -49,12 +48,10 @@
+     bcc .invalid
+     cmp #'f'+1
+     bcs .invalid
+-    sec
+-    sbc #'a'-10
++    sbc #'a'-10-1
+     bne .test_radix
+ .decimal:
+-    sec
+-    sbc #'0'
++    sbc #'0'-1
+ .test_radix:
+     cmp radix
+     bcs .invalid
+@@ -94,48 +91,34 @@
+     lda #0
+     sta value+1
+     rts
+-.bad:
+-    jmp syntax
++.bad = invalid_high_syntax
+ 
+ !zone read_relation
+ read_relation:
+     jsr peek
+-    cmp #'='
+-    beq .equal
+-    cmp #'<'
+-    beq .less
+-    cmp #'>'
+-    bne .bad
++    sec
++    sbc #'<'
++    cmp #3
++    bcs invalid_high_syntax
++    tax
+     jsr bump
++    cpx #1
++    beq .single
+     jsr read_char
+     cmp #'='
+-    beq .greater_equal
+-    lda #stmt_gt
++    beq .two
++    cpx #0
++    bne .single
++    cmp #'>'
++    bne .single
++    ldx #3
++.two:
++    inx
++    inx
++    inx
++    jsr bump
++.single:
++    lda .relations,x
+     rts
+-.greater_equal:
+-    jsr bump
+-    lda #stmt_ge
+-    rts
+-.less:
+-    jsr bump
+-    jsr read_char
+-    cmp #'='
+-    beq .less_equal
+-    cmp #'>'
+-    beq .unequal
+-    lda #stmt_lt
+-    rts
+-.less_equal:
+-    jsr bump
+-    lda #stmt_le
+-    rts
+-.unequal:
+-    jsr bump
+-    lda #stmt_ne
+-    rts
+-.equal:
+-    jsr bump
+-    lda #stmt_eq
+-    rts
+-.bad:
+-    jmp syntax
++.relations:
++    !byte stmt_lt,stmt_eq,stmt_gt,stmt_le,0,stmt_ge,stmt_ne
+--- a/src/sourcepaging.asm
++++ b/src/sourcepaging.asm
+@@ -1,7 +1,5 @@
+ ; Parse and Emit share the upper DLL pairs for their compiler tables.
+ park_compiler_tables:
+-    lda #0
+-    sta typed_parse_loaded
+     lda #>statement_workspace
+     ldy #>parse_lookup_ram
+     jmp park_execution_range
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -22,16 +22,15 @@
+     txa
+     and #$3e
+     cmp #array_string_copy_mode
+-    beq .write
++    bcc .reference
+     cmp #array_string_compare_mode
+-    bcc .reference
+-    bne .write
++    beq .comparison
++    bit wide_array_mode
++    bmi .operate
++    bpl .range
++.comparison:
+     bit wide_array_mode
+     bmi .range
+-    bpl .operate
+-.write:
+-    bit wide_array_mode
+-    bpl .range
+ .operate:
+     jmp operate_string_pair
+ .reference:
+@@ -140,32 +139,51 @@
+ .capacity: !byte 0
+ .slot: !byte 0
+ 
+-; Resolve the owner from the shape first. The capacity marker then
+-; selects one-based indexing, or a header read when bit 6 is set.
++; The borrowed shape has already selected the original owner slot.
++; A tagged bound requests an element address. A string capacity still
++; selects one-based indexing or a header read through the same gate.
+ !zone classify_wide_bound
+ classify_wide_bound:
++    cpx #array_element_bound
++    bcc .store
+     cpx #string_reference_bound
++    beq .string
++    cpx #array_element_bound+2
++    bcs .store
++    lda wide_array_mode
++    and #($80|array_reference|array_capture)
++    cmp #array_reference
+     bne .store
+-    tay
++    lda wide_array_mode
++    and #$41
++    ora #array_element_address
++    sta wide_array_mode
++    lda #$80                     ; mark the slot for a borrowed pointer result
++    ora wide_array_slot
++    sta wide_array_slot
++    txa
++    and #1
++    tax
++    bpl .store
++.string:
+     lda wide_array_mode
+     and #(array_reference|array_capture)
+     cmp #array_reference
+-    bne .restore
++    bne .store
+     lda wide_array_mode
+     and #$81
+     bit wide_array_mode
+     bvc .character
+-    bmi .restore
++    bmi .store
+     bpl .header
+ .character:
+     ora #array_string_mode
+ .header:
+     sta wide_array_mode
+     ldx #0
+-.restore:
+-    tya
+ .store:
+     stx wide_array_bound_hi
++    lda wide_array_bound
+     rts
+ 
+ ; The character source uses the same copy path as a one-byte string.
+--- a/src/subscripts.asm
++++ b/src/subscripts.asm
+@@ -1,12 +1,11 @@
+ ; Byte leaves in a subscript are converted before any word arithmetic.
+ ; Keep their natural kinds and import signatures for binding and pruning.
+ reserve_term:
+-    lda term_count
+-    cmp #max_terms
++    ldy term_count
++    cpy #max_terms
+     bcc +
+     jmp compiler_window_limit
+-+   sta current_term
+-    tay
+++   sty current_term
+     lda #0
+     sta term_flags,y
+     sta term_attributes,y
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -102,7 +102,7 @@
+     beq .boolean
+     sta expression_type
+     jsr argument_expression
+-    jmp finish_array_argument
++    jmp mark_array_argument_type
+ .boolean:
+     jmp reference_boolean_argument
+ 
+@@ -118,9 +118,9 @@
+     beq .forward
+     cmp #8
+     beq .frame
+-    bne .bad
++    lda .kind
++    jmp borrowed_element_argument
+ .forward:
+-    lda #0
+     jmp reference_parameter_argument
+ .owned:
+     jsr lookup_routine_local
+--- a/tools/asm_profile.py
++++ b/tools/asm_profile.py
+@@ -115,7 +115,8 @@
+ BUILD_PHASES = (("parse", "compile_parse"), ("emit", "overlay_call"), ("publish", "link_with_saved_zp"))
+ TRACE_POINT = re.compile(r"#\d+ \(Trace +exec ([0-9a-f]+)\)", re.I)
+ REGISTER_STORE = re.compile(
+-    r"\b(STA|STX|STY) \$DF(01|07|08)\s+- A:([0-9a-f]{2}) X:([0-9a-f]{2}) Y:([0-9a-f]{2})", re.I
++    r"\b(STA|STX|STY) \$DF(0[1-9a])(?P<indexed>,X)?\s+- "
++    r"A:(?P<a>[0-9a-f]{2}) X:(?P<x>[0-9a-f]{2}) Y:(?P<y>[0-9a-f]{2})", re.I
+ )
+ 
+ 
+@@ -149,12 +150,15 @@
+         if not write:
+             continue
+         opcode, register = (item.lower() for item in write.groups()[:2])
+-        value = int(write[{"sta": 3, "stx": 4, "sty": 5}[opcode]], 16)
+-        if register == "07":
++        offset = int(register, 16)
++        if write["indexed"]:
++            offset += int(write["x"], 16)
++        value = int(write[opcode[-1]], 16)
++        if offset == 7:
+             descriptor[0] = value
+-        elif register == "08":
++        elif offset == 8:
+             descriptor[1] = value
+-        elif value & 0x80:
++        elif offset == 1 and value & 0x80:
+             assert None not in descriptor
+             extent = descriptor[0] + 256 * descriptor[1] or 65536
+             commands += 1

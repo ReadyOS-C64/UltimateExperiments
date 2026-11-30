@@ -1,0 +1,53 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -798,9 +798,9 @@
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+-boot_load_limit = library_disk_limit+$100*bare_pointer_calls+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use
+-boot_flow_stage = $bc00
+-boot_flow_pages = 2+public_pointer_use+bare_pointer_calls
++boot_load_limit = library_disk_limit+$200*bare_pointer_calls+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use
++boot_flow_stage = $bb00
++boot_flow_pages = 2+public_pointer_use+2*bare_pointer_calls
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -1805,10 +1805,11 @@
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+     !source "src/localrecordvalue.asm"
++    !source "src/framerecordcopy.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > $200 { !error "local record tool exceeds its two-page Parse loan" }
++!if local_record_tool_bytes > $300 { !error "local record tool exceeds its three-page Parse loan" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -142,7 +142,8 @@
+ .call_jump:
+     jmp .call
+ .assignment:
+-    jsr select_local_assignment
++    jmp select_frame_record_assignment
++frame_assignment_ready:
+     bcs +
+     stx destination
+     sta expression_type
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -99,8 +99,9 @@
+     jmp pointer_operand
+ 
+ select_local_assignment:
+-    jsr lookup_local_assignment_kind
++    jsr lookup_routine_local
+     bcs .done
++select_found_local_assignment:
+     tay
+     lda local_for_controls
+     and slot_bits,x

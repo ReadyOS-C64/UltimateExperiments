@@ -1,0 +1,1011 @@
+--- a/src/arrayreference.asm
++++ b/src/arrayreference.asm
+@@ -76,13 +76,18 @@
+ emit_reference_parameter:
+     lda expression_stack
+     sta argument_stack
++    lda term_high,x
++    lsr
+     lda term_low,x
++    bcs .frame
+     jsr load_parameter
+     lda term_high,x
+     beq .advance
+     jsr emit_reference_mask
+ .advance:
+     jmp advance_term
++.frame:
++    jmp emit_frame_reference
+ 
+ ; Add a mode to X while preserving the base in A.
+ emit_reference_mask:
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -2,7 +2,8 @@
+ ; this routine and its input bytes.
+ boot_typed_seed = 13
+ boot_typed_parse_seed = 15+hosted
+-boot_direct_seeds = boot_typed_parse_seed+1+2*hosted
++boot_standalone_library = boot_typed_parse_seed+2
++boot_direct_seeds = boot_typed_parse_seed+3
+ !zone seed_runtime
+ seed_runtime:
+     lda $01
+@@ -63,6 +64,16 @@
+     jsr stage_compiler_seeds
+     jsr restore_high_helpers
+     jsr restore_library_helpers
++} else {
++    lda #<load_stage
++    sta dma_c64
++    lda #>load_stage
++    sta dma_c64+1
++    ldx #boot_standalone_library
++    jsr .descriptor
++    lda #$91
++    jsr dma
++    jsr unpack_staged_block
+ }
+     jsr seed_parser_helpers
+ 
+@@ -92,12 +103,19 @@
+     bne .copy_page
+     rts
+ .transfer:
++    jsr .descriptor
++    lda #$90
++    jmp dma
++.descriptor:
+     lda host_reu_bank
+ !if hosted = 0 {
+     cpx #2
+     bcc +
++    cpx #boot_standalone_library
++    beq .bank1
+     cpx #boot_typed_seed+1
+     bcs +
++.bank1:
+     lda #1
+ +
+ }
+@@ -112,8 +130,7 @@
+     sta dma_len
+     lda boot_seed_length_hi,x
+     sta dma_len+1
+-    lda #$90
+-    jmp dma
++    rts
+ .reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_pointer_reu,<asm_record_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<typed_abi_reu
+ !if hosted {
+     !byte <host_high_seed_reu,<host_library_seed_reu
+@@ -123,6 +140,8 @@
+     !byte <typed_parse_seed_reu
+ !if hosted {
+     !byte <typed_parse_middle_reu,<typed_parse_tail_reu
++} else {
++    !byte <run_support_tail_reu,<standalone_library_reu
+ }
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+@@ -134,6 +153,8 @@
+     !byte >typed_parse_seed_reu
+ !if hosted {
+     !byte >typed_parse_middle_reu,>typed_parse_tail_reu
++} else {
++    !byte >run_support_tail_reu,>standalone_library_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- a/src/buffer.asm
++++ b/src/buffer.asm
+@@ -70,36 +70,32 @@
+     ldy buffer_page
+     jsr select_unit_buffer
+     sty buffer_page
+-    pla
+-    sta buffer_load_lo+1
+-    sta buffer_store_lo+1
+-    clc
+-    adc #1
+-    sta buffer_load_hi+1
+-    sta buffer_store_hi+1
+-    txa
+-    adc buffer_page
+-    sta buffer_load_hi+2
+-    sta buffer_store_hi+2
+     txa
+     clc
+     adc buffer_page
++    sta buffer_load_hi+2
+     sta buffer_load_lo+2
++    sta buffer_store_hi+2
+     sta buffer_store_lo+2
++    pla
++    tay
+     lda buffer_write_flag
+     bne .write
+ buffer_load_hi:
+-    ldx $ffff
++    ldx $ff01,y                  ; indexing also carries across a page boundary
+ buffer_load_lo:
+-    lda $ffff
++    lda $ff00,y
+     rts
+ .write:
+     lda buffer_value
+     ldx buffer_value+1
+ buffer_store_lo:
+-    sta $ffff
++    sta $ff00,y
++    pha
++    txa
+ buffer_store_hi:
+-    stx $ffff
++    sta $ff01,y
++    pla
+     ldy #1
+     sty buffer_dirty
+     rts
+--- a/src/compilerunpack.asm
++++ b/src/compilerunpack.asm
+@@ -47,5 +47,6 @@
+     inx
+     cpx #4
+     bne -
++    clc
+     rts
+ .blocks: !byte 0
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -787,6 +787,10 @@
+     jmp finish_high
+ 
+ emit_stack_index:
++    jsr emit_stack_address
++    lda #$aa                     ; TAX
++    jmp put
++emit_stack_address:
+     lda #$ba                     ; TSX
+     jsr put
+     lda #$8a                     ; TXA / CLC / ADC #offset / TAX
+@@ -796,8 +800,6 @@
+     lda #$69
+     jsr put
+     lda parameter_offset
+-    jsr put
+-    lda #$aa                     ; TAX
+     jmp put
+ 
+ emit_sp = phase_scratch
+--- /dev/null
++++ b/src/frameref.asm
+@@ -0,0 +1,40 @@
++; A is the stack offset of the low byte. The word's high byte is one
++; position below it. The wide gate's four words and control data occupy
++; the first 15 positions above the word-argument reader's stack pointer.
++!zone access_frame_reference
++access_frame_reference:
++    cmp run_stack
++    bcc .within_root
++    bne .invalid
++.within_root:
++    tay
++    sec
++    sbc word_arg_sp
++    bcc .invalid
++    cmp #17
++    bcc .invalid
++    ldx #0
++    lda wide_array_mode
++    bmi .store
++    lsr
++    bcc .read_low
++    ldx $00ff,y
++.read_low:
++    lda $0100,y
++    rts
++.store:
++    sty wide_array_base
++    ldy #8
++    jsr read_word_arg
++    ldy wide_array_base
++    sta $0100,y
++    lda wide_array_mode
++    lsr
++    bcc .done
++    txa
++    sta $00ff,y
++.done:
++    rts
++.invalid:
++    jmp invalid_pointer
++end_frame_reference:
+--- a/src/heap.asm
++++ b/src/heap.asm
+@@ -89,8 +89,7 @@
+ 
+ !zone heap_clear_block
+ heap_clear_block:
+-    lda #0
+-    sta dma_reu
++    sty dma_reu                 ; the page-marking loop leaves Y zero
+     lda host_reu_bank
+     sta dma_reu+2
+     lda heap_len
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -44,13 +44,18 @@
+ parse_helpers_end = $9300
+ parse_metadata_ram = $6500
+ library_disk_ram = $c000      ; visible RAM inside the ReadyOS app snapshot
++run_support_tail_bytes = 35
+ library_disk_limit = $c600    ; start of the ReadyOS shim
+ !if hosted {
+-    host_library_token_bytes = $500
++    host_library_token_bytes = $500-run_support_tail_bytes
+     host_library_seed_reu = (library_disk_ram-$1000-readyos_tail) & $ffff
+     link_library_fragment = $100
++    run_support_tail_reu = (host_library_seed_reu+host_library_token_bytes+link_library_fragment)&$ffff
+ } else {
+     link_library_fragment = 0
++    run_support_tail_reu = $fc00
++    standalone_library_reu = $f800
++    standalone_library_token_bytes = $500
+ }
+ app_high_ram = $ca00         ; app-managed RAM above the ReadyOS shim
+ app_high_end = $d000
+@@ -186,6 +191,7 @@
+ array_pointer_read = $12     ; bit 0 selects a word pointee
+ array_pointer_borrowed = $40 ; pointer access takes the owner from the handle
+ array_pointer_capture = $16
++frame_reference_tag = $80    ; invocation-only reference to a word on the stack
+ array_element_address = $04
+ array_strided_index = $08
+ array_address_signature = $20 ; parser-only flag in an array call
+@@ -266,6 +272,9 @@
+ array_arena_bytes = 2*max_modules*$100
+ cache_extension_page = cache_first_page + max_modules*2
+ heap_code_pages = 2
++heap_token_bytes = $15b
++buffer_token_bytes = $b0
++run_support_token_bytes = $c4
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -294,7 +303,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $2ce
++asm_opcode_token_bytes = $2ca
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1b3
+@@ -315,8 +324,8 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34b
+-phase_token_budget = $21b4-scanner_token_bytes-asm_opcode_token_bytes
++scanner_token_bytes = $349
++phase_token_budget = $21b6-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+ asm_owned_token_bytes = $1b1
+@@ -328,7 +337,7 @@
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $90d+hosted
++asm_abi_token_bytes = $90f
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -404,6 +413,13 @@
+     edit_arena_reu = $d000        ; bank one, below the last two routine slots
+ }
+ heap_ram = window+$80
++run_provider_packed_end = $4c00
++run_provider_code_delta = $0c00
++heap_decoded_ram = heap_ram+run_provider_code_delta
++buffer_decoded_ram = buffer_code_ram+run_provider_code_delta
++run_support_packed_ram = run_provider_packed_end-run_support_token_bytes
++heap_packed_ram = run_provider_packed_end-heap_token_bytes
++buffer_packed_ram = run_provider_packed_end-buffer_token_bytes
+ aggregate_declarations_ram = $6a00
+ string_compare_ram = $6b97
+ heap_state = $6c00
+@@ -516,7 +532,7 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
+-typed_parse_bytes = $138
++typed_parse_bytes = $154
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+     typed_parse_shadow = reloc_work
+@@ -526,7 +542,7 @@
+     typed_parse_middle_reu = (typed_parse_middle_shadow-$1000-readyos_tail)&$ffff
+     typed_parse_tail_reu = (typed_parse_tail_shadow-$1000-readyos_tail)&$ffff
+     typed_parse_head_bytes = source_filename-typed_parse_shadow
+-    typed_parse_middle_bytes = max_modules*8
++    typed_parse_middle_bytes = module_ram-library_stack_names
+     typed_parse_tail_bytes = typed_parse_bytes-typed_parse_head_bytes-typed_parse_middle_bytes
+ } else {
+     typed_parse_seed_reu = $fa00    ; bank zero, above the contiguous Link validator
+@@ -614,11 +630,8 @@
+ asm_record_scratch = body_local_initials
+ asm_macro_map_end = body_local_initials+$20
+ boot_high_stage = extended_ram
+-!if hosted {
+-    boot_stage = library_disk_ram+$400 ; Run seed transfers before the library decodes
+-} else {
+-    boot_stage = library_disk_ram
+-}
++; The cold Run packet transfers before the overlapping library decodes.
++boot_stage = library_disk_ram+$400
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -965,7 +978,10 @@
+     !source "src/heap.asm"
+ }
+ end_heap_code:
+-!if end_heap_code-seed_heap_code > heap_code_pages*$100 { !error "heap code exceeds its REU extent" }
++heap_seed_size = end_heap_code-seed_heap_code
++heap_seed_delta = heap_seed_size-heap_token_bytes
++!if heap_seed_size > heap_code_pages*$100 { !error "heap code exceeds its reservation" }
++!if heap_packed_ram+heap_token_bytes > load_stage { !error "packed heap overlaps string temporaries" }
+ !if end_heap_alloc-heap_alloc > $ff { !error "heap allocator slice exceeds a single DMA length byte" }
+ !if end_heap_word-heap_read > $ff { !error "heap word slice exceeds a single DMA length byte" }
+ !if end_heap_transfer-heap_transfer > $ff { !error "heap transfer slice exceeds a single DMA length byte" }
+@@ -1014,15 +1030,25 @@
+     !source "src/buffer.asm"
+ }
+ end_buffer_code:
++buffer_seed_delta = end_buffer_code-seed_buffer_code-buffer_token_bytes
+ buffer_gates = buffer_gates_ram
+ buffer_gate_size = 4*max_modules*4
+ buffer_gate_image = buffer_gates+buffer_gate_size
+-seed_buffer_gates:
++seed_run_support:
+ !pseudopc buffer_gate_image {
+     !source "src/buffergates.asm"
+-}
+-end_buffer_gates:
+-!if run_dll_ram < buffer_code_ram+end_buffer_code-seed_buffer_code { !error "Run DLLs overlap buffer code" }
++    !source "src/frameref.asm"
++    !source "src/providercopy.asm"
++}
++end_run_support:
++run_support_size = end_run_support-seed_run_support
++run_support_head_bytes = run_support_token_bytes-run_support_tail_bytes
++run_support_delta = run_support_size-run_support_head_bytes
++frame_reference_ram = access_frame_reference
++frame_reference_size = end_frame_reference-access_frame_reference
++!if buffer_gate_image+run_support_size > heap_packed_ram { !error "Run support overlaps provider input" }
++!if heap_decoded_ram+heap_seed_size > buffer_decoded_ram { !error "heap and buffer shadows overlap" }
++!if buffer_decoded_ram+end_buffer_code-seed_buffer_code > load_stage { !error "provider shadows overlap string scratch" }
+ shell_help:
+     !text "F1 BUILD F3 RUN F5 CLEAR F7 QUIT",13
+     !text "F6",msg_release," RAM F8 NEXT ",msg_unit,13
+@@ -1035,7 +1061,7 @@
+     !text msg_ctrl,"K UPDATE ",msg_source,13,msg_ctrl,"Y RE",msg_load," ",msg_source
+     !text " ",msg_ctrl,"F RUN EX",msg_port,13,0
+ end_shell_help:
+-shell_help_offset = shell_help-seed_editor-compiler_seed_delta
++shell_help_offset = shell_help-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta
+ shell_help_size = end_shell_help-shell_help
+ shell_help_token_bytes = $9b
+ shell_help_packed_ram = load_stage+$100
+@@ -1045,12 +1071,12 @@
+ buffer_zero_seed: !byte 0       ; fixed REU source for clearing RAM pages
+ seed_far_counter: !word 0       ; mutable Far state after boot
+ end_provider_code:
+-far_counter_reu = seed_far_counter-seed_editor-compiler_seed_delta-shell_help_delta
+-main_seed_size = end_provider_code-seed_editor-compiler_seed_delta-shell_help_delta
++far_counter_reu = seed_far_counter-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
++main_seed_size = end_provider_code-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ heap_seed_offset = seed_heap_code-seed_editor-compiler_seed_delta
+-buffer_seed_offset = seed_buffer_code-seed_editor-compiler_seed_delta
+-buffer_gate_seed_offset = seed_buffer_gates-seed_editor-compiler_seed_delta
+-zero_seed_offset = buffer_zero_seed-seed_editor-compiler_seed_delta-shell_help_delta
++buffer_seed_offset = seed_buffer_code-seed_editor-compiler_seed_delta-heap_seed_delta
++run_support_reu = seed_run_support-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta
++zero_seed_offset = buffer_zero_seed-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ 
+ ; The unused tail of the far-variable page holds the raw Run overlay.
+ seed_runner:
+@@ -1074,7 +1100,7 @@
+ library_seed_size = end_library_seed-seed_library
+ !if library_disk_ram+library_seed_size > library_disk_limit { !error "library disk code overlaps ReadyOS shim" }
+ !if hosted {
+-    !if host_library_token_bytes+link_library_fragment <> library_disk_limit-library_disk_ram { !error "packed library seed must fill its snapshot" }
++    !if host_library_token_bytes+link_library_fragment+run_support_tail_bytes <> library_disk_limit-library_disk_ram { !error "packed library seed must fill its snapshot" }
+     !if (library_disk_ram-$1000) < asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "packed library overlaps macro library scratch" }
+     !if load_stage+host_library_token_bytes > meta { !error "packed library staging overlaps object metadata" }
+ }
+@@ -1300,6 +1326,8 @@
+ !if parse_source_arena+source_extension_pages*$100 > compiler_high_ram { !error "extended source exceeds the aggregate arena" }
+ !if hosted = 0 {
+     !if edit_arena_reu+array_arena_bytes > body_archive_bank1_reu { !error "editor loan overlaps the routine archive" }
++    !if body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride > standalone_library_reu { !error "packed library overlaps routine archives" }
++    !if standalone_library_reu+standalone_library_token_bytes > $10000 { !error "packed library crosses its REU bank" }
+ }
+ app_high_size = end_app_high-seed_app_high
+ app_high_pages = (app_high_size+$ff)/$100
+@@ -1410,7 +1438,7 @@
+ !if typed_abi_ram+typed_abi_size > cache_move_stage { !error "typed ABI tool overlaps cache move staging" }
+ !if typed_abi_packed_ram < typed_abi_ram { !error "typed ABI packed input precedes the tool workspace" }
+ 
+-typed_parse_ram = header_high+max_bodies+max_imports
++typed_parse_ram = variable_imports+max_vars*17
+ seed_typed_parse:
+ !pseudopc typed_parse_ram {
+     !source "src/typedparse.asm"
+@@ -1467,8 +1495,6 @@
+ !if buffer_ram+max_modules*buffer_bytes > $8000 { !error "DLL buffer pages exceed reserved RAM" }
+ 
+ !if (source & $fff) | (source_pages > 32) { !error "source offsets must fit in the aligned source window" }
+-!if (buffer_gates_ram < run_dll_end) | (buffer_gate_image+end_buffer_gates-seed_buffer_gates > string_concat_buffer) { !error "buffer gates overlap Run memory" }
+-!if end_buffer_gates-seed_buffer_gates > $ff { !error "buffer gates exceed one DMA slice" }
+ 
+ !if <variable_imports <> 0 { !error "external variable keys must be page aligned" }
+ !if (variable_imports <> extended_ram) | (variable_imports+max_vars*17 > statement_workspace) { !error "external variable keys must fit in the first upper execution pair" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -1075,3 +1075,7 @@
+ .done:
+     rts
+ .marker: !text "assembly"
++
++declare_reference_type:
++    jsr load_typed_parse
++    jmp parse_reference_declaration
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -46,3 +46,42 @@
+     !byte 0
+     !word typed_parse_tail_bytes
+ }
++
++phase_transfer_run_support = *-phase_transfer_descriptors
++    !word run_support_packed_ram
++!if hosted {
++    !word readyos_tail+run_support_reu
++} else {
++    !word run_support_reu
++}
++    !byte 0
++    !word run_support_head_bytes
++phase_transfer_run_support_tail = *-phase_transfer_descriptors
++    !word run_support_packed_ram+run_support_head_bytes
++!if hosted {
++    !word (readyos_tail+run_support_tail_reu)&$ffff
++} else {
++    !word run_support_tail_reu
++}
++    !byte 0
++    !word run_support_tail_bytes
++
++phase_transfer_heap = *-phase_transfer_descriptors
++    !word heap_packed_ram
++!if hosted {
++    !word readyos_tail+heap_seed_offset
++} else {
++    !word heap_seed_offset
++}
++    !byte 0
++    !word heap_token_bytes
++
++phase_transfer_buffer = *-phase_transfer_descriptors
++    !word buffer_packed_ram
++!if hosted {
++    !word readyos_tail+buffer_seed_offset
++} else {
++    !word buffer_seed_offset
++}
++    !byte 0
++    !word buffer_token_bytes
+--- a/src/pointers.asm
++++ b/src/pointers.asm
+@@ -6,6 +6,10 @@
+     jsr read_word_arg
+     bit wide_array_mode
+     bvc pointer_in_owner
++    cpx #frame_reference_tag
++    bne .borrowed
++    jmp access_frame_reference
++.borrowed:
+     jmp access_borrowed_pointer
+ pointer_in_owner:
+     cpx #0
+--- /dev/null
++++ b/src/providercopy.asm
+@@ -0,0 +1,40 @@
++; Only live slices move from the checked Run shadows into provider entries.
++; X starts at the first slice of the group. Y is the exclusive end.
++!zone copy_provider_slices
++copy_provider_slices:
++    sty .end+1
++.next:
++    lda .bits,x
++    and providers_to_load
++    beq .skip
++    lda .low,x
++    sta .source+1
++    sta .destination+1
++    lda .high,x
++    sta .destination+2
++    eor #>run_provider_code_delta
++    sta .source+2
++    ldy .size,x
++.copy:
++    dey
++.source:
++    lda $ffff,y
++.destination:
++    sta $ffff,y
++    cpy #0
++    bne .copy
++.skip:
++    inx
++.end:
++    cpx #0
++    bne .next
++    rts
++.bits:
++    !byte provider_buffer_transfer,provider_buffer,heap_provider_alloc,heap_provider_word,heap_provider_transfer
++.low:
++    !byte <buffer_fetch,<buffer_read,<heap_alloc,<heap_read,<heap_transfer
++.high:
++    !byte >buffer_fetch,>buffer_read,>heap_alloc,>heap_read,>heap_transfer
++.size:
++    !byte end_buffer_transfer-buffer_fetch,end_buffer_access-buffer_read
++    !byte end_heap_alloc-heap_alloc,end_heap_word-heap_read,end_heap_transfer-heap_transfer
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -299,62 +299,57 @@
+ +   lda providers_to_load
+     and #provider_buffer|provider_buffer_transfer
+     beq .mark_active
++    lda active_providers
++    and #provider_buffer|provider_buffer_transfer
++    bne .buffer_slices
++    ldx #phase_transfer_buffer
++    jsr load_packed_provider
++    bcs .done
++    jsr install_buffer_gates
++.buffer_slices:
+     ldx #0
+-.next:
+-    lda provider_load_bit,x
+-    and providers_to_load
+-    beq .skip
+-    jsr load_provider_slice
+-.skip:
+-    inx
+-    cpx #provider_load_count
+-    bne .next
+-    jsr install_buffer_gates
++    ldy #2
++    jsr copy_provider_slices
+ .mark_active:
+     lda providers_to_load
+     ora active_providers
+     sta active_providers
+ .heap:
++    ; The wide Array bit shares the required byte and has no heap slice.
+     lda active_heap_providers
+-    eor #$ff
++    eor #heap_window_providers
+     and required_heap_providers
+     beq .ready
+     sta providers_to_load
+-    ldx #provider_load_count
+-.next_heap:
+-    lda provider_load_bit,x
+-    and providers_to_load
+-    beq +
+-    jsr load_provider_slice
+-+   inx
+-    cpx #heap_provider_load_end
+-    bne .next_heap
++    lda active_heap_providers
++    bne .heap_slices
++    ldx #phase_transfer_heap
++    jsr load_packed_provider
++    bcs .done
++.heap_slices:
++    ldx #2
++    ldy #5
++    jsr copy_provider_slices
+     lda providers_to_load
+     ora active_heap_providers
+     sta active_heap_providers
+ .ready:
+     clc
+-    rts
+-
+-load_provider_slice:
+-    lda provider_load_lo,x
+-    sta dma_c64
+-    lda provider_load_reu_lo,x
+-    sta dma_reu
+-    lda provider_load_hi,x
+-    sta dma_c64+1
+-    lda host_reu_page
+-    clc
+-    adc provider_load_page,x
+-    sta dma_reu+1
+-    lda host_reu_bank
+-    sta dma_reu+2
+-    lda #0
+-    sta dma_len+1
+-    lda provider_size,x
+-    sta dma_len
++.done:
++    rts
++
++; Both compressed Run images share one exclusive staging end.
++!zone load_packed_provider
++load_packed_provider:
+     lda #$91
+-    jmp dma
++    jsr transfer_phase_data
++    ldx #>run_provider_packed_end
++    jsr checksum_through_page
++    bne .damaged
++    jmp unpack_staged_block
++.damaged:
++    lda #err_reu
++    jmp fail
+ 
+ ; Share the DMA descriptor machinery with the loader. This bounce word is
+ ; scratch and is written back immediately by a mutation.
+@@ -390,29 +385,4 @@
+     !byte <heap_alloc,<heap_free,<heap_read,<heap_write
+ provider_entry_hi: !byte >near_read,>near_next,>far_read,>far_next
+     !byte >heap_alloc,>heap_free,>heap_read,>heap_write
+-provider_load_lo: !byte <buffer_fetch,<buffer_read,<buffer_gate_image
+-    !byte <heap_alloc,<heap_read,<heap_transfer
+-!macro provider_seed_bytes .shift {
+-    !byte ((buffer_seed_offset+buffer_fetch-buffer_code_ram) >> .shift) & $ff
+-    !byte ((buffer_seed_offset+buffer_read-buffer_code_ram) >> .shift) & $ff
+-    !byte (buffer_gate_seed_offset >> .shift) & $ff
+-    !byte ((heap_seed_offset+heap_alloc-heap_ram) >> .shift) & $ff
+-    !byte ((heap_seed_offset+heap_read-heap_ram) >> .shift) & $ff
+-    !byte ((heap_seed_offset+heap_transfer-heap_ram) >> .shift) & $ff
+-}
+-provider_load_hi: !byte >buffer_fetch,>buffer_read,>buffer_gate_image
+-    !byte >heap_alloc,>heap_read,>heap_transfer
+-provider_load_bit: !byte provider_buffer_transfer,provider_buffer,provider_buffer|provider_buffer_transfer
+-    !byte heap_provider_alloc,heap_provider_word,heap_provider_transfer
+-provider_load_reu_lo:
+-    +provider_seed_bytes 0
+-provider_load_page:
+-    +provider_seed_bytes 8
+-provider_size:
+-    !byte end_buffer_transfer-buffer_fetch,end_buffer_access-buffer_read,end_buffer_gates-seed_buffer_gates
+-.heap_sizes:
+-    !byte end_heap_alloc-heap_alloc,end_heap_word-heap_read,end_heap_transfer-heap_transfer
+-provider_load_count = .heap_sizes-provider_size
+-heap_provider_load_end = *-provider_size
+-
+ !source "src/bufferbind.asm"
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -11,7 +11,7 @@
+     sta dma_reu+1
+     lda host_reu_bank
+     sta dma_reu+2
+-    lda #>host_library_token_bytes
++    lda #>(host_library_token_bytes+$ff)
+     sta dma_len+1
+     lda #$91
+     jsr dma
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -320,10 +320,6 @@
+     jmp implicit_pointer_operand
+ 
+ 
+-declare_reference_type:
+-    jsr load_typed_parse
+-    jmp parse_reference_declaration
+-
+ !zone pointer_parameter_type
+ pointer_parameter_type:
+     lda parameter_kinds,x
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -136,6 +136,7 @@
+ .select:
+     lda #phase_run
+     jsr overlay_load
++    bcs .failed_run_load
+     ldx current_slot
+     lda $01
+     pha
+@@ -146,6 +147,7 @@
+     pla
+     sta $01
+     tya
++.failed_run_load:
+     rts
+ .arguments:
+     lda #err_arguments
+@@ -176,6 +178,13 @@
+ +
+     cpx #phase_run
+     bne load_packed_overlay
++    ldx #phase_transfer_run_support_tail
++    lda #$91
++    jsr transfer_phase_data
++    ldx #phase_transfer_run_support
++    jsr load_packed_provider
++    bcs .failed
++    ldx #phase_run
+     jsr overlay_descriptor
+ load_window:
+     lda #>window
+@@ -188,6 +197,8 @@
+     bne .done
+     jmp load_parser_helpers
+ .done:
++    clc
++.failed:
+     rts
+ 
+ fetch_overlay:
+--- a/src/runner.asm
++++ b/src/runner.asm
+@@ -14,10 +14,10 @@
+     sta .call+1
+     sty .call+2
+     cld
++    tsx
++    stx run_stack
+     ldy run_arg_bytes
+     beq .call
+-    tsx
+-    stx run_stack
+     ldy #0
+ .push:
+     lda run_arguments,y
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -58,11 +58,11 @@
+ ; Temporary markers below $84 address published gates. The subsequent
+ ; ordinals address this unit's routine or explicit external descriptor.
+ typed_body_marker = $84
+-header_rows = variable_imports+max_vars*17
++; These CPU rows serve the disk walk and launcher outside builds.
++header_rows = library_stack_names
+ header_low = header_rows
+ header_high = header_low+max_bodies+max_imports
+-; The disk walk and launcher only use these CPU rows outside a build.
+-body_argument_words = library_stack_names
++body_argument_words = header_high+max_bodies+max_imports
+ !if typed_body_marker+4*(max_bodies+max_imports-1) > $fc { !error "typed compiler markers exceed one byte" }
+ !if body_argument_words+max_bodies > module_ram { !error "typed arities exceed shared disk scratch" }
+ 
+@@ -77,11 +77,6 @@
+     bmi .legacy
+     lda header_descriptor+1
+     beq .legacy
+-    tya
+-    pha
+-    lda #>variable_imports
+-    ldy #>statement_workspace
+-    jsr park_execution_range
+     cpx #max_bodies
+     bcs .descriptor
+     lda declaration_arity
+@@ -91,8 +86,6 @@
+     sta header_low,x
+     lda header_descriptor+1
+     sta header_high,x
+-    pla
+-    tay
+     txa
+     asl
+     asl
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -87,9 +87,8 @@
+     cmp #typed_argument_byte_array
+     bcc .pointer
+     cmp #typed_argument_var_word
+-    bcc +
+-    jmp compile_reference_argument
+-+   tay
++    bcs compile_reference_argument
++    tay
+     lda legacy_parameter_flag,y
+     inc compile_arg_words-1,x
+     jmp parse_array_argument
+@@ -115,13 +114,17 @@
+     jsr lookup_parameter
+     bcs .owned
+     lda parameter_kinds,x
+-    cmp .kind
++    eor .kind
++    beq .forward
++    cmp #8
++    beq .frame
+     bne .bad
++.forward:
+     lda #0
+     jmp reference_parameter_argument
+ .owned:
+     jsr lookup_routine_local
+-    bcc .bad
++    bcc .local
+     jsr lookup_unit_variable
+     bcs .bad
+     lda for_controls
+@@ -142,10 +145,25 @@
+     sta value+1
+     lda #term_variable
+     jmp append_generated_term
++.local:
++    ldy .kind
++    cmp .local_kinds-typed_argument_var_word,y
++    bne .bad
++    lda local_for_controls
++    and slot_bits,x
++    bne .bad
++    txa
++    ora #local_stack_tag
++    tax
++.frame:
++    lda #1
++    jmp reference_parameter_argument
+ .bad:
+     jmp syntax_at_name
+ .variable_kinds:
+     !byte type_word,type_byte,var_boolean|type_byte
++.local_kinds:
++    !byte type_word,type_byte,type_boolean
+ .kind: !byte 0
+ 
+ !zone declare_reference_type
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -100,7 +100,6 @@
+ load_typed_parse:
+     ldy typed_parse_loaded
+     bne .ready
+-    pha
+     txa
+     pha
+     lda #>extended_ram
+@@ -124,7 +123,6 @@
+     inc typed_parse_loaded
+     pla
+     tax
+-    pla
+ .ready:
+     rts
+ .bad:
+@@ -220,3 +218,14 @@
+     jsr require_operand_type
+     jsr mark_pointer_parameter
+     jmp pointer_operand
++
++; A frame handle is the address of the low byte in stack page one.
++emit_frame_reference:
++    jsr parameter_stack_offset
++    inc parameter_offset
++    jsr emit_stack_address
++    lda #$a2                     ; LDX #frame_reference_tag
++    jsr put
++    lda #frame_reference_tag
++    jsr put
++    jmp advance_term
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -58,6 +58,12 @@
+     scanner_start = symbols["seed_parse_scanner"] - start
+     scanner_end = symbols["end_parse_scanner"] - start
+     lookup_end = symbols["end_parse_lookup"] - start
++    heap_start = symbols["seed_heap_code"] - start
++    heap_end = symbols["end_heap_code"] - start
++    buffer_start = symbols["seed_buffer_code"] - start
++    buffer_end = symbols["end_buffer_code"] - start
++    support_start = symbols["seed_run_support"] - start
++    support_end = symbols["end_run_support"] - start
+     help_start = symbols["shell_help"] - start
+     help_end = symbols["end_shell_help"] - start
+ 
+@@ -115,6 +121,17 @@
+         (symbols["parse_lookup_ram"], data[scanner_end:lookup_end]),
+         (symbols["parse_scanner_ram"], data[scanner_start:scanner_end]),
+     ], fixed=True)
++    heap, _ = pack_phase("heap", [(symbols["heap_decoded_ram"], data[heap_start:heap_end])],
++                         fixed=True, pad=False)
++    heap = checked_header(heap, symbols["heap_token_bytes"], symbols["heap_packed_ram"] & 255)
++    buffer, _ = pack_phase("buffer", [(symbols["buffer_decoded_ram"], data[buffer_start:buffer_end])],
++                           fixed=True, pad=False)
++    buffer = checked_header(buffer, symbols["buffer_token_bytes"], symbols["buffer_packed_ram"] & 255)
++    support, _ = pack_phase("run_support",
++                            [(symbols["buffer_gate_image"], data[support_start:support_end])],
++                            fixed=True, pad=False)
++    support = checked_header(support, symbols["run_support_token_bytes"],
++                             symbols["run_support_packed_ram"] & 255)
+     help_text, _ = pack_phase("shell_help", [(symbols["load_stage"], data[help_start:help_end])], fixed=True)
+     assembly, _ = pack_phase("asm_encoder", [(symbols["asm_encoder_ram"], data[asm_start:asm_end])], fixed=True)
+     opcode, _ = pack_phase("asm_opcode", [(symbols["asm_opcode_ram"], data[asm_end:opcode_end])], fixed=True)
+@@ -157,7 +174,10 @@
+     header = checked_header(header, symbols["asm_header_token_bytes"], symbols["asm_header_packed_ram"] & 255)
+     tail = (data[disk_end:header_start] + data[header_end:guard_start]
+             + data[guard_end:validate_start] + data[validate_end:asm_start] + opcode + scanner
+-            + data[lookup_end:help_start] + help_text + data[help_end:])
++            + data[lookup_end:heap_start] + heap + data[heap_end:buffer_start] + buffer
++            + data[buffer_end:support_start] + support[:symbols["run_support_head_bytes"]]
++            + data[support_end:help_start]
++            + help_text + data[help_end:])
+     if budget + len(tail) != symbols["main_seed_size"]:
+         raise ValueError("Packed overlays do not match the REU seed layout")
+     seeds = (phases, tail, assembly + disk, layout, abi, owned, pointer, record,
+@@ -165,7 +185,7 @@
+              macro + link_fragments.get("macro", b""),
+              macro_map + link_fragments.get("map", b""),
+              validation + link_fragments.get("validate", b""), control, typed)
+-    return seeds, placements
++    return seeds, placements, support[symbols["run_support_head_bytes"]:]
+ 
+ 
+ def pack_boot(raw, symbols):
+@@ -234,7 +254,7 @@
+         decoded, end = unpack_stream_block(wire, 2)
+         if decoded != code or end != len(wire):
+             raise ValueError(f"Packed {begin} changes decoded bytes")
+-        return wire.ljust(size, b"\0") + link_fragments[fragment]
++        return wire.ljust(size, b"\0") + link_fragments.get(fragment, b"")
+ 
+     cursor = stream
+     cpu_blocks = []
+@@ -249,14 +269,14 @@
+                 control_end = symbols["end_asm_macro_control"] - origin
+                 typed_start = symbols["seed_typed_abi"] - origin
+                 typed_end = symbols["end_typed_abi"] - origin
+-                seeds, placements = pack_main_seed(data, start, symbols, raw[control_start:control_end],
++                seeds, placements, run_support_tail = pack_main_seed(data, start, symbols, raw[control_start:control_end],
+                                                    raw[typed_start:typed_end], link_fragments)
+                 if "host_high_seed_reu" in symbols:
+                     seeds += (
+                         snapshot_packet("seed_app_high", "end_app_high", "app_high_ram",
+                                         "host_high_token_bytes", "high"),
+                         snapshot_packet("seed_library", "end_library_seed", "library_disk_ram",
+-                                        "host_library_token_bytes", "library"),
++                                        "host_library_token_bytes", "library") + run_support_tail,
+                     )
+                 else:
+                     seeds += (link_seed,)
+@@ -274,6 +294,12 @@
+                 if "typed_parse_middle_bytes" in symbols:
+                     parse_middle = parse_head + symbols["typed_parse_middle_bytes"]
+                     seeds += (parse_seed[parse_head:parse_middle], parse_seed[parse_middle:])
++                else:
++                    seeds += (
++                        run_support_tail,
++                        snapshot_packet("seed_library", "end_library_seed", "library_disk_ram",
++                                        "standalone_library_token_bytes", None),
++                    )
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+@@ -290,8 +316,9 @@
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_link_validator"), symbols.get("seed_typed_parse")):
+             continue                   # Packed directly into REU with the tool seeds.
+-        if (start in (symbols.get("seed_app_high"), symbols.get("seed_library"))
+-                and "host_high_seed_reu" in symbols):
++        if start == symbols.get("seed_library"):
++            continue                   # Both bootstrap paths install this packed seed.
++        if start == symbols.get("seed_app_high") and "host_high_seed_reu" in symbols:
+             continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
+         in_app_high = (symbols.get("app_high_ram", 0x10000)

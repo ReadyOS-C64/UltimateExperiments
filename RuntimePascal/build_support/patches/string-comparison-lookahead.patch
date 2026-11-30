@@ -1,0 +1,24 @@
+--- a/src/stringlookahead.asm
++++ b/src/stringlookahead.asm
+@@ -71,17 +71,9 @@
+     cmp #literal_quote
+     bne +
+     jmp skip_string_literal
+-+   jsr folded
+-    jsr is_letter
+-    bcc .other
+-    jsr name
+-    jsr lookup_string_target
+-    bcs .other
+-    jsr peek
+-    cmp #'['
+-    beq .other
+++   jsr read_whole_string_name
++    lda #0
++    bcs .done
+     lda #2
++.done:
+     rts
+-.other:
+-    lda #0
+-    rts

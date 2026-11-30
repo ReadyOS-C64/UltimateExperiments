@@ -1,0 +1,94 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -132,7 +132,8 @@
+     bne .save                   ; array_call returns term_external
+ .strided:
+     lda #$80
+-    jsr record_array_access
++record_row_store_hook:
++    jsr select_record_array_store
+ .save:
+     ldx #0
+     jmp save_term
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -799,11 +799,11 @@
+ ; The cold Run packet transfers before the overlapping library decodes.
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+-boot_stage = app_high_end-$100
++boot_stage = app_high_end-$100+$80*bare_pointer_calls
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+-boot_load_limit = library_disk_limit+$200*bare_pointer_calls+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use
+-boot_flow_stage = $bb00
+-boot_flow_pages = 2+public_pointer_use+2*bare_pointer_calls
++boot_load_limit = library_disk_limit+$200*bare_pointer_calls+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use+$80*bare_pointer_calls
++boot_flow_stage = $bb00-$100*bare_pointer_calls
++boot_flow_pages = 2+public_pointer_use+3*bare_pointer_calls
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -1575,7 +1575,7 @@
+ !if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
+ parse_helpers_size = end_parse_helpers-seed_parse_helpers
+ !if parse_helpers_ram+parse_helpers_size > parse_helpers_end { !error "extra parser code overlaps compiler scratch" }
+-!if (<boot_stage)|(<boot_upper_stage) { !error "cold staging must be page aligned" }
++!if <boot_upper_stage { !error "cold upper staging must be page aligned" }
+ !if boot_high_stage+library_disk_ram-compiler_high_ram > parse_lookup_ram { !error "cold high staging overlaps parked Parse lookup memory" }
+ !if (boot_stage < app_high_ram) | (boot_stage+end_tail_seed-seed_runner > app_high_end) { !error "cold Run staging leaves the app-high page" }
+ !if boot_load_limit > boot_stage { !error "launch input overlaps cold Run staging" }
+@@ -1808,10 +1808,11 @@
+     !source "src/localrecordvalue.asm"
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
++    !source "src/rowrecordcopy.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > $300 { !error "local record tool exceeds its three-page Parse loan" }
++!if local_record_tool_bytes > $400 { !error "record compiler exceeds its four-page Parse loan" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+@@ -1840,8 +1841,12 @@
+ !word boot_upper_stage, seed_record_init_helpers, record_init_helpers_size
+ !if pointer_postfix {
+     !if (boot_flow_stage < compiler_high_ram) | (boot_flow_stage+boot_flow_pages*$100 > library_disk_ram) { !error "flow staging must precede the banked helper install" }
+-    !word boot_flow_stage, seed_app_high, boot_flow_pages*$100
+-    !word app_high_ram+boot_flow_pages*$100, seed_app_high+boot_flow_pages*$100, app_high_size-boot_flow_pages*$100
++    !if app_high_size > boot_flow_pages*$100 {
++        !word boot_flow_stage, seed_app_high, boot_flow_pages*$100
++        !word app_high_ram+boot_flow_pages*$100, seed_app_high+boot_flow_pages*$100, app_high_size-boot_flow_pages*$100
++    } else {
++        !word boot_flow_stage, seed_app_high, app_high_size
++    }
+ } else {
+     !word app_high_ram, seed_app_high, app_high_size
+ }
+--- a/src/recordindex.asm
++++ b/src/recordindex.asm
+@@ -151,7 +151,13 @@
+ ; without emitting terms and ignore brackets in comments and literals.
+ !zone record_array_condition_width
+ record_array_condition_width:
+-    stx array_reference_id
++    txa
++    pha
++    jsr scan_record_subscript
++    pla
++    tax
++    jmp parse_record_array_field
++scan_record_subscript:
+     +punctuation '['
+     ldx #0
+ .next:
+@@ -168,8 +174,7 @@
+     jsr bump
+     dex
+     bpl .next
+-    ldx array_reference_id
+-    jmp parse_record_array_field
++    rts
+ .advance:
+     jsr bump
+     jmp .next

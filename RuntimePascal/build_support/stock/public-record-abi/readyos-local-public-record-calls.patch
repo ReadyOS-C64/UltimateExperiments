@@ -1,0 +1,201 @@
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -175,7 +175,7 @@
+     sec
+ .finish:
+     jmp close_record_stock
+-.name: !text "RPNESTZ,S"
++.name: !text "RPNEST1,S"
+ .end_name:
+ 
+ ; Native Emit and the launcher may reuse the macro-map pages. Check
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -74,6 +74,7 @@
+ record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
+ record_parameter_main_ram = record_parameter_ram+$100
+ record_selector_stock_ram = record_parameter_ram-$100
++record_local_public = 1
+ record_implicit_pages = 2
+ record_implicit_ram = record_selector_stock_ram-record_implicit_pages*$100
+ parse_direct_pages = (record_implicit_ram-parse_source_arena)/$100
+--- a/src/recordactualresult.asm
++++ b/src/recordactualresult.asm
+@@ -2,14 +2,11 @@
+ ; value produced by an explicit extern, or a newly captured owned handle.
+ !zone select_public_record_result
+ select_public_record_result:
+-    lda #0
+-select_public_record_actual:
+     ldx active_body
+     cpx m_exports
+-    bcc .inspect
+-    cmp #0
+-    beq .private
+-.inspect:
++    bcc select_public_record_actual
++    jmp parse_pointer_term
++select_public_record_actual:
+     jsr peek
+     cmp #'@'
+     beq .capture
+@@ -33,9 +30,7 @@
+     jsr lookup_routine_local
+     bcc .rewind
+ .alias:
+-    jsr lookup_routine
+-    bcc .rewind
+-    jsr lookup_imported_routine
++    jsr lookup_published_record_alias
+     bcs .rewind
+     bcc .signed
+ .qualified:
+@@ -45,10 +40,8 @@
+ .signed:
+     jsr find_record_result_row
+     bcs .rewind
+-    jmp parse_imported_record_result_term
++    jmp parse_published_record_result_term
+ .rewind:
+     jsr rewind_name
+ .capture:
+     jmp capture_public_pointer_result
+-.private:
+-    jmp parse_pointer_term
+--- a/src/recordexternselector.asm
++++ b/src/recordexternselector.asm
+@@ -25,9 +25,9 @@
+     jmp parse_public_call_mode
+ 
+ ; One compiler-only projection term owns the original typed call.
+-; Its child keeps the provider key and signed import unchanged.
+-!zone parse_projected_external_handle
+-parse_projected_external_handle:
++; Its child carries either the local body or the original signed import.
++!zone parse_projected_published_handle
++parse_projected_published_handle:
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -49,10 +49,6 @@
+ .child:
+     lda current_term
+     pha
+-    txa
+-    sec
+-    sbc #max_bodies
+-    sta lookup_index
+     jsr reserve_term
+     ; Copy the leading name's source from the Array parent. The
+     ; field lookahead has already replaced the scanner's name.
+@@ -67,7 +63,9 @@
+     sta term_attributes,y
+     lda #pointer_result_record
+     sta expression_type
+-    jsr read_aliased_call_key
+-    jsr typed_call_known
++    tsx
++    lda $0104,x
++    tax
++    jsr parse_record_call_by_row
+     ldx #0
+     jmp save_term
+--- a/src/recordimplicit.asm
++++ b/src/recordimplicit.asm
+@@ -161,12 +161,11 @@
+     sta record_import_field_floor
+     jmp reset_implicit_record_calls
+ 
+-; A is the compiler marker and X its nominal row.
+-parse_imported_record_result_term:
+-    tay
++; X is the nominal row of the local public or imported routine.
++parse_published_record_result_term:
+     lda current_term
+     pha
+-    tya
++    txa
+     pha
+     jsr reserve_term
+     jsr record_result_identity
+@@ -182,7 +181,8 @@
+     jsr record_term_source
+     tsx
+     lda $0103,x
+-    jsr typed_call_known
++    tax
++    jsr parse_record_call_by_row
+     tay
+     pla
+     sta pointer_comparison
+--- a/src/recordparameteractual.asm
++++ b/src/recordparameteractual.asm
+@@ -11,8 +11,6 @@
+     sec
+     sbc #typed_body_marker/4
+     tay
+-    cpy m_exports
+-    bcc .bad
+     ldx expression_depth
+     lda compile_arg_words-1,x
+     and #$18
+--- a/src/recordpublicparse.asm
++++ b/src/recordpublicparse.asm
+@@ -8,18 +8,6 @@
+ .allowed:
+     jmp check_owned_comparison
+ 
+-; The return address and three saved temporaries sit above the marker
+-; that compile_record_argument used to select the nominal shape.
+-select_record_call_transport:
+-    tsx
+-    lda $0108,x
+-    cmp #typed_body_marker+4*max_bodies
+-    bcs .published
+-    jmp parse_pointer_term
+-.published:
+-    jmp select_public_record_actual
+-
+-
+ !zone require_private_record_projection
+ require_private_record_projection:
+     lda active_body
+--- a/src/recordresultscan.asm
++++ b/src/recordresultscan.asm
+@@ -31,7 +31,11 @@
+     lda #pointer_external_record_tag
+     bne .access
+ .local:
+-    ora #pointer_call_tag
++    cmp m_exports
++    bcs +
++    lda #pointer_external_record_tag
++    bne .access
+++   ora #pointer_call_tag
+ .access:
+     sta array_reference_id
+     txa
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -60,7 +60,7 @@
+     lda array_reference_id
+     cmp #pointer_external_record_tag
+     bne .local_call
+-    jsr parse_projected_external_handle
++    jsr parse_projected_published_handle
+     jmp .restore_handle
+ .local_call:
+     jsr .call
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -133,6 +133,10 @@
+ seed_record_implicit_tool:
+ !pseudopc record_implicit_ram {
+     !source "src/recordimplicit.asm"
++    select_record_call_transport = select_record_call_transport_entry
++    parse_record_call_by_row = parse_record_call_by_row_entry
++    lookup_published_record_alias = lookup_published_record_alias_entry
++    !source "src/recordlocaltransport.asm"
+     !source "src/recordpublicparse.asm"
+ }
+ end_record_implicit_tool:

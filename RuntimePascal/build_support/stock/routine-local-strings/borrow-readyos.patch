@@ -1,0 +1,386 @@
+--- a/src/arraywide.asm
++++ b/src/arraywide.asm
+@@ -25,7 +25,8 @@
+     ldy #12
+     jsr read_word_arg
+     sta .last
+-    jsr classify_wide_bound
++    jmp classify_wide_bound
++read_classified_wide_index:
+     cpx #2
+     bcs .range
+     bit .mode
+--- a/src/bufferbind.asm
++++ b/src/bufferbind.asm
+@@ -154,8 +154,10 @@
+     sta dma_len+1
+     rts
+ 
++!if host_resident_snapshot = 0 {
+ buffer_owner: !byte $ff
+ buffer_dirty: !byte 0
++}
+ buffer_saved_length: !word 0
+ 
+ ; A is the destination page and X is a nonzero count of full pages.
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPG,S"
++.name: !text "RPCMPH,S"
+ .end_name:
+--- a/src/framestringpair.asm
++++ b/src/framestringpair.asm
+@@ -98,3 +98,43 @@
+ .capacity: !byte 0
+ .slot: !byte 0
+ 
++
++!if * > access_captured_frame_string { !error "string resolver overlaps captured character access" }
++!fill access_captured_frame_string-*,0
++
++; A borrowed string stays inside the caller's active invocation.
++; Validate its full declared span before checking the current length.
++!zone captured_frame_string
++    lda wide_array_mode
++    and #$0f
++    bne .range
++    lda wide_array_base
++    ldy wide_array_bound
++    jsr validate_frame_string_address
++    bcs .range
++    ldy #10
++    jsr read_word_arg
++    cpx #0
++    bne .range
++    bit wide_array_mode
++    bvs .header
++    tay
++    beq .range
++    cmp wide_array_bound
++    bcc .current
++    bne .range
++.current:
++    ldy wide_array_base
++    cmp $0100,y
++    bcc .address
++    bne .range
++.address:
++    clc
++    adc wide_array_base
++    jmp access_frame_reference
++.header:
++    bmi .range
++    tax
++    beq .address
++.range:
++    jmp string_range_error
+--- a/src/loadcomparison.asm
++++ b/src/loadcomparison.asm
+@@ -4,10 +4,7 @@
+ load_comparison_tool:
+     ldx #dispatch_comparison_run
+     jsr read_frame_stock
+-    ldx #dispatch_frame_strings
+-    jsr read_frame_stock
+-    clc
+-    rts
++    jmp unpack_two_staged_blocks
+ 
+ restore_comparison_keys:
+     ldx parser_helpers_bank
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -309,3 +309,17 @@
+     jmp finish_pointer_gate
+ .slot: !byte 0
+ .operation: !byte 0
++
++!zone parse_frame_string_actual
++parse_frame_string_actual:
++    cpy #signature_array|signature_string
++    bne .bad
++    jsr lookup_routine_local
++    bcs .bad
++    cmp #var_array|var_string|type_byte
++    bne .bad
++    lda #0
++    ldy #frame_string_bound
++    jmp append_frame_string
++.bad:
++    jmp syntax_at_name
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -105,15 +105,15 @@
+     link_high_fragment = $f9
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a1
++    host_mid_token_bytes = $6a2
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $686-public_array_callers
++    host_banked_token_bytes = $685-public_array_callers
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $103+public_array_callers
++    asm_typed_banked_bytes = $104+public_array_callers
+     host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+     !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+@@ -580,18 +580,22 @@
+ owned_record_stock_reu = $d550
+ record_pointer_disk_stage = comparison_disk_stage+comparison_stock_bytes
+ record_pointer_disk_bytes = $100
++record_pointer_stock_bytes = $e0
++owned_local_record_reu = owned_record_stock_reu+record_pointer_stock_bytes
+ record_pointer_tool_ram = buffer_ram
+ local_record_kind = var_array
+ ; Exchange the packed input briefly over the banked Array helpers.
+ ; Return those pages before Parse can call any of the helpers.
+ local_record_stock_ram = array_reference_ram
+-local_record_tool_ram = $7200
++; The entry swaps only its used buffer bytes. Preserve the second buffer
++; page with the record workspace before decoding the expanded compiler.
++local_record_tool_ram = $7100
+ record_workspace_reu = $7000  ; idle native expansion backing
+ record_workspace_head = host_parse_reu-record_workspace_reu
+ ; A bankless comparison build uses the first three macro backup pages.
+ ; The record frame loan ends before Link validation or native Emit.
+ record_workspace_tail_reu = asm_macro_backup_reu+$300
+-record_workspace_tail_capacity = $300
++record_workspace_tail_capacity = $400
+ local_record_stock_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
+ local_record_head_reu = $8e00
+ local_record_front_reu = record_pointer_tool_reu+record_pointer_disk_bytes
+@@ -605,10 +609,10 @@
+ local_record_extra_bytes = $3c1
+ ; The Run comparison stock is now in the warm app-bank packet.
+ local_record_spare_reu = comparison_parse_reu
+-local_record_spare_bytes = $b8
++local_record_spare_bytes = $c8
+ local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+-!if owned_record_stock_reu+record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
++!if owned_local_record_reu+local_record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_packed_disk_delta = >(local_record_stock_ram-local_record_stock_disk_stage)
+ record_stock_install_ram = comparison_disk_stage+$440
+ comparison_keys_reu = $d400
+@@ -641,8 +645,9 @@
+ frame_arena_ram = $4ee8
+ frame_packed_ram = run_provider_packed_end
+ frame_packed_reu = $9c00   ; app snapshot shadow kept separate from the mapped native scratch
+-link_map_fragment_reu = frame_packed_reu+$200
+-frame_string_pair_reu = link_map_fragment_reu+link_map_fragment
++link_map_fragment_reu = frame_packed_reu+$290
++run_string_tools_capacity = $210
++run_string_tools_stage = string_concat_buffer+$900
+ frame_suspend_ram = source_stage_extension
+ frame_packed_size = $80
+ comparison_run_stock_reu = frame_packed_reu+frame_packed_size
+@@ -653,8 +658,9 @@
+ frame_record_unpack = $08
+ frame_arena_size = $118
+ validate_frame_string_address = $4fe0 ; Run owns the compiler's branch scratch
+-frame_string_pair_ram = string_character_buffer+$30
+-frame_string_pair_bytes = $90
++frame_string_pair_ram = string_character_buffer+$28
++frame_string_pair_bytes = $d8
++access_captured_frame_string = frame_string_pair_ram+$90
+ prepare_string_destination = frame_string_pair_ram+3
+ resolve_string_address = frame_string_pair_ram
+ frame_arena_reu = frame_packed_reu+frame_arena_ram-frame_packed_ram
+@@ -1247,7 +1253,8 @@
+ !if run_dll_end > library_stage_window { !error "Run DLLs overlap library staging" }
+ !if run_dll_end > string_concat_buffer { !error "Run DLLs overlap string concatenation scratch" }
+ !if <string_concat_buffer { !error "string concatenation scratch must be page aligned" }
+-!if string_character_buffer+2+3*string_concat_pages > comparison_tool_ram { !error "string staging overlaps always-resident call helpers" }
++!if string_character_buffer+2+3*string_concat_pages > frame_string_pair_ram { !error "string staging overlaps frame string code" }
++!if frame_string_pair_ram+frame_string_pair_bytes > comparison_tool_ram { !error "frame string code overlaps its neighbor" }
+ !if module_ram+single_execution_pages*$100 > placement_ram { !error "DLL pages overlap placement code" }
+ !if single_execution_pages/2+upper_execution_pairs < max_modules+1 { !error "insufficient wide execution pairs" }
+ !if cache_extension_halves <> max_modules { !error "cache extension mask must cover every half page" }
+@@ -1639,7 +1646,7 @@
+ !if host_provider_limit_reu > asm_macro_backup_reu { !error "provider packet overlaps macro backup" }
+ !if comparison_disk_end > load_stage { !error "comparison file overlaps its reader" }
+ !if edit_arena_reu+array_arena_bytes > comparison_keys_reu { !error "Edit arena overlaps the owned key stock" }
+-!if owned_record_stock_reu+record_stock_bytes > buffer_backing_reu { !error "owned record stock overlaps buffer backing" }
++!if owned_local_record_reu+local_record_stock_bytes > buffer_backing_reu { !error "owned record stock overlaps buffer backing" }
+ !if (edit_arena_reu & $ff) | (edit_arena_reu+array_arena_bytes > $10000) { !error "editor arena crosses its REU bank" }
+ !if array_upper_ram+array_arena_bytes <> compiler_high_ram { !error "editor loan must cover exactly the aggregate arena" }
+ !if parse_source_arena+source_extension_pages*$100 > compiler_high_ram { !error "extended source exceeds the aggregate arena" }
+@@ -2018,8 +2025,9 @@
+ }
+ end_comparison_tool:
+ comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
+-!if comparison_run_stock_reu+comparison_tool_bytes > link_map_fragment_reu { !error "comparison Run overlaps Link fragment backing" }
+-!if frame_string_pair_reu+frame_string_pair_bytes > frame_arena_reu { !error "string address tool overlaps record Run backing" }
++!if comparison_run_stock_reu+run_string_tools_capacity <> link_map_fragment_reu { !error "packed string tools must end at Link stock" }
++!if link_map_fragment_reu+link_map_fragment <> frame_arena_reu { !error "Link fragment must end at record Run backing" }
++!if run_string_tools_stage+run_string_tools_capacity > string_character_buffer { !error "staged string tools overlap decoded Run workspace" }
+ !if comparison_tool_bytes > $200 { !error "comparison tool exceeds two backing pages" }
+ 
+ ; The last three aggregate pages are loaned over both Parse attempts.
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -68,6 +68,4 @@
+ dispatch_frame_shadow = *-dispatch_descriptors
+     !word frame_suspend_ram,frame_packed_reu,frame_run_span
+ dispatch_comparison_run = *-dispatch_descriptors
+-    !word comparison_tool_ram,comparison_run_stock_reu,comparison_tool_bytes
+-dispatch_frame_strings = *-dispatch_descriptors
+-    !word frame_string_pair_ram,frame_string_pair_reu,frame_string_pair_bytes
++    !word run_string_tools_stage,comparison_run_stock_reu,run_string_tools_capacity
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,8 +11,8 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cc5
+-                    host_resident_tail_bytes = $d20
++                    host_resident_head_bytes = $cc8
++                    host_resident_tail_bytes = $d24
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+                     host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2-4
+                     !if intern_typed_imports {
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -86,5 +86,5 @@
+     +record_chunk local_record_extra_reu,local_record_extra_bytes
+     +record_chunk local_record_spare_reu,local_record_spare_bytes
+ record_packed_app_end = *-record_packed_descriptors
+-    !word local_record_stock_ram,owned_record_stock_reu+record_pointer_disk_bytes,local_record_stock_bytes
++    !word local_record_stock_ram,owned_local_record_reu,local_record_stock_bytes
+ record_staged_descriptors = record_pointer_disk_stage+record_packed_descriptors-record_pointer_tool_ram
+--- a/src/recorddispatch.asm
++++ b/src/recorddispatch.asm
+@@ -18,6 +18,6 @@
+ 
+ ; The fixed entry remains loaded through Parse and Emit.
+ record_stock_descriptors:
+-    !word record_pointer_tool_ram,record_pointer_tool_reu,record_pointer_disk_bytes
++    !word record_pointer_tool_ram,record_pointer_tool_reu,record_pointer_stock_bytes
+ record_app_stock_end = *-record_stock_descriptors
+-    !word record_pointer_tool_ram,owned_record_stock_reu,record_pointer_disk_bytes
++    !word record_pointer_tool_ram,owned_record_stock_reu,record_pointer_stock_bytes
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -91,6 +91,7 @@
+     +record_patch finish_frame_declarations_hook,$4c,finish_frame_declarations
+     +record_patch frame_string_length_hook,$20,parse_frame_or_regular_length
+     +record_patch frame_string_lookup_hook,$4c,lookup_local_or_owned_string
++    +record_patch frame_string_argument_hook,$4c,parse_frame_string_actual
+     +record_patch local_array_store_hook,$20,select_local_array_store
+     +record_patch routine_local_operand,$4c,local_aggregate_operand
+     +record_patch record_local_decl_type_hook,$20,local_declared_kind
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -9,7 +9,7 @@
+ }
+ end_record_pointer_tool:
+ record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+-!if record_pointer_tool_size > record_pointer_disk_bytes { !error "record stock exceeds its packet slice" }
++!if record_pointer_tool_size > record_pointer_stock_bytes { !error "record stock exceeds its packet slice" }
+ 
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -197,7 +197,13 @@
+     sta value+1
+     jmp array_literal_argument
+ .bad:
++    ldy .expected
++frame_string_argument_hook:
++!if hosted {
+     jmp syntax_at_name
++} else {
++    jmp parse_frame_string_actual
++}
+ .expected: !byte 0
+ .forwarded_slot: !byte 0
+ 
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -456,6 +456,9 @@
+         !fill $10-(*-prepare_frame_string_initializer),0
+     }
+ host_resident_end:
++    ; The launcher snapshots the dirty Buffer alongside these live fields.
++buffer_owner: !byte $ff
++buffer_dirty: !byte 0
+     !source "src/readyos_resident.asm"
+ }
+ !if public_array_native {
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -59,17 +59,14 @@
+ check_string_capacity:
+     ; The address resolver checks that this marker agrees with the shape.
+     stx .marker
+-    cpx #0
+-    beq .valid
+     cpx #string_reference_bound
+     beq .valid
+     cpx #frame_string_bound
+-    bne .invalid
++    beq .valid
++    cpx #1
++    rts
+ .valid:
+     clc
+-    rts
+-.invalid:
+-    sec
+     rts
+ .marker: !byte 0
+ string_pair_bound_marker = .marker
+@@ -81,7 +78,10 @@
+ ; selects one-based indexing or a header read through the same gate.
+ !zone classify_wide_bound
+ classify_wide_bound:
+-    cpx #array_element_bound
++    cpx #frame_string_bound
++    bne +
++    jmp access_captured_frame_string
+++   cpx #array_element_bound
+     bcc .store
+     cpx #string_reference_bound
+     beq .string
+@@ -121,7 +121,7 @@
+ .store:
+     stx wide_array_bound_hi
+     lda wide_array_bound
+-    rts
++    jmp read_classified_wide_index
+ 
+ ; The character source uses the same copy path as a one-byte string.
+ !zone prepare_string_source
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -635,13 +635,17 @@
+     frame_prefix = symbols["frame_arena_ram"] - symbols["frame_packed_ram"]
+     run_tools = frame_packed_seed
+     if hosted:
+-        run_tools += code_image("comparison_tool")
++        for target, code in ((symbols["comparison_tool_ram"], code_image("comparison_tool")),
++                             (symbols["frame_string_pair_ram"], frame_string_pair)):
++            wire = struct.pack("<H", target) + pack_block(code)
++            if unpack_stream_block(wire, 2) != (code, len(wire)):
++                raise ValueError("Run string overlay changes decoded bytes")
++            run_tools += wire
+         link_offset = symbols["link_map_fragment_reu"] - symbols["frame_packed_reu"]
+         link_map = link_fragments["map"]
+         if len(run_tools) > link_offset or len(link_map) != symbols["link_map_fragment"]:
+             raise ValueError("Link fragment overlaps the Run tools or has the wrong length")
+         run_tools = run_tools.ljust(link_offset, b"\0") + link_map
+-        run_tools += frame_string_pair
+     if len(run_tools) > frame_prefix:
+         raise ValueError("Comparison Run stock exceeds the frame backing gap")
+     frame_tools = run_tools.ljust(frame_prefix, b"\0") + frame_arena_seed

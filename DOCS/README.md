@@ -14,6 +14,8 @@ npm run check:docs
 
 The builder reads the project READMEs, SuperEditor public docs/screenshots/release archive, `ReadyFS/docs/`, `ReuSQL64/docs/`, C77 screenshots/assets, DOS64 public docs/screenshots/examples, and the retained walkthrough Markdown/screenshots under `DOCS/readyfs/tours/`. It does not need the ignored external demo-site checkout. Update a reference in its project source and rebuild rather than editing its generated copy. The two walkthroughs are maintained directly in `DOCS/readyfs/tours/`.
 
+Runtime Pascal adds its project Markdown, tutorial, reference, ABI guides, curated screenshots, example source, and two approved D81s. The site builder copies those public paths directly from `RuntimePascal/`.
+
 Both generated HTML and copied Markdown are committed so a checkout already contains a readable site. The renderer rewrites local document links for HTML, gives headings stable anchors, and adds common navigation. SQL code blocks are syntax-highlighted at build time with the pinned highlight.js dependency, so the published site needs no runtime highlighter or CDN. Performance notes use a dedicated callout style, and ReuSQL64 diagrams are local SVG assets. `npm run check:docs` checks local destinations and anchors, rejects bundled media and unapproved embeds and personal home paths, and verifies downloads match their project originals. `python3 tools/audit_public.py` checks the tracked publication surface, package allowlists, personal paths and excluded vendor/working files.
 
 To preview over HTTP:

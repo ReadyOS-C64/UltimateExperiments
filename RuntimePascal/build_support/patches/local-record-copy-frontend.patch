@@ -1,0 +1,111 @@
+--- /dev/null
++++ b/src/framerecordcopy.asm
+@@ -0,0 +1,56 @@
++; A group declares a nominal field layout once. Each field occupies
++; one complete frame word, so copying the slots also copies byte fields.
++!zone select_frame_record_assignment
++select_frame_record_assignment:
++    jsr lookup_routine_local
++    bcs .missing
++    cmp #local_record_kind
++    bne .scalar
++    stx .target
++    jsr expect_assignment
++    jsr name
++    jsr lookup_routine_local
++    bcs .bad
++    cmp #local_record_kind
++    bne .bad
++    ldy .target
++    lda routine_local_record_first,x
++    cmp routine_local_record_first,y
++    bne .bad
++    lda routine_local_record_end,x
++    sbc routine_local_record_first,x  ; the matching field start set carry
++    sta .field_bytes+1
++    txa
++    ora #local_stack_tag
++    sta .source
++    tya
++    ora #local_stack_tag|local_word_tag
++    sta .target
++.field:
++    lda .target
++    jsr begin_generated_assignment
++    txa
++    pha
++    lda .source
++    jsr append_variable_term
++    pla
++    tax
++    jsr finish_statement_terms
++    inc .source
++    inc .target
++.field_bytes:
++    lda #0
++    sec
++    sbc #record_field_size
++    sta .field_bytes+1
++    bne .field
++    lda #stmt_assign
++    rts
++.scalar:
++    jsr select_found_local_assignment
++.missing:
++    jmp frame_assignment_ready
++.bad:
++    jmp syntax_at_name
++.target: !byte 0
++.source: !byte 0
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -5,14 +5,6 @@
+     bcs +
+     jmp read_record_type
+ +   jmp pointer_named_kind
+-
+-lookup_local_assignment_kind:
+-    jsr lookup_routine_local
+-    bcs +
+-    cmp #local_record_kind
+-    beq local_record_syntax
+-    clc
+-+   rts
+ 
+ local_record_syntax:
+     jmp syntax_at_name
+@@ -78,14 +70,13 @@
+     asl
+     asl
+     tay
+-    lda #8
+-    sta .name_bytes
+ .move_name:
+     lda routine_local_names,x
+     sta routine_local_names,y
+     inx
+     iny
+-    dec .name_bytes
++    txa
++    and #7
+     bne .move_name
+ 
+     ldx .last_slot
+@@ -195,7 +186,6 @@
+ .last_slot: !byte 0
+ .frame_size: !byte 0
+ .name_end: !byte 0
+-.name_bytes: !byte 0
+ .slot_bytes: !byte 0
+ .initial: !fill 2*max_routine_locals,0
+ 
+--- a/src/parsefor.asm
++++ b/src/parsefor.asm
+@@ -144,6 +144,7 @@
+     sta statement_end,x
+     rts
+ .store:
++begin_generated_assignment:
+     pha
+     lda #stmt_assign
+     jsr add_statement

@@ -1,0 +1,297 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -100,8 +100,8 @@
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $573c
+-    host_high_token_bytes = $4cb
++    host_high_stage = $573d
++    host_high_token_bytes = $4ca
+     link_high_fragment = $f9
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+@@ -568,31 +568,33 @@
+ comparison_app_parse_capacity = $273
+ comparison_stock_bytes = $500
+ comparison_disk_stage = window
+-comparison_disk_bytes = $c00
++comparison_disk_bytes = $e00
+ record_pointer_tool_reu = $a500
+ owned_record_stock_reu = $d600
+ record_pointer_disk_stage = comparison_disk_stage+comparison_stock_bytes
+-record_pointer_disk_bytes = $300
++record_pointer_disk_bytes = $100
+ record_pointer_tool_ram = buffer_ram
+-record_pointer_tool_pages = 3
+ local_record_kind = var_array
+-; Exchange a raw entry followed by a packed extension. The decoder
+-; writes above the exchanged range, so the return DMA preserves stock.
+-local_record_stock_ram = record_pointer_tool_ram+record_pointer_disk_bytes
+-local_record_packed_ram = record_pointer_tool_ram+record_pointer_tool_size
+-local_record_tool_ram = $7640
++; Exchange the packed input briefly over the banked Array helpers.
++; Return those pages before Parse can call any of the helpers.
++local_record_stock_ram = array_reference_ram
++local_record_tool_ram = $7200
+ record_workspace_reu = $7000  ; idle native expansion backing
+ local_record_stock_disk_stage = record_pointer_disk_stage+record_pointer_disk_bytes
+ local_record_head_reu = $8e00
++local_record_front_reu = record_pointer_tool_reu+record_pointer_disk_bytes
++local_record_front_bytes = $200
+ local_record_middle_reu = $6409
+ local_record_tail_reu = $6ec0
+ local_record_head_bytes = $100
+ local_record_middle_bytes = asm_macro_library_reu-local_record_middle_reu
+ local_record_tail_bytes = $140
+-local_record_stock_bytes = local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes
++local_record_extra_reu = $fa00
++local_record_extra_bytes = $170
++local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_record_stock_reu+record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+-record_stock_disk_delta = >(record_pointer_tool_ram-record_pointer_disk_stage)
++record_packed_disk_delta = >(local_record_stock_ram-local_record_stock_disk_stage)
+ record_stock_install_ram = local_record_stock_disk_stage+local_record_stock_bytes
+ comparison_keys_reu = $d400
+ host_provider_token_bytes = $29b
+@@ -1974,7 +1976,6 @@
+ end_record_pointer_tool:
+ record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+ !if record_pointer_tool_size > record_pointer_disk_bytes { !error "record stock exceeds its packet slice" }
+-!if record_pointer_tool_size > record_pointer_tool_pages*$100 { !error "record pointer tool exceeds temporary buffer loan" }
+ 
+ seed_local_record_tool:
+ !pseudopc local_record_tool_ram {
+@@ -1995,7 +1996,11 @@
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if record_pointer_tool_ram+record_stock_bytes > local_record_tool_ram { !error "packed input overlaps decoded record workspace" }
++!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$100 { !error "record staging exceeds the temporary Array helper loan" }
++!if local_record_extra_reu <> record_pointer_archive_reu+body_archive_stride { !error "record extra stock must follow the relocated archive" }
++!if comparison_disk_end > load_stage { !error "record installer exceeds the inactive overlay window" }
++!if local_record_extra_reu+local_record_extra_bytes > $10000 { !error "record stock exceeds the app bank" }
++!if record_pointer_tool_ram+record_pointer_disk_bytes > local_record_tool_ram { !error "record entry overlaps decoded workspace" }
+ !if local_record_head_reu <> record_init_helpers_ram-$1000 { !error "record head must occupy the idle declaration shadow" }
+ !if local_record_head_reu+local_record_head_bytes > compare_tool_head_reu { !error "record head overlaps the Array gate snapshot" }
+ !if asm_macro_backup_reu+asm_macro_control_loan > local_record_middle_reu { !error "record middle overlaps macro backup" }
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -70,6 +70,7 @@
+ read_record_pointer_field:
+     stx array_reference_id
+     +punctuation '^'
++record_pointer_field_after_caret:
+     +punctuation '.'
+     jsr name
+     ldx array_reference_id
+@@ -94,6 +95,11 @@
+ parse_record_pointer_access:
+     pha
+     jsr read_record_pointer_field
++    jmp .field
++parse_record_pointer_after_caret:
++    pha
++    jsr record_pointer_field_after_caret
++.field:
+     tay
+     pla
+     sta .mode+1
+--- a/src/recordpointerhooks.asm
++++ b/src/recordpointerhooks.asm
+@@ -19,7 +19,7 @@
+ .record:
+ record_deref_store:
+     lda pointer_operation
+-    jsr parse_record_pointer_access
++    jsr parse_record_pointer_store
+     jmp record_save_term
+ 
+ !zone record_assignment_target
+--- a/src/recorddispatch.asm
++++ b/src/recorddispatch.asm
+@@ -16,12 +16,8 @@
+     jsr overlay_call
+     jmp restore_asm_buffers
+ 
+-; Install and exchange the same four fragments. These offsets belong
+-; to the ReadyOS app bank in both memory configurations.
++; The fixed entry remains loaded through Parse and Emit.
+ record_stock_descriptors:
+     !word record_pointer_tool_ram,record_pointer_tool_reu,record_pointer_disk_bytes
+-    !word local_record_stock_ram,local_record_head_reu,local_record_head_bytes
+-    !word local_record_stock_ram+local_record_head_bytes,local_record_middle_reu,local_record_middle_bytes
+-    !word local_record_stock_ram+local_record_head_bytes+local_record_middle_bytes,local_record_tail_reu,local_record_tail_bytes
+ record_app_stock_end = *-record_stock_descriptors
+-    !word record_pointer_tool_ram,owned_record_stock_reu,record_stock_bytes
++    !word record_pointer_tool_ram,owned_record_stock_reu,record_pointer_disk_bytes
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -4,11 +4,13 @@
+ compile_with_record_tool:
+     lda #$90
+     jsr transfer_record_workspace
+-    lda #<local_record_packed_ram
++    jsr swap_record_packed_tool
++    lda #<local_record_stock_ram
+     sta dma_c64
+-    lda #>local_record_packed_ram
++    lda #>local_record_stock_ram
+     sta dma_c64+1
+     jsr unpack_staged_block
++    jsr swap_record_packed_tool
+     jmp compile_record_phases
+ 
+ ; These returns execute outside the decoded workspace being restored.
+@@ -42,3 +44,40 @@
+     sta dma_len
+     pla
+     jmp dma
++
++; Both transfers finish before the banked compiler or Run gates can
++; execute again. DMA leaves the CPU stage byte-for-byte as it was.
++!zone swap_record_packed_tool
++swap_record_packed_tool:
++    ldx #0
++    lda record_tool_bank
++    sta dma_reu+2
++    cmp host_reu_bank
++    beq .fragment
++    ldx #record_packed_app_end
++.fragment:
++    lda #<record_packed_descriptors
++    ldy #>record_packed_descriptors
++    jsr prepare_selected_descriptor
++    lda #$92
++    jsr dma
++    tya
++    tax
++    cpx #record_packed_app_end
++    bcc .fragment
++    rts
++
++record_packed_descriptors:
++!set record_packed_target = local_record_stock_ram
++!macro record_chunk .address,.size {
++    !word record_packed_target,.address,.size
++    !set record_packed_target = record_packed_target+.size
++}
++    +record_chunk local_record_front_reu,local_record_front_bytes
++    +record_chunk local_record_head_reu,local_record_head_bytes
++    +record_chunk local_record_middle_reu,local_record_middle_bytes
++    +record_chunk local_record_tail_reu,local_record_tail_bytes
++    +record_chunk local_record_extra_reu,local_record_extra_bytes
++record_packed_app_end = *-record_packed_descriptors
++    !word local_record_stock_ram,owned_record_stock_reu+record_pointer_disk_bytes,local_record_stock_bytes
++record_staged_descriptors = record_pointer_disk_stage+record_packed_descriptors-record_pointer_tool_ram
+--- a/src/swaprecordstock.asm
++++ b/src/swaprecordstock.asm
+@@ -1,4 +1,4 @@
+-; The active record bank selects one owned extent or four app slices.
++; The active record bank selects the fixed entry for its bank.
+ !zone swap_record_pointer_tool
+ swap_record_pointer_tool:
+     php
+@@ -7,18 +7,14 @@
+     lda record_tool_bank
+     sta dma_reu+2
+     cmp host_reu_bank
+-    beq .fragment
++    beq .entry
+     ldx #record_app_stock_end
+-.fragment:
++.entry:
+     lda #<record_stock_descriptors
+     ldy #>record_stock_descriptors
+     jsr prepare_selected_descriptor
+     lda #$92
+     jsr dma
+-    tya
+-    tax
+-    cpx #record_app_stock_end
+-    bcc .fragment
+     pla
+     plp
+     rts
+--- a/src/installcomparison.asm
++++ b/src/installcomparison.asm
+@@ -24,20 +24,34 @@
+     sta record_tool_bank
+     ldx #0
+     cmp host_reu_bank
+-    beq .fragment
++    beq .entry
+     ldx #record_app_stock_end
+-.fragment:
++.entry:
+     lda #<record_stock_descriptors
+     ldy #>record_stock_descriptors
+     jsr prepare_selected_descriptor
++    lda #>record_pointer_disk_stage
++    sta dma_c64+1
++    lda #$90
++    jsr dma
++
++    ldx #0
++    lda record_tool_bank
++    cmp host_reu_bank
++    beq .fragment
++    ldx #record_packed_app_end
++.fragment:
++    lda #<record_staged_descriptors
++    ldy #>record_staged_descriptors
++    jsr prepare_selected_descriptor
+     lda dma_c64+1
+     sec
+-    sbc #record_stock_disk_delta
++    sbc #record_packed_disk_delta
+     sta dma_c64+1
+     lda #$90
+     jsr dma
+     tya
+     tax
+-    cpx #record_app_stock_end
++    cpx #record_packed_app_end
+     bcc .fragment
+     rts
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -25,7 +25,7 @@
+     ldx .store+2
+     cpx #>comparison_disk_end
+     beq .last
+-    cmp #0
++    tay
+     beq .next
+     bne .close
+ .last:
+@@ -35,7 +35,6 @@
+     sta dma_c64
+     lda #>comparison_disk_stage
+     sta dma_c64+1
+-    ldx #>comparison_disk_end
+     jsr checksum_through_page
+     bne .close
+     jsr install_comparison_stock
+@@ -43,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMP6,S"
++.name: !text "RPCMP7,S"
+ .end_name:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -325,7 +325,10 @@
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+         if unpack_stream_block(packed_records, 2) != (local_records, len(packed_records)):
+             raise ValueError("Packed record compiler changes decoded bytes")
+-        record_image = record_tool + packed_records
++        record_entry_capacity = symbols["record_pointer_disk_bytes"]
++        if len(record_tool) > record_entry_capacity:
++            raise ValueError("Raw record entry exceeds its packet slice")
++        record_image = record_tool.ljust(record_entry_capacity, b"\0") + packed_records
+         if (len(run) > parse_offset or parse_offset + len(packed_parse) > record_boundary
+                 or len(record_image) > record_capacity
+                 or record_boundary + record_capacity + len(installer) > size-2):

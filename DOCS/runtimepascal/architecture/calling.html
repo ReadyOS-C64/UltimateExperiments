@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Calls, frames and type contracts · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Calls, frames and type contracts"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#native-scalar-call-layout">Native scalar call layout</a></li><li><a href="#a-pascal-unit-and-its-assembly-caller">A Pascal unit and its Assembly caller</a></li><li><a href="#argument-kinds-and-wire-descriptors">Argument kinds and wire descriptors</a></li><li><a href="#prepared-calls-from-assembly">Prepared calls from Assembly</a></li><li><a href="#references-follow-the-object-that-owns-the-bytes">References follow the object that owns the bytes</a></li><li><a href="#private-ordinal-types-and-the-public-boundary">Private ordinal types and the public boundary</a></li><li><a href="#inspecting-a-call-in-a-monitor">Inspecting a call in a monitor</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="calling.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="calls-frames-and-type-contracts">Calls, frames and type contracts</h1>
+<p>A DLL call has two descriptions. A <strong>logical signature</strong> describes what each source argument means and what the routine returns. Its <strong>physical layout</strong> gives the compiler or assembly frontend the number of hardware stack bytes, the order of those bytes, and the return registers. The two descriptions meet at bind time. A matching word count alone gives the linker too little information to bind a reference or a compound value safely.</p>
+<h2 id="native-scalar-call-layout">Native scalar call layout</h2>
+<p>A word is low byte in A and high byte in X on return. A byte or character returns in A. A Boolean returns in A as zero or one. A procedure has no result. Callers should treat Y, the flags, and unused return registers as volatile. Enter generated code with decimal mode clear and the shell&#39;s expected memory mapping in effect.</p>
+<p>The caller pushes arguments from left to right in declaration order. Within each word it pushes the low byte, then the high byte. It issues a JSR and reclaims the argument bytes after the return. A scalar byte or Boolean passed in a typed word gets a zero high byte.</p>
+<p>For a two-word call, use the stack pointer as it is at callee entry before the callee pushes any bytes.</p>
+<pre><code class="language-text">higher address
+  $0100 + SP + 6   argument 1 low
+  $0100 + SP + 5   argument 1 high
+  $0100 + SP + 4   argument 2 low
+  $0100 + SP + 3   argument 2 high
+  $0100 + SP + 2   JSR return high
+  $0100 + SP + 1   JSR return low
+                   SP points to next free byte
+lower address
+</code></pre>
+<p>The 6510 stack is page one and wraps within that page. Generated code checks stack space where its frame or calling path requires it. Its stack preflight can report runtime status <code>$18</code>. The assembler&#39;s typed helpers recompute argument offsets when a frame or saved-register sequence changes.</p>
+<h2 id="a-pascal-unit-and-its-assembly-caller">A Pascal unit and its Assembly caller</h2>
+<p>This is a minimal provider with the same <code>Math.Add</code> signature as the disk example.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> Math;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Add</span><span class="hljs-params">(a,b: word)</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Add</span><span class="hljs-params">(a,b: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  Add := a + b
+<span class="hljs-keyword">end</span>;
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Build the provider first. This Assembly unit provides a no-argument callable value and uses an explicit alias for the imported routine. The alias and a direct qualified call resolve to the same DLL export.</p>
+<pre><code class="language-asm">assembly unit Bridge;
+interface
+function Value: word;
+implementation
+uses Math;
+function Sum(a,b: word): word; external Math.Add;
+function Value: word;
+    .local Saved: word = $fedc
+    .call Forward, Saved, #$0110
+    .return
+.endroutine
+function Forward(a,b: word): word;
+    .call Sum, a, b
+    .return
+.endroutine
+end.
+</code></pre>
+<p>The first call targets a private routine and the second targets the stable import gate for <code>Math.Add</code>. In both cases the frontend emits native argument pushes, a JSR, cleanup, and return code. <code>Bridge.Value</code> returns <code>$FFEC</code> in A/X. A third Pascal unit can use <code>Bridge.Value() + 1</code> and returns <code>$FFED</code>, as in <code>ABICALL.PAS</code>.</p>
+<p>For an Assembly routine with a frame, <code>.local</code> reserves initialized or zeroed invocation storage, <code>.loadarg</code> loads a declared argument, and <code>.load</code> and <code>.store</code> address named locals. <code>.return</code> emits the appropriate frame unwind. The assembler tracks pushes and pulls across supported instructions, so <code>pha</code> ahead of <code>.loadarg</code> changes the generated offset. When using deliberate raw stack operations such as <code>txs</code>, <code>.depth</code> tells the assembler the correct transient depth. Take particular care with early exits that also need to unwind the frame.</p>
+<h2 id="argument-kinds-and-wire-descriptors">Argument kinds and wire descriptors</h2>
+<p>An early scalar signature fits a one-byte import or export field. Its low two bits give byte result (<code>1</code>), word result (<code>2</code>), or procedure (<code>3</code>). Bits two and three give the scalar argument count. A word function taking two word arguments therefore uses the value <code>$0A</code>.</p>
+<p>The original full typed descriptor is a little-endian word. Its four nibbles in ascending significance encode argument 1, argument 2, argument 3, and the result. Zero ends the argument list. Any following argument nibble is also zero. A Pascal signature <code>function F(n: word; flag: boolean): byte</code> uses <code>$1031</code> in this descriptor family, stored as <code>31 10</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Argument kind in the base typed descriptor</th>
+<th>Code</th>
+<th align="right">Physical words</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Word value</td>
+<td><code>$1</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Byte or character value</td>
+<td><code>$2</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Boolean value</td>
+<td><code>$3</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Borrowed byte pointer</td>
+<td><code>$4</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Borrowed word pointer</td>
+<td><code>$5</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Borrowed byte array</td>
+<td><code>$6</code></td>
+<td align="right">2</td>
+</tr>
+<tr>
+<td>Borrowed word array</td>
+<td><code>$7</code></td>
+<td align="right">2</td>
+</tr>
+<tr>
+<td>Borrowed string</td>
+<td><code>$8</code></td>
+<td align="right">2</td>
+</tr>
+<tr>
+<td>Writable word reference</td>
+<td><code>$9</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Writable byte or character reference</td>
+<td><code>$A</code></td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Writable Boolean reference</td>
+<td><code>$B</code></td>
+<td align="right">1</td>
+</tr>
+</tbody></table>
+<p>Result codes <code>$1</code> through <code>$4</code> give byte, word, procedure, and Boolean. Supported later versions add borrowed pointer result codes <code>$A</code> and <code>$E</code> for byte and word pointees. Extended descriptors use counted words and extra tags for bounds and schemas. The object version selects how to decode these extensions. Read its descriptor table using that version before locating relocations or comparing signatures. <a href="objects.html">Canonical objects and relocations</a></p>
+<h2 id="prepared-calls-from-assembly">Prepared calls from Assembly</h2>
+<p>A prepared call allows an assembly routine to compute actual values before it emits the typed call packet. Prepare arguments in declaration order.</p>
+<pre><code class="language-asm">    .loadarg first
+    .prepare
+    lda #1
+    .prepbyte
+    .callprep Target
+</code></pre>
+<p>Here <code>Target</code> takes a word followed by a byte. <code>.prepare</code> queues a word from A/X, <code>.prepbyte</code> uses A with a zero high byte, and <code>.prepbool</code> normalizes A. Use <code>.prepref</code> with a declared reference operand and <code>.callprep</code> with the typed target. The physical stack allocation follows the signature. Two open arrays and one string reference can, for example, occupy six words even though there are three logical arguments. Keep a pending queue within one straight-line preparation sequence. The assembler checks kind, arity, and lifetime of the queue and consumes it at <code>.callprep</code>. The signed cases exercise Pascal-to-Assembly, Assembly-to-Pascal, and private Assembly calls.</p>
+<h2 id="references-follow-the-object-that-owns-the-bytes">References follow the object that owns the bytes</h2>
+<p>A checked reference routes operations to a specific object, view, or invocation. Numeric CPU addresses have a different contract. The borrowed representation can carry an owner or storage class and, for an open array or string view, a bound. Read and write helpers use that metadata to select CPU or REU access and check the range.</p>
+<table>
+<thead>
+<tr>
+<th>Source construct</th>
+<th>What crosses a supported call</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>value: word</code></td>
+<td>A two-byte copy</td>
+</tr>
+<tr>
+<td><code>var value: word</code></td>
+<td>A checked writable reference that updates the original storage</td>
+</tr>
+<tr>
+<td><code>p: ^word</code></td>
+<td>A width-checked pointer value or <code>nil</code></td>
+</tr>
+<tr>
+<td><code>values: array of word</code></td>
+<td>A checked view plus bound</td>
+</tr>
+<tr>
+<td>Bounded <code>string[N]</code> value or fixed array value</td>
+<td>A typed copy with capacity or shape checked at the boundary</td>
+</tr>
+<tr>
+<td>Supported Record value</td>
+<td>A typed copy derived from its nominal shape</td>
+</tr>
+<tr>
+<td>Supported borrowed Record</td>
+<td>An owner-bearing checked reference with a nominal shape</td>
+</tr>
+</tbody></table>
+<p>A scalar <code>var</code> argument can capture compatible unit storage, a local frame slot, a writable array element or record field, or a checked pointer dereference. A qualified scalar DLL variable uses its declared state access contract. A borrowed public pointer result is valid under the lifetime of its owner and backing. Forward it to a compatible pointer argument, dereference it through the checked access, or compare it with <code>nil</code>. To test checked arguments from the shell, put the call in a wrapper unit with a scalar export and run that export.</p>
+<p>Named public Record identity includes its declaring unit and type name. Aliases retain that identity. Its schema also specifies the ordered field names and kinds and the shapes of nested fields. A type copied into a second unit with identical fields has a different identity. The binder checks both identity and the defined shape. Check record and structured call forms against the signed language matrix before mixing frontends.</p>
+<p>Structured results use caller-owned result storage in their supported object families. This is the storage for the result value even when the callee needs scratch or frame space during the call. A borrowed pointer result still uses A/X and retains its owner-bearing representation. Keep those two lifetimes separate when writing an Assembly shim.</p>
+<h2 id="private-ordinal-types-and-the-public-boundary">Private ordinal types and the public boundary</h2>
+<p>A provider can use a checked enum or subrange internally and still expose an ordinary scalar interface.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> OrdLocal;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">type</span> Window = <span class="hljs-number">256</span>..<span class="hljs-number">258</span>;
+     Shade = (Red, Green);
+<span class="hljs-keyword">var</span> input, k: word;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Produce</span><span class="hljs-params">(x: word)</span>:</span> Window;
+<span class="hljs-keyword">begin</span> <span class="hljs-keyword">Exit</span>(x) <span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Take</span><span class="hljs-params">(x: Window)</span>:</span> word;
+<span class="hljs-keyword">begin</span> <span class="hljs-keyword">Exit</span>(x) <span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  input := <span class="hljs-number">257</span>;
+  <span class="hljs-keyword">for</span> k := <span class="hljs-number">1</span> <span class="hljs-keyword">to</span> <span class="hljs-number">3</span> step <span class="hljs-number">2</span> <span class="hljs-keyword">do</span> input := input + Ord(Green) - <span class="hljs-number">1</span>;
+  <span class="hljs-keyword">Exit</span>(Take(Produce(input)))
+<span class="hljs-keyword">end</span>;
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Here the public result is an ordinary word and the <code>Window</code> type stays private to the provider. <code>ORDLOCAL.PAS</code> returns <code>$0101</code>. A public declaration <code>function GetWindow: Window</code> or <code>procedure SetWindow(value: Window)</code> would require the DLL signature to preserve ordinal identity and bounds. The signed compiler closes that boundary at source checking. Private ordinal value arguments, private ordinal results, and private unit storage use checked lowering. Ordinal <code>var</code>, routine locals, loop controls, ordinal array index types, <code>Succ</code>, and <code>Pred</code> are deferred. <a href="../examples/ordlocal.pas">OrdLocal source</a> · <a href="../reference/README.html">Language reference</a> · <a href="objects.html#relocation-classes">Range-check relocation</a></p>
+<h2 id="inspecting-a-call-in-a-monitor">Inspecting a call in a monitor</h2>
+<ol>
+<li>Build the provider, dependent, and any optional diagnostic caller on the same profile. Keep the expected scalar result with the example.</li>
+<li>Run the dependent once so the gate and linked code are installed. Break on the gate using the symbol map and directory or a trace of your own image.</li>
+<li>Check the three-byte gate. Its active form is a JMP absolute to the provider entry. At that entry compare stack bytes with the left-to-right layout above.</li>
+<li>Inspect A/X on return and check the caller&#39;s restored stack pointer after argument cleanup. For a state reference, also inspect the documented owner or heap handle path.</li>
+<li>Release linked RAM with F6 and repeat. The provider&#39;s linked address may move. The call&#39;s interface, the stable gate, and the live declared state give you the expected comparison points.</li>
+</ol>
+<p><a href="README.html">Architecture index</a> · <a href="library.html">Library and runtime state</a> · <a href="readyos.html">ReadyOS and diagnosis</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

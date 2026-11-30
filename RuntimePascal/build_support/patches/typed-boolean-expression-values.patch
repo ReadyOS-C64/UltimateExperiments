@@ -1,0 +1,664 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -326,8 +326,7 @@
+ ; Typed array and pointer writes pass a byte expression in a word slot.
+ parse_array_value:
+     sta expression_type
+-    +punctuation ':'
+-    +punctuation '='
++    jsr expect_assignment
+ typed_scalar_argument:
+     jsr argument_expression
+     jmp mark_array_argument_type
+@@ -338,11 +337,15 @@
+     ldx expression_type
+     dex                          ; type_byte = 1
+     bne +
+-mark_byte_argument:
+     lda term_flags,y
+     ora #argument_byte
+     sta term_flags,y
+ +   rts
++
++expect_assignment:
++    +punctuation ':'
++    lda #'='
++    jmp expect_char
+ 
+ ; Set the name aside before recursive argument parsing replaces it.
+ qualified_call:
+--- /dev/null
++++ b/src/booleanvalueemit.asm
+@@ -0,0 +1,16 @@
++!zone emit_boolean_operand
++emit_boolean_operand:
++    lda emit_stmt
++    pha
++    txa
++    pha
++    lda term_low,x
++    sta emit_stmt
++    jsr emit_statement_range
++    pla
++    sta emit_term_index
++    lda #type_byte
++    sta emit_type
++    pla
++    sta emit_stmt
++    jmp advance_term
+--- /dev/null
++++ b/src/booleanvalueparse.asm
+@@ -0,0 +1,30 @@
++; Store a short-circuit value as an inline range of ordinary statements.
++; The range starts after a marker that the ordinary body walk skips.
++!zone reference_boolean_argument
++reference_boolean_argument:
++    lda current_term
++    pha
++    jsr reserve_term
++    lda #stmt_boolean_span
++    jsr add_statement
++    txa
++    pha
++    lda #stmt_result
++    jsr parse_boolean_assignment
++    ; The zero-target span records the inline join address for branch fixups.
++    lda #stmt_boolean_span
++    jsr add_statement
++    lda #0
++    sta statement_target,x
++    pla
++    tax
++    lda statement_count
++    sta statement_target,x
++    inx
++    stx value
++    ldy current_term
++    lda term_count
++    sta argument_end,y
++    lda #term_group
++    ldx #argument_byte|term_boolean_group
++    jmp save_term
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -7,10 +7,12 @@
+ !if hosted {
+     boot_mid_snapshot_seed = boot_extra_seed+1
+     boot_banked_snapshot_seed = boot_mid_snapshot_seed+1
+-    boot_direct_seeds = boot_banked_snapshot_seed+1
++    boot_boolean_seed = boot_banked_snapshot_seed+1
++    boot_direct_seeds = boot_boolean_seed+1
+ } else {
+     boot_asm_typed_seed = boot_extra_seed+1
+-    boot_direct_seeds = boot_asm_typed_seed+1
++    boot_boolean_seed = boot_asm_typed_seed+1
++    boot_direct_seeds = boot_boolean_seed+1
+ }
+ !zone seed_runtime
+ seed_runtime:
+@@ -122,6 +124,8 @@
+     beq .bank1
+     cpx #boot_asm_typed_seed
+     beq .bank1
++    cpx #boot_boolean_seed
++    beq .bank1
+     cpx #boot_typed_seed+1
+     bcs +
+ .bank1:
+@@ -153,6 +157,11 @@
+ } else {
+     !byte <run_support_tail_reu,<standalone_library_reu,<parse_state_ref_reu,<asm_typed_reu
+ }
++!if hosted {
++    !byte <(boolean_tool_reu-readyos_tail)
++} else {
++    !byte <boolean_tool_reu
++}
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+ !if hosted {
+@@ -166,6 +175,11 @@
+     !byte >(host_mid_reu-readyos_tail),>(host_banked_reu-readyos_tail)
+ } else {
+     !byte >run_support_tail_reu,>standalone_library_reu,>parse_state_ref_reu,>asm_typed_reu
++}
++!if hosted {
++    !byte >(boolean_tool_reu-readyos_tail)
++} else {
++    !byte >boolean_tool_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- /dev/null
++++ b/src/compilecandidate.asm
+@@ -0,0 +1,17 @@
++; Parse and Emit borrow just the DLL reader prefix. Release it before
++; publication, and return the original result on either failure path.
++!zone compile_loaded_candidate
++compile_loaded_candidate:
++    jsr swap_boolean_tool
++    jsr parse_loaded
++    bcs .done
++    lda #phase_emit
++    jsr overlay_call
++    jsr restore_asm_buffers
++.done:
++    php
++    pha
++    jsr swap_boolean_tool
++    pla
++    plp
++    rts
+--- a/src/emitflow.asm
++++ b/src/emitflow.asm
+@@ -6,6 +6,7 @@
+     sta emit_stmt_end
+     lda body_stmts,x
+     sta emit_stmt
++emit_statement_range:
+ .next:
+     ldx emit_stmt
+     cpx emit_stmt_end
+@@ -25,6 +26,8 @@
+     beq .call
+     cmp #stmt_jump
+     beq .branch
++    cmp #stmt_boolean_span
++    beq .span
+     jsr emit_condition
+ .branch:
+     jsr emit_branch
+@@ -66,6 +69,11 @@
+ .exit:
+     jsr emit_routine_return
+     jmp .advance
++.span:
++    lda statement_target,x
++    beq .done
++    sta emit_stmt
++    jmp .next
+ 
+ emit_statement_expression:
+     ldx emit_stmt
+@@ -115,14 +123,17 @@
+     jsr put
+     lda #$48
+     jsr put
+-+   lda emit_type
+++   lda outer_stack
++    pha
++    clc
++    adc emit_type
+     sta outer_stack
+     ldx emit_stmt
+     lda statement_end,x
+     sta expr_end
+     lda statement_mid,x
+     jsr emit_expression
+-    lda #0
++    pla
+     sta outer_stack
+     lda #$8d                     ; STA right low
+     jsr local_operand
+@@ -151,20 +162,7 @@
+     lda #$cd                     ; CMP right low
+     jmp local_operand
+ 
+-!zone compare_literal
+-compare_literal:
+-    lda emit_type
+-    cmp #type_word
+-    bne .low
+-    lda #$e0                     ; CPX #high
+-    jsr put
+-    lda term_high,x
+-    jsr put
+-    lda #$d0                     ; BNE over the low-byte CMP
+-    jsr put
+-    lda #2
+-    jsr put
+-.low:
++compare_literal_low:
+     lda #$c9                     ; CMP #low
+     jsr put
+     lda term_low,x
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -539,7 +539,12 @@
+     lda expression_stack
+     pha
+     sta outer_stack
+-    ldx emit_term_index
++    lda term_flags,x
++    and #term_boolean_group
++    beq .group
++    jsr emit_boolean_operand
++    jmp .restore
++.group:
+     lda term_next,x
+     sta expr_end
+     txa
+@@ -547,6 +552,7 @@
+     adc #1                      ; first child follows its group term
+     jsr emit_expression
+     ; The child finishes at the same index as the group's next sibling.
++.restore:
+     pla
+     sta expression_stack
+     pla
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -44,7 +44,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $67
++    asm_typed_parse_bytes = $65
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -73,24 +73,32 @@
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $5748
+-    host_high_token_bytes = $4ac
++    host_high_stage = $573d
++    host_high_token_bytes = $4b7
+     link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $69f
++    host_mid_token_bytes = $6a0
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $681
++    host_banked_token_bytes = $686
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $11c
++    asm_typed_banked_bytes = $11f
+     host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+     !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+     host_library_token_bytes = $500-asm_typed_library_bytes
++}
++; Parse and Emit exchange this prefix with its REU stock. Disk owns
++; these bytes again before the compiler hands its candidate to Link.
++boolean_tool_ram = library_disk_ram
++!if hosted {
++    boolean_tool_reu = host_banked_reu+host_banked_seed_bytes
++} else {
++    boolean_tool_reu = $ce00
+ }
+ load_stage = $5000              ; aliases idle compiler scratch
+ string_concat_buffer = load_stage ; page stack used only during Run
+@@ -191,6 +199,7 @@
+ term_strided_record = 9
+ term_strided_pointer = 10
+ term_string_character = 11
++term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+ max_expression_depth = 8
+ signature_type_mask = 3
+@@ -362,11 +371,11 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $34c-hosted
++scanner_token_bytes = $34d-hosted
+ phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+-asm_layout_token_bytes = $22a
+-asm_owned_token_bytes = $1b1-4*hosted
++asm_layout_token_bytes = $22a-hosted
++asm_owned_token_bytes = $1b1-13*hosted
+ asm_macro_token_bytes = $508-4*hosted
+ asm_record_seed_capacity = $dd
+ asm_pointer_seed_capacity = $fa
+@@ -411,7 +420,7 @@
+ } else {
+     ; Keep Encoder and Disk together in standalone bank one.
+     disk_seed_reu = $c000+asm_encoder_token_bytes
+-    disk_seed_capacity = $cf00-disk_seed_reu
++    disk_seed_capacity = boolean_tool_reu-disk_seed_reu
+     asm_owned_reu = $f400
+     asm_pointer_reu = $bd00
+     asm_validate_reu = $bf00
+@@ -538,14 +547,15 @@
+ stmt_assign = 0
+ stmt_result = 1
+ stmt_jump = 2
+-stmt_eq = 3
+-stmt_ne = 4
+-stmt_lt = 5
+-stmt_le = 6
+-stmt_gt = 7
+-stmt_ge = 8
+-stmt_call = 9
+-stmt_return = 10
++stmt_boolean_span = 3
++stmt_eq = 4
++stmt_ne = 5
++stmt_lt = 6
++stmt_le = 7
++stmt_gt = 8
++stmt_ge = 9
++stmt_call = 10
++stmt_return = 11
+ stmt_kind_mask = $3f
+ stmt_for = $40
+ stmt_word = $80
+@@ -572,7 +582,7 @@
+ paged_branch_changed = term_paging+1
+ paged_reloc_start = paged_branch_changed+1
+ source_paging_hint = paged_reloc_start+1 ; $80 once this source buffer has used paging
+-typed_parse_bytes = $15e
++typed_parse_bytes = $15d+hosted
+ parse_state_ref_bytes = $40
+ typed_parse_packed_ram = statement_workspace-typed_parse_bytes
+ !if hosted {
+@@ -1177,7 +1187,7 @@
+ }
+ end_compiler_high:
+ compiler_high_size = end_compiler_high-seed_compiler_high
+-borrowed_pointer_ram = array_code_ram-$23
++borrowed_pointer_ram = array_code_ram-$20
+ !if borrowed_pointer_ram < banked_run_ram_end { !error "borrowed pointer resolver overlaps DLL execution RAM" }
+ !if compiler_high_ram+compiler_high_size > borrowed_pointer_ram { !error "high compiler code overlaps borrowed pointer resolver" }
+ !if parser_helpers_reu+compiler_high_size > $10000 { !error "parser helpers cross their REU bank" }
+@@ -1224,6 +1234,7 @@
+ ; The compiler bank provides the retry and extended-source paths.
+ compile_parse:
+     jsr overlay_load
++parse_loaded:
+ !if hosted {
+     ldx parser_helpers_bank
+     inx
+@@ -1232,6 +1243,9 @@
+ +
+ }
+     jmp compile_backed
++compile_candidate:
++    jsr overlay_load
++    jmp compile_loaded_candidate
+ }
+ end_for_parser:
+ for_parser_size = end_for_parser-seed_for_parser
+@@ -1337,6 +1351,7 @@
+     !source "src/booleanconstants.asm"
+     !source "src/conditionwidth.asm"
+     !source "src/checksumseedloop.asm"
++    !source "src/compilecandidate.asm"
+ }
+ end_app_high:
+ seed_term_archive:
+@@ -1539,6 +1554,20 @@
+     !source "src/asmtypedprepared.asm"
+ }
+ end_asm_typed:
++
++seed_boolean_tool:
++!pseudopc boolean_tool_ram {
++    !source "src/booleanvalueparse.asm"
++    !source "src/booleanvalueemit.asm"
++}
++end_boolean_tool:
++boolean_tool_size = end_boolean_tool-seed_boolean_tool
++!if boolean_tool_size > $100 { !error "Boolean tool exceeds the DLL reader loan" }
++!if hosted {
++    !if boolean_tool_reu+boolean_tool_size > host_banked_reu+host_banked_bytes { !error "Boolean tool exceeds the banked snapshot tail" }
++} else {
++    !if boolean_tool_reu+boolean_tool_size > asm_initializer_reu { !error "Boolean tool overlaps assembler initializer backing" }
++}
+ !if (asm_typed_loan_end > use_procedures) | (asm_typed_loan_end > finish_high) | (asm_typed_loan_end > save_low) { !error "typed assembly overlaps common Emit hooks" }
+ !if asm_typed_ram+end_asm_typed-seed_asm_typed > asm_typed_loan_end { !error "typed assembly tool exceeds its loan" }
+ !if link_validator_ram+end_link_validator-seed_link_validator > link_validator_end { !error "link validation exceeds its execution loan" }
+@@ -1578,6 +1607,7 @@
+ !word parse_state_ref_ram, seed_parse_state_ref, end_parse_state_ref-seed_parse_state_ref
+ !word link_validator_ram, seed_link_validator, end_link_validator-seed_link_validator
+ !word asm_typed_ram, seed_asm_typed, end_asm_typed-seed_asm_typed
++!word boolean_tool_ram, seed_boolean_tool, boolean_tool_size
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+ !if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
+--- a/src/parseboolvalue.asm
++++ b/src/parseboolvalue.asm
+@@ -15,11 +15,8 @@
+     pha
+     jsr condition_scalar_type
+     bcs .rewind
+-    cmp #type_boolean
+-    beq +
+-    sec
+-    bcs .rewind
+-+   clc
++    eor #type_boolean
++    cmp #1
+ .rewind:
+     pla
+     sta source_read+2
+@@ -46,7 +43,10 @@
+ 
+ !zone parse_boolean_assignment
+ parse_boolean_assignment:
++    pha
+     jsr parse_condition
++    pla
++    sta boolean_target_kind
+     txa
+     pha
+     lda #1
+--- a/src/parseexit.asm
++++ b/src/parseexit.asm
+@@ -40,7 +40,6 @@
+     jsr finish_statement_terms
+     jmp .close
+ .boolean:
+-    sta boolean_target_kind
+     jsr parse_boolean_assignment
+ .close:
+     +punctuation ')'
+@@ -87,22 +86,22 @@
+     lda statement_kind,x
+     cmp #stmt_return
+     beq .next
+-    cmp #stmt_jump
+-    beq .jump
+     cmp #stmt_call
+     beq .fallthrough
++    cmp #stmt_jump
++    bcc .fallthrough
+     cmp #stmt_eq
+-    bcc .fallthrough
++    bcc .jump
+     ldy statement_target,x
+     jsr .schedule
+ .fallthrough:
+     txa
+     tay
+     iny
+-    jsr .schedule
+-    jmp .next
++    jmp .schedule_next
+ .jump:
+     ldy statement_target,x
++.schedule_next:
+     jsr .schedule
+     jmp .next
+ .done:
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -5,8 +5,7 @@
+ ; commits the checked result to the destination.
+ !zone parse_string_assignment
+ parse_string_assignment:
+-    +punctuation ':'
+-    +punctuation '='
++    jsr expect_assignment
+     lda #array_string_copy
+     sta string_assignment_mode
+ .next:
+@@ -229,14 +228,13 @@
+     sta statement_target,x
+     txa
+     pha
+-    +punctuation ':'
+-    +punctuation '='
++    jsr expect_assignment
+     jsr parse_expression
+     jmp .save
+ .boolean:
+-    sta boolean_target_kind
+-    +punctuation ':'
+-    +punctuation '='
++    pha
++    jsr expect_assignment
++    pla
+     jmp parse_boolean_assignment
+ .call:
+     lda qualified_statement
+--- a/src/parsefor.asm
++++ b/src/parsefor.asm
+@@ -13,8 +13,7 @@
+     lda local_for_controls
+     pha
+     jsr activate_for_control
+-    +punctuation ':'
+-    +punctuation '='
++    jsr expect_assignment
+     lda .control
+     jsr .assignment
+     +try_kw key_downto
+@@ -228,8 +227,11 @@
+     beq +
+     jsr normalize_array_object
+     lda emit_control_abi
+-+   cmp #0
+-    rts
+++   rts
++
++parse_boolean_reference_value:
++    jsr expect_assignment
++    jmp reference_boolean_argument
+ 
+ word_bound:
+     lda #type_word
+--- a/src/parsehelpers.asm
++++ b/src/parsehelpers.asm
+@@ -274,3 +274,19 @@
+     sta cursor
+     rts
+ 
++
++!zone compare_literal
++compare_literal:
++    lda emit_type
++    cmp #type_word
++    bne .low
++    lda #$e0                     ; CPX #high
++    jsr put
++    lda term_high,x
++    jsr put
++    lda #$d0                     ; BNE over the low-byte CMP
++    jsr put
++    lda #2
++    jsr put
++.low:
++    jmp compare_literal_low
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -190,8 +190,7 @@
+     sta statement_target,x
+     txa
+     pha
+-    +punctuation ':'
+-    +punctuation '='
++    jsr expect_assignment
+     jsr parse_pointer_term
+     pla
+     tax
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -130,3 +130,8 @@
+ }
+     +phase_transfer_bank 0
+     !word buffer_token_bytes
++
++phase_transfer_boolean_tool = *-phase_transfer_descriptors
++    !word boolean_tool_ram, boolean_tool_reu
++    +phase_transfer_bank 1
++    !word boolean_tool_size
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -25,16 +25,17 @@
+     jsr clear_link_diagnostic
+     sta source_diagnostic
+     lda #phase_parse
+-    jsr compile_parse
+-    bcs .failed
+-    lda #phase_emit
+-    jsr overlay_call
+-    jsr restore_asm_buffers
++    jsr compile_candidate
+     bcs .failed
+     ldx #publish_source
+     bne link_with_saved_zp
+ .failed:
+     rts
++
++swap_boolean_tool:
++    ldx #phase_transfer_boolean_tool
++    lda #$92
++    jmp transfer_phase_data
+ 
+ ; Emit returns here on success and after its stack-unwinding failure.
+ ; Preserve the result while returning any loaned buffer pages.
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -243,21 +243,3 @@
+ .syntax:
+     jmp syntax
+ 
+-
+-!zone parse_boolean_reference_value
+-parse_boolean_reference_value:
+-    +punctuation ':'
+-    +punctuation '='
+-reference_boolean_argument:
+-    lda term_count
+-    pha
+-    jsr boolean_operand_type
+-    bcs .bad
+-    jsr append_boolean_operand
+-    pla
+-    tay
+-    lda term_count
+-    sta argument_end,y
+-    jmp mark_byte_argument
+-.bad:
+-    jmp syntax
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -368,6 +368,9 @@
+                         reference_seed,
+                         asm_typed,
+                     )
++                boolean_begin = symbols["seed_boolean_tool"] - origin
++                boolean_end = symbols["end_boolean_tool"] - origin
++                seeds += (raw[boolean_begin:boolean_end],)
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+@@ -383,7 +386,8 @@
+             continue
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
+-                     symbols.get("seed_parse_state_ref"), symbols.get("seed_asm_typed")):
++                     symbols.get("seed_parse_state_ref"), symbols.get("seed_asm_typed"),
++                     symbols.get("seed_boolean_tool")):
+             continue                   # Packed directly into REU with the tool seeds.
+         if start == symbols.get("seed_library"):
+             continue                   # Both bootstrap paths install this packed seed.

@@ -1,0 +1,268 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -735,7 +735,7 @@
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+-boot_load_limit = library_disk_limit+$300*public_array_wire
++boot_load_limit = library_disk_limit+$400*public_array_wire
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -859,6 +859,9 @@
+     !source "src/constantoperand.asm"
+     !source "src/scanexpect.asm"
+     !source "src/parsecalltypes.asm"
++    !if public_array_wire {
++        !source "src/publicarrayparse.asm"
++    }
+ }
+ end_parser:
+ seed_emitter:
+--- a/src/parsecallkey.asm
++++ b/src/parsecallkey.asm
+@@ -9,11 +9,19 @@
+     ldy #0
+ .group:
+     lda import_name+3,x
++!if public_array_wire {
++    jsr encode_array_call_character
++} else {
+     jsr .encode
++}
+     sta call_key_bits
+ .part:
+     lda import_name,x
++!if public_array_wire {
++    jsr encode_array_call_character
++} else {
+     jsr .encode
++}
+     asl
+     asl
+     lsr call_key_bits
+@@ -39,12 +47,14 @@
+     inc call_write+2
+ +   pla
+     rts
++!if public_array_wire = 0 {
+ .encode:
+     cmp #'a'
+     bcc +
+     and #$1f
+ +   and #$3f
+     rts
++}
+ .put:
+ call_write:
+     sta call_names,y
+@@ -70,7 +80,11 @@
+     ror call_key_bits
+     lsr
+     lsr
++!if public_array_wire {
++    jsr unpack_array_call_character
++} else {
+     jsr .character
++}
+     txa
+     and #3
+     cmp #3
+@@ -78,15 +92,23 @@
+     lda call_key_bits
+     lsr
+     lsr
++!if public_array_wire {
++    jsr unpack_array_call_character
++} else {
+     jsr .character
++}
+     cpx #16
+     bne .group
+     jsr .get
++!if public_array_wire {
++    jsr finish_array_call_key
++} else {
+     sta decoded_call_key+16
+     lda #<decoded_call_key
+     sta import_read+1
+     lda #>decoded_call_key
+     sta import_read+2
++}
+ .term_offset:
+     ldx #0
+     rts
+@@ -94,6 +116,7 @@
+     lda $ffff,y
+     iny
+     rts
++!if public_array_wire = 0 {
+ .character:
+     beq .store
+     cmp #$20
+@@ -108,6 +131,7 @@
+     sta decoded_call_key,x
+     inx
+     rts
++}
+ 
+ call_key_bits: !byte 0
+ decoded_call_key: !fill 17
+--- a/src/publicarrayemit.asm
++++ b/src/publicarrayemit.asm
+@@ -110,7 +110,20 @@
+ 
+ ; The first word is already emitted. Recover the source lower bound
+ ; from the owner's stored negated origin and append it as a word.
++!zone emit_public_array_lower
+ emit_public_array_lower:
++    cmp #typed_body_marker
++    bcs .local
++    lsr
++    lsr
++    tax
++    dex
++    sty .cursor+1
++    jsr typed_shape_registry_read
++.cursor:
++    ldy #0
++    jmp .append
++.local:
+     lsr
+     lsr
+     sec
+@@ -128,6 +141,51 @@
+     sbc array_origin_hi,x
+     tax
+     pla
++.append:
+     jsr put
+     txa
+     jmp put
++
++encode_array_call_character:
++    bpl +
++    eor #$c0
++    rts
+++   cmp #'a'
++    bcc +
++    and #$1f
+++   and #$3f
++    rts
++
++!zone unpack_array_call_character
++unpack_array_call_character:
++    ; Pascal names start with a letter. Bit five of the decoded
++    ; symbol's first character can carry its hidden getter bit.
++    beq .store
++    cmp #$20
++    bcc .letter
++    cpx #8
++    bne .store
++    ora #$c0
++    bne .store
++.letter:
++    cmp #$1f
++    bne +
++    lda #'_'
++    bne .store
+++   ora #$60
++.store:
++    sta decoded_call_key,x
++    inx
++    rts
++
++finish_array_call_key:
++    sta decoded_call_key+16
++    bit decoded_call_key+8
++    bpl +
++    lda #object_public_array
++    jsr require_control_version
+++   lda #<decoded_call_key
++    sta import_read+1
++    lda #>decoded_call_key
++    sta import_read+2
++    rts
+--- /dev/null
++++ b/src/publicarrayparse.asm
+@@ -0,0 +1,65 @@
++; A qualified fixed array lends its live owner handle and exact span.
++; The current call has already accounted for both physical words.
++!zone parse_public_array_argument
++check_public_array_actual:
++    sta .expected
++    jsr name
++    jsr peek
++    cmp #'.'
++    beq parse_public_array_argument
++    jmp parse_unqualified_array_argument
++parse_public_array_argument:
++    jsr qualified_tail
++    lda ident
++    ora #$80
++    sta ident
++    jsr qualified_signature
++    bcs .bad
++    sta .marker
++    and #signature_type_mask
++    bne .bad
++    lda .marker
++    jsr compile_gate_descriptor
++    sta .span
++    cpx #$60
++    beq .word
++    cpx #$50
++    beq .byte
++    cpx #$51
++    bne .bad
++.byte:
++    lda #signature_array
++    bne .match
++.word:
++    lda #signature_array|signature_array_word
++.match:
++    cmp .expected
++    bne .bad
++    txa
++    and #1
++    sta .span+1
++    jsr .getter_term
++    jsr single_term_argument
++    lda .span
++    sta value
++    lda .span+1
++    sta value+1
++    jmp array_literal_argument
++.getter_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr reserve_call_key
++    sta value
++    sty value+1
++    lda .marker
++    sta actual_signature
++    jsr seal_reserved_call
++    ldx #0
++    jmp save_term
++.bad:
++    jmp syntax_at_name
++.expected: !byte 0
++.marker: !byte 0
++.span: !word 0
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -149,7 +149,12 @@
+ !zone parse_array_argument
+ parse_array_argument:
+     sta .expected
++!if public_array_wire {
++    jmp check_public_array_actual
++parse_unqualified_array_argument:
++} else {
+     jsr name
++}
+     jsr lookup_parameter
+     bcs .variable
+     jsr array_parameter_type

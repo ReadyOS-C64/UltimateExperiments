@@ -1,0 +1,62 @@
+--- a/src/parsehelpers.asm
++++ b/src/parsehelpers.asm
+@@ -222,7 +222,7 @@
+     bne +
+ .word:
+     lda #type_word
+-+   jsr infer_expression_type
+++   jsr infer_comparison_width
+     lda expression_type
+     cmp #type_boolean
+     bne +
+--- a/src/stringexpressionprobe.asm
++++ b/src/stringexpressionprobe.asm
+@@ -2,6 +2,8 @@
+ ; A scalar sum still belongs to the ordinary numeric condition parser.
+ !zone probe_string_expression
+ probe_string_expression:
++    lda #0
++    sta ordinal_width_hint
+     lda cursor
+     pha
+     lda source_read+2
+@@ -71,30 +73,18 @@
+     beq .signed
+     jsr read_whole_string_name
+     bcc .string
+-    jsr peek
+-    ora #$20
+-    jsr is_letter
+-    bcc .value
+-    jsr name
++    jsr note_ordinal_name
++    bcs .value
+     jmp .suffix
+ .value:
+     jsr read_char
+-    cmp #'$'
+-    beq .radix
+-    cmp #'%'
+-    beq .radix
+-    cmp #'0'
+-    bcc .not_value
+-    cmp #'9'+1
+-    bcc .radix
+-.not_value:
+-    jmp .stop
+-.radix:
+-    jsr bump
+-    jsr folded
+-    jsr is_name
+-    bcs .radix
+-    bcc .operator
++    jsr scan_ordinal_literal
++    bcs .stop
++    lda value+1
++    beq .operator
++    lda #type_word
++    sta ordinal_width_hint
++    bne .operator
+ .literal:
+     jsr count_string_literal
+     cmp #1

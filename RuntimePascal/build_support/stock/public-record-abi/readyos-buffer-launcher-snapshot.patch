@@ -1,0 +1,298 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -752,7 +752,13 @@
+ link_map_fragment_reu = frame_packed_reu+$290
+ run_string_tools_capacity = $210
+ run_string_tools_stage = string_concat_buffer+$900
+-frame_suspend_ram = source_stage_extension
++frame_suspend_ram = asm_reference_snapshot_ram
++backed_frame_suspend_ram = source_stage_extension
++resume_asm_loader_ram = comparison_disk_end-$a0
++resume_asm_disk_stage = $5300
++resume_asm_disk_end = resume_asm_disk_stage+$600
++!if resume_asm_loader_ram < record_pointer_disk_stage+record_stock_bytes { !error "native resume reader overlaps Record stock" }
++
+ ; Preserve the fifth Run page across the launcher snapshot. The packed
+ ; mixed-word worker stays below the shell. The borrowed-array worker
+ ; occupies the app-bank gap between the dispatcher and macro scratch.
+@@ -790,6 +796,12 @@
+ resolve_string_address = frame_string_pair_ram
+ frame_arena_reu = frame_packed_reu+frame_arena_ram-frame_packed_ram
+ frame_run_span = frame_arena_ram+frame_arena_size-frame_packed_ram
++resume_asm_shadow_bytes = frame_run_span+word_copy_stock_bytes+frame_array_var_packed_bytes
++!if resume_asm_shadow_bytes > resume_asm_disk_end-resume_asm_disk_stage-2 { !error "native resume stock exceeds its checked packet" }
++!if frame_suspend_ram+resume_asm_shadow_bytes > asm_macro_snapshot_ram+asm_macro_token_bytes { !error "native resume shadow crosses the Link fragment" }
++!if <frame_suspend_ram | <backed_frame_suspend_ram { !error "frame snapshot stages must be page aligned" }
++
++
+ copy_frame_record = frame_arena_ram
+ copy_arena_record = frame_arena_ram+3
+ run_provider_code_delta = $0c00
+@@ -2218,7 +2230,7 @@
+ !if macro_map_resident_reu < host_resident_end-$1000 | macro_map_resident_reu+$200 > $3000 { !error "macro scratch overlaps a packed resident or native ABI" }
+ !if (source_pages > 32) | (asm_macro_text_bytes > $1000) | (<asm_macro_text) | ((>asm_macro_text)&$0f) { !error "source pages exceed packed macro diagnostic fields" }
+ !if asm_macro_library+asm_macro_library_count*asm_macro_library_pages*$100 > $10000 { !error "library pages exceed packed macro diagnostic fields" }
+-!if frame_suspend_ram < buffer_ram+buffer_bytes { !error "frame suspend copy overlaps Buffer" }
++!if frame_suspend_ram+frame_run_span+word_copy_stock_bytes+frame_array_var_packed_bytes > buffer_ram { !error "frame suspend copy overlaps Buffer" }
+ !if record_workspace_reu <> asm_macro_text_reu { !error "record backup must use the idle native expansion extent" }
+ 
+ !if frame_packed_ram+frame_packed_size > heap_decoded_ram { !error "packed frame code overlaps decoded Heap" }
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -64,6 +64,7 @@
+ 
+     jsr unpack_block
+     jsr seed_owned_comparison_parser
++!if host_seed_file { jsr select_frame_snapshot }
+     jsr unpack_boot_block
+     lda #<boot_stage
+     sta dma_c64
+--- a/src/bootseedfile.asm
++++ b/src/bootseedfile.asm
+@@ -151,3 +151,39 @@
+ .sum: !byte 0
+ .rolling: !byte 0
+ boot_file_checksum: !word 0
++
++
++; Backed ReadyOS can use its inactive source stage. The launcher keeps
++; these descriptors with the live app pages for every subsequent resume.
++frame_snapshot_page_mask = (>frame_suspend_ram) XOR (>backed_frame_suspend_ram)
++!if ((>frame_suspend_ram) | frame_snapshot_page_mask) <> >backed_frame_suspend_ram {
++    !error "frame mirror does not share the snapshot page mask"
++}
++!if ((>word_copy_suspend_ram) | frame_snapshot_page_mask) <> >(backed_frame_suspend_ram+frame_run_span) {
++    !error "word worker does not share the snapshot page mask"
++}
++!if ((>(frame_array_var_suspend_ram+frame_array_var_library_offset)) | frame_snapshot_page_mask) <> >(backed_frame_suspend_ram+frame_run_span+word_copy_stock_bytes+frame_array_var_library_offset) {
++    !error "frame worker tail does not share the snapshot page mask"
++}
++!if >word_copy_suspend_ram <> >frame_array_var_suspend_ram {
++    !error "cold word and array writers need the same starting page"
++}
++
++!zone select_frame_snapshot
++select_frame_snapshot:
++    ldx parser_helpers_bank
++    inx
++    beq .done
++    ldx #dispatch_frame_shadow+1
++.next:
++    lda dispatch_descriptors,x
++    ora #frame_snapshot_page_mask
++    sta dispatch_descriptors,x
++    txa
++    clc
++    adc #6
++    tax
++    cpx #dispatch_frame_shadow_end
++    bcc .next
++.done:
++    rts
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -29,7 +29,7 @@
+     beq .next
+     bne .close
+ .last:
+-    cmp #$40
++    cmp #0
+     bne .close
+     lda #0
+     sta dma_c64
+@@ -38,9 +38,10 @@
+     jsr checksum_through_page
+     bne .close
+     jsr install_comparison_stock
++    jsr resume_asm_loader_ram
+ .close:
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPY,S"
++.name: !text "RPCMPZ,S"
+ .end_name:
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -141,3 +141,12 @@
+ }
+ end_record_implicit_tool:
+ !if end_record_implicit_tool-seed_record_implicit_tool > record_implicit_pages*$100 { !error "implicit record parser exceeds the banked source loan" }
++
++seed_resume_asm_loader:
++!pseudopc resume_asm_loader_ram {
++    !source "src/resumeasmstock.asm"
++}
++end_resume_asm_loader:
++!if resume_asm_loader_ram+end_resume_asm_loader-seed_resume_asm_loader > comparison_disk_end-2 {
++    !error "native resume reader exceeds the checked compiler packet"
++}
+--- /dev/null
++++ b/src/resumeasmstock.asm
+@@ -0,0 +1,41 @@
++; The caller checked the compiler packet and left its input channel open.
++; Restore the two packed native seeds covered by the launcher Run mirror.
++!zone restore_native_resume_stock
++restore_native_resume_stock:
++    ldx parser_helpers_bank
++    inx
++    bne .done
++.next:
++    jsr $ffcf
++.store:
++    sta resume_asm_disk_stage
++    inc .store+1
++    bne +
++    inc .store+2
+++   jsr $ffb7
++    ldx .store+2
++    cpx #>resume_asm_disk_end
++    beq .last
++    tay
++    beq .next
++    rts
++.last:
++    cmp #$40
++    bne .done
++    lda #0
++    sta dma_c64
++    lda #>resume_asm_disk_stage
++    sta dma_c64+1
++    jsr checksum_through_page
++    bne .done
++    lda #>(frame_suspend_ram-$1000)
++    ldy #>resume_asm_shadow_bytes
++    jsr prepare_snapshot_pages
++    lda #<resume_asm_shadow_bytes
++    sta dma_len
++    lda #>resume_asm_disk_stage
++    sta dma_c64+1
++    lda #$90
++    jmp dma
++.done:
++    rts
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -32,7 +32,7 @@
+     return padded + bytes(((-low - high) & 255, high))
+ 
+ 
+-def pack_main_seed(data, start, symbols, macro_control, typed_abi, link_fragments, compare_tail):
++def pack_main_seed(data, start, symbols, macro_control, typed_abi, link_fragments, compare_tail, resume_seeds=None):
+     disk_start = symbols["seed_disk"] - start
+     disk_end = symbols["end_disk"] - start
+     header_start = symbols["seed_asm_header"] - start
+@@ -193,6 +193,8 @@
+             + help_text + data[help_end:])
+     if budget + len(tail) != symbols["main_seed_size"]:
+         raise ValueError("Packed overlays do not match the REU seed layout")
++    if resume_seeds is not None:
++        resume_seeds.extend((references, macro))
+     seeds = (phases, tail, assembly + disk, layout, abi, owned, references,
+              header + link_fragments.get("header", b""),
+              macro + link_fragments.get("macro", b""),
+@@ -325,7 +327,7 @@
+                 or unpack_stream_block(packed_parse, 2) != (parse, len(packed_parse))):
+             raise ValueError("Packed bankless comparison parser exceeds its extent or changes decoded bytes")
+         size = symbols["comparison_disk_bytes"]
+-        record_tool, local_records, local_arrays, installer, _ = record_stock
++        record_tool, local_records, local_arrays, installer, _, resume_loader = record_stock
+         record_boundary = symbols["record_pointer_disk_stage"] - symbols["comparison_disk_stage"]
+         record_capacity = symbols["record_stock_bytes"]
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+@@ -349,8 +351,13 @@
+         stock = bytes(parse_offset) + packed_parse
+         stock = stock.ljust(installer_offset, b"\0") + installer
+         stock_image = stock.ljust(record_boundary, b"\0") + record_image.ljust(record_capacity, b"\0")
++        resume_offset = symbols["resume_asm_loader_ram"] - symbols["comparison_disk_stage"]
++        if not len(stock_image) <= resume_offset <= size - len(resume_loader) - 2:
++            raise ValueError("Native resume loader leaves its checked compiler slice")
++        stock_image = stock_image.ljust(resume_offset, b"\0") + resume_loader
+         comparison_file.extend(checked_header(stock_image, size, 0))
+     snapshot_seeds = set()
++    resume_seeds = [] if comparison_file is not None else None
+ 
+     def combined_snapshot(target, size, capacity, images):
+         target = symbols[target]
+@@ -441,9 +448,9 @@
+                     compare_head = compare_seed[:head_bytes]
+                     compare_tail = compare_seed[head_bytes:]
+                 resident_compare_tail = symbols.get("pointer_postfix", 0)
+-                seeds, placements, run_support_tail, typed_tail, emit_tail = pack_main_seed(data, start, symbols, raw[control_start:control_end],
+-                                                   raw[typed_start:typed_end], link_fragments,
+-                                                   b"" if resident_compare_tail else compare_tail)
++                seeds, placements, run_support_tail, typed_tail, emit_tail = pack_main_seed(
++                    data, start, symbols, raw[control_start:control_end], raw[typed_start:typed_end],
++                    link_fragments, b"" if resident_compare_tail else compare_tail, resume_seeds)
+                 if typed_tail:
+                     emit_start = symbols["seed_emit_finalize"] - origin
+                     emit_end = symbols["end_emit_finalize"] - origin
+@@ -687,10 +694,28 @@
+             raise ValueError("Packed mixed-word Run worker must end at the next block and preserve its bytes")
+         worker = code_image("frame_array_var")
+         worker_packet = struct.pack("<H", symbols["frame_array_var_ram"]) + pack_block(worker)
+-        capacity = symbols["frame_array_var_packed_bytes"]
+-        if (len(worker_packet) > capacity
++        worker_capacity = symbols["frame_array_var_packed_bytes"]
++        if (len(worker_packet) > worker_capacity
+                 or unpack_stream_block(worker_packet, 2) != (worker, len(worker_packet))):
+-            raise ValueError(f"Packed Run worker needs {len(worker_packet)} bytes, with {capacity} reserved")
++            raise ValueError(f"Packed Run worker needs {len(worker_packet)} bytes, with {worker_capacity} reserved")
++        if resume_seeds is not None:
++            references, macro = resume_seeds
++            shadow_size = symbols["resume_asm_shadow_bytes"]
++            mirror = frame_tools + word_packet + worker_packet.ljust(worker_capacity, b"\0")
++            if len(mirror) != shadow_size or not len(references) < shadow_size <= len(references) + len(macro):
++                raise ValueError("Run mirror leaves its native resume shadow")
++            # Missing optional compiler stock leaves these exact Run mirror
++            # bytes in the native backing. The normal tool checks must reject both.
++            macro_prefix = shadow_size - len(references)
++            for seed, replaced in (
++                (references, mirror[:len(references)]),
++                (macro, mirror[len(references):] + macro[macro_prefix:]),
++            ):
++                salt = -len(seed) & 255
++                if len(replaced) != len(seed) or rolling_sum(replaced, salt) == rolling_sum(seed, salt):
++                    raise ValueError("The Run mirror passes an unavailable native seed check")
++            resume_capacity = symbols["resume_asm_disk_end"] - symbols["resume_asm_disk_stage"]
++            comparison_file.extend(checked_header((references + macro)[:shadow_size], resume_capacity, 0))
+         seed_file.extend(frame_tools)
+         seed_file.extend(word_packet.ljust(256, b"\0"))
+         seed_file.extend(worker_packet.ljust(256, b"\0"))
+@@ -747,7 +772,7 @@
+     for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
+                  "local_frame_arguments", "nested_record_tool", "install_record_stock",
+                  "record_copy_path", "record_parameter_tool", "record_qualifier_gateway",
+-                 "record_extern_selector", "record_implicit_tool"):
++                 "record_extern_selector", "record_implicit_tool", "resume_asm_loader"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -756,7 +781,7 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    record, local, arrays, arguments, nested, installer, paths, parameters, gateway, selectors, implicit = sections
++    record, local, arrays, arguments, nested, installer, paths, parameters, gateway, selectors, implicit, resume_loader = sections
+     capacity = symbols["nested_record_pages"] * 256
+     if "record_actual_result_ram" in symbols:
+         # At acquisition the final decoded Record page is scattered to the
+@@ -823,7 +848,7 @@
+         if not 0 <= offset <= len(local) - len(checksum):
+             raise ValueError("Nested record checksum lies outside the compiler seed")
+         local[offset:offset + len(checksum)] = checksum
+-    return record, bytes(local), arrays, installer, raw_pages + nested
++    return record, bytes(local), arrays, installer, raw_pages + nested, resume_loader
+ 
+ 
+ def main():
+@@ -871,7 +896,8 @@
+                                            else args.record_schema_seed.read_bytes()))
+     if args.comparison_output is not None:
+         args.comparison_output.write_bytes(comparison_file)
+-        args.comparison_output.with_suffix(".nested").write_bytes(record_stock[-1])
++        _, _, _, _, nested_stock, _ = record_stock
++        args.comparison_output.with_suffix(".nested").write_bytes(nested_stock)
+         if schema_publisher is not None:
+             args.comparison_output.with_suffix(".publish").write_bytes(schema_publisher)
+         args.comparison_output.with_suffix(".qualify").write_bytes(schema_qualifier)

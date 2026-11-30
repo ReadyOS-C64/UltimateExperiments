@@ -1,0 +1,309 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -366,6 +366,12 @@
+ schema_tool_ram = $7400
+ schema_tool_reu = $8500
+ schema_loan_pages = 11
++schema_qualifier_reu = $7800
++schema_qualifier_pages = schema_loan_pages
++schema_qualifier_stock_pages = 8
++schema_qualifier_packed_ram = schema_tool_ram+(schema_qualifier_pages-schema_qualifier_stock_pages+1)*$100
++schema_qualifier_cold_ram = schema_tool_ram+schema_qualifier_pages*$100-$20
++schema_import_meta_reu = $7400
+ schema_tool_encode = schema_tool_ram+3
+ schema_tool_append = schema_tool_ram+6
+ max_shape_words = 2*(max_exports+max_imports)
+@@ -833,6 +839,11 @@
+     asm_macro_map_reu = array_upper_ram-$1000
+ } else {
+     asm_macro_map_reu = $9000
++    ; Typed Link may run between builds. Its workspace backup can
++    ; hold the candidate during Parse while the importer sits above it.
++    !if schema_import_meta_reu <> typed_abi_backup_reu | schema_import_meta_reu+$300 > schema_qualifier_reu { !error "qualified candidate backup exceeds typed scratch" }
++    !if schema_qualifier_reu < typed_abi_backup_reu+typed_abi_end-typed_abi_ram { !error "typed Link would overwrite the qualified compiler" }
++    !if schema_qualifier_reu+schema_qualifier_pages*$100 > asm_macro_text_reu+asm_macro_text_bytes { !error "qualified type compiler exceeds native scratch" }
+     !if schema_tool_reu+schema_loan_pages*$100 > asm_macro_map_reu { !error "schema tool overlaps macro map" }
+     !if asm_macro_text_reu+asm_macro_text_bytes > asm_macro_map_reu { !error "macro text overlaps the diagnostic map" }
+ }
+@@ -1037,6 +1048,7 @@
+     !if public_array_wire {
+         !source "src/publicarrayparse.asm"
+     }
++    !source "src/qualifiedparse.asm"
+ }
+ end_parser:
+ seed_emitter:
+@@ -1495,6 +1507,7 @@
+     !source "src/recordarray.asm"
+     !source "src/arrayoperand.asm"
+     !source "src/recordindex.asm"
++    !source "src/qualifiedreset.asm"
+     !source "src/localfor.asm"
+     !if public_array_wire {
+         !source "src/publicarrayindex.asm"
+@@ -1934,14 +1947,14 @@
+ }
+ end_local_record_tool:
+ 
+-; Initially this sub-overlay sits in the first page of the unloaded
+-; record stock. Only a complete, verified file can replace that page.
++; Keep the loader available after assembly reclaims its shared compiler stock.
++record_loader_reu = $4fa0
+ record_loader_ram = load_stage+$100
+ record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
+ record_parameter_pages = 4
+ record_result_ram = compiler_high_ram-$100
+ !if parse_source_arena+source_extension_pages*$100 > record_result_ram { !error "private result parser overlaps the source arena" }
+-record_file_pages = record_stock_pages+record_parameter_pages
++record_file_pages = record_stock_pages+record_parameter_pages+schema_qualifier_stock_pages
+ seed_record_stock_loader:
+ !pseudopc record_loader_ram {
+     !source "src/recordstockloader.asm"
+@@ -1971,9 +1984,10 @@
+ }
+ end_record_parameter_tool:
+ record_stock_loader_bytes = end_record_stock_loader-seed_record_stock_loader
++!if boolean_tool_reu+boolean_tool_size > record_loader_reu | record_loader_reu+record_stock_loader_bytes > typed_abi_reu { !error "record disk loader exceeds the Boolean and typed Link gap" }
+ !if record_parameter_tool_reu+record_parameter_pages*$100 > standalone_library_reu+standalone_library_token_bytes { !error "record parameter compiler exceeds spent cold stock" }
+ !if array_image_ram+2*$100 <> array_upper_ram { !error "record parameter tool must occupy the two Array pages" }
+-!if record_stock_loader_bytes > $100 { !error "record disk loader exceeds the first backing page" }
++!if record_stock_loader_bytes > $100 { !error "record disk loader exceeds its CPU loan" }
+ !if (record_loader_ram & $ff) | (local_record_tool_reu & $ff) { !error "record disk stock requires aligned pages" }
+ !if local_record_tool_reu+record_stock_pages*$100 > asm_macro_text_reu { !error "record disk stock overlaps native macro text" }
+ 
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -57,7 +57,7 @@
+     stx parse_sp
+     lda #>source
+     sta source_read+2
+-    jsr park_compiler_tables
++    jsr reset_qualified_parse
+     lda #0
+     sta typed_parse_loaded
+     ldx #parse_reset_end-assembly_source-1
+--- a/src/declarations.asm
++++ b/src/declarations.asm
+@@ -45,7 +45,7 @@
+ .next:
+     jsr begin_type_declaration
+     +punctuation '='
+-    jsr read_type_declaration
++    jsr read_qualified_type_declaration
+     jsr finish_named_declaration
+     jsr declaration_separator
+     cmp #'='
+@@ -62,6 +62,7 @@
+     jsr lookup_routine
+     bcc .duplicate
+     lda declaration_count
++record_import_declaration_floor = *+1
+     cmp #max_named_declarations
+     bcc +
+     jmp limit
+--- a/src/recorddecl.asm
++++ b/src/recorddecl.asm
+@@ -24,6 +24,7 @@
+     jsr find_record_field
+     bcc .duplicate
+     ldx record_field_count
++record_import_field_floor = *+1
+     cpx #record_field_bytes
+     beq .limit
+     ldy #7
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -11,7 +11,7 @@
+     dex
+     bpl -
+     jsr name
+-    jsr lookup_named_declaration
++    jsr lookup_record_or_named_type
+     bcs .unknown
+     lda declaration_types,x
+     asl
+--- a/src/schemaswap.asm
++++ b/src/schemaswap.asm
+@@ -1,4 +1,5 @@
+ swap_schema_tool:
++schema_backing_page = *+1
+     lda #>schema_tool_reu
+     jsr source_reu_setup
+     inc dma_reu+2
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -28,6 +28,7 @@
+     lda assembly_source
+     beq .pascal
+     jsr .restore
++    lsr record_stock_loaded        ; native macro expansion reclaims the qualified stock
+     lda #phase_emit
+     jmp overlay_call
+ .pascal:
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -88,7 +88,16 @@
+     txa
+     cpx #record_stock_pages
+     bcc .record
+-    adc #(>record_parameter_tool_reu)-record_stock_pages-1
++    cpx #record_stock_pages+record_parameter_pages
++    bcs .qualifier
++    adc #(>record_parameter_tool_reu)-record_stock_pages
++    bne .destination
++.qualifier:
++    beq .first_qualifier
++    adc #(>(schema_qualifier_reu+schema_qualifier_packed_ram-schema_tool_ram))-record_stock_pages-record_parameter_pages-2
++    bne .destination
++.first_qualifier:
++    lda #>schema_qualifier_reu
+     bne .destination
+ .record:
+     adc #>local_record_tool_reu
+@@ -109,5 +118,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTE,S"
++.name: !text "RPRSTF,S"
+ .name_end:
+--- /dev/null
++++ b/src/qualifiedparse.asm
+@@ -0,0 +1,26 @@
++!zone lookup_record_or_named_type
++lookup_record_or_named_type:
++    jsr peek
++    cmp #'.'
++    beq .qualified
++    jmp lookup_named_declaration
++.qualified:
++    bit schema_public_bound
++    bmi .unknown
++    jsr qualified_tail
++    lda #>schema_qualifier_reu
++    sta schema_backing_page
++    ldy #<schema_tool_ram
++    jsr invoke_schema_tool
++    ldy #>schema_tool_reu
++    sty schema_backing_page
++    bcc .found
++    cmp #err_syntax
++    beq .unknown
++    jmp abort
++.unknown:
++    sec
++    rts
++.found:
++    stx lookup_index
++    rts
+--- /dev/null
++++ b/src/qualifiedreset.asm
+@@ -0,0 +1,19 @@
++; Reset the two downward allocation limits on every Parse attempt.
++reset_qualified_parse:
++    lda #0
++    sta qualified_declaration_open
++    lda #max_named_declarations
++    sta record_import_declaration_floor
++    lda #record_field_bytes
++    sta record_import_field_floor
++    lda #$ff
++    sta schema_public_bound
++    jmp park_compiler_tables
++
++read_qualified_type_declaration:
++    inc qualified_declaration_open
++    jsr read_type_declaration
++    dec qualified_declaration_open
++    rts
++
++qualified_declaration_open: !byte 0
+--- /dev/null
++++ b/src/qualifiedcold.asm
+@@ -0,0 +1,16 @@
++; The stock reader installs the checked packed image. On the first
++; lookup the loan decodes it in place and the return swap caches the
++; decoded importer. This stub sits beyond the decoder's output.
++!source "app-schema.sym"
++
++* = schema_tool_ram
++    jmp decode_qualified_stock
++* = schema_qualifier_cold_ram
++decode_qualified_stock:
++    lda #<schema_qualifier_packed_ram
++    sta dma_c64
++    lda #>schema_qualifier_packed_ram
++    sta dma_c64+1
++    jsr unpack_staged_block
++    jmp schema_tool_ram
++!if * > schema_tool_ram+schema_qualifier_pages*$100 { !error "qualified loader exceeds the loan" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -194,7 +194,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], support[:symbols["run_support_head_bytes"]]
+ 
+ 
+-def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None, record_schema_seed=None):
++def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None, record_schema_seed=None, record_qualifier_seed=None, qualifier_cold=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -423,7 +423,26 @@
+                         parameter_tool = raw[param_first:param_last]
+                         if len(parameter_tool) != symbols["record_parameter_pages"] * 256:
+                             raise ValueError("Record parameter tool has the wrong page count")
+-                        packet = padded[256:] + parameter_tool + padded[:256]
++                        qualifier = b""
++                        if "schema_qualifier_pages" in symbols:
++                            target = symbols["schema_tool_ram"]
++                            qualifier_stage = symbols["schema_qualifier_packed_ram"]
++                            loader = symbols["schema_qualifier_cold_ram"]
++                            extent = symbols["schema_qualifier_pages"] * 256
++                            if not record_qualifier_seed or not qualifier_cold or not loader - target < len(qualifier_cold) <= extent:
++                                raise ValueError("Qualified type compiler needs its checked cold loader")
++                            wire = struct.pack("<H", target) + pack_block(record_qualifier_seed)
++                            if len(wire) > loader - qualifier_stage:
++                                raise ValueError("Packed qualified type compiler overlaps its loader")
++                            if check_in_place(wire, qualifier_stage, target) != record_qualifier_seed:
++                                raise ValueError("Packed qualified type compiler changes decoded bytes")
++                            image = bytearray(qualifier_cold.ljust(extent, b"\0"))
++                            offset = qualifier_stage - target
++                            image[offset:offset + len(wire)] = wire
++                            qualifier = image[:256] + image[offset:]
++                            if len(qualifier) != symbols["schema_qualifier_stock_pages"] * 256:
++                                raise ValueError("Qualified type compiler packet length differs from the loader")
++                        packet = padded[256:] + parameter_tool + qualifier + padded[:256]
+                         compiler_stock.extend(packet)
+                         crc = crc_hqx(packet, 0xffff)
+                         first = symbols["seed_record_stock_loader"] - origin
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -274,7 +274,7 @@
+     !byte <(boolean_tool_reu-readyos_tail)
+     !byte <(array_gate_packet_reu-readyos_tail),<(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte <boolean_tool_reu,<run_support_reu,<local_record_tool_reu,<schema_tool_reu
++    !byte <boolean_tool_reu,<run_support_reu,<record_loader_reu,<schema_tool_reu
+ }
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+@@ -294,7 +294,7 @@
+     !byte >(boolean_tool_reu-readyos_tail)
+     !byte >(array_gate_packet_reu-readyos_tail),>(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte >boolean_tool_reu,>run_support_reu,>local_record_tool_reu,>schema_tool_reu
++    !byte >boolean_tool_reu,>run_support_reu,>record_loader_reu,>schema_tool_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -142,7 +142,7 @@
+     +phase_transfer_bank 1
+     !word local_record_tool_bytes
+ phase_transfer_record_loader = *-phase_transfer_descriptors
+-    !word record_loader_ram, local_record_tool_reu
++    !word record_loader_ram, record_loader_reu
+     +phase_transfer_bank 1
+     !word record_stock_loader_bytes
+ phase_transfer_record_parameter = *-phase_transfer_descriptors

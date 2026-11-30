@@ -1,0 +1,201 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -156,6 +156,7 @@
+     sbc #typed_argument_byte_array-type_byte
+     beq .bad                     ; Boolean has no open-array counterpart
+     ora #array_address_signature|2*4
++parse_array_element_argument:
+     sta actual_signature
+     jsr mark_pointer_parameter
+     lda current_term
+@@ -240,7 +241,8 @@
+     sta value+1
+ .append_shape:
+     jsr array_literal_argument
+-    jmp .subscript
++    jsr parse_array_subscript
++    jmp .index_complete
+ .record_shape:
+     jsr record_field_shape
+     jmp .index_complete
+@@ -252,9 +254,12 @@
+     jmp .index_complete
+ +
+ }
+-    jsr array_parameter_shape
+-.subscript:
+-    jsr parse_array_subscript
++array_parameter_shape_hook:
++!if hosted {
++    jsr parse_borrowed_array_subscript
++} else {
++    jsr select_frame_argument_subscript
++}
+ .index_complete:
+     lda #0
+     sta subscript_promotion
+--- /dev/null
++++ b/src/frameelementargument.asm
+@@ -0,0 +1,42 @@
++; Reuse the open-array address operation for an indexed frame actual.
++; The callee receives an invocation handle to the checked element.
++!zone parse_frame_element_argument
++parse_frame_element_argument:
++    eor #var_array
++    cmp expression_type
++    bne .bad
++    tay
++    txa
++    ora #packed_frame_array_actual
++    tax
++    tya
++    ora #array_address_signature|2*4
++    jmp parse_array_element_argument
++.bad:
++    jmp syntax_at_name
++
++select_frame_argument_subscript:
++    cpx #packed_frame_array_actual
++    bcc .borrowed
++    lda actual_signature
++    lsr
++    lda #packed_frame_byte_array
++    bcs +
++    lda #packed_frame_word_array
+++   ldy #frame_array_bound|array_element_bound
++    jsr append_packed_shape
++    ldx array_reference_id
++    txa
++    and #max_routine_locals-1
++    tax
++parse_frame_subscript:
++    lda routine_local_record_end,x
++    ldy routine_local_record_first,x
++    jmp parse_array_subscript_origin
++.borrowed:
++!if hosted {
++    jmp parse_borrowed_array_subscript
++} else {
++    jsr array_parameter_shape
++    jmp parse_array_subscript
++}
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -297,9 +297,7 @@
+     ldx .slot
+     lda routine_local_packed_base,x
+     pha
+-    lda routine_local_record_end,x
+-    ldy routine_local_record_first,x
+-    jsr parse_array_subscript_origin
++    jsr parse_frame_subscript
+     pla
+     tax
+     lda #packed_frame_reference
+@@ -338,15 +336,14 @@
+     beq .byte
+     cmp #var_array|type_word
+     bne .bad
+-    lda #packed_frame_word_array
+-    ldy #signature_array|signature_array_word
++    lda #signature_array|signature_array_word
+     bne .array
+ .byte:
+-    lda #packed_frame_byte_array
+-    ldy #signature_array
++    lda #signature_array
+ .array:
+-    cpy .expected
++    cmp .expected
+     bne .bad
++    ora #packed_frame_array_tag
+     ldy #frame_array_bound
+     jmp append_packed_shape
+ .string:
+--- a/src/localarrayemit.asm
++++ b/src/localarrayemit.asm
+@@ -47,24 +47,18 @@
+     cmp #packed_frame_reference
+     beq emit_packed_frame_handle
+     cmp #array_reference|1
+-    bcs .string
+-    cmp #packed_frame_byte_array
+-    bcs .array
++    bcs .shape
+     lda term_low,x
+     jmp emit_frame_handle
+-.string:
+-    and #$fe
+-    bne .shape
+-.array:
+-    cmp #packed_frame_word_array
+-    lda #array_reference
+-    bcc +
+-    ora #$40
+-+   pha
++.shape:
++    pha
++    and #packed_frame_array_flag
++    beq .wire
+     lda #object_frame_array_var
+     jsr require_control_version
++.wire:
+     pla
+-.shape:
++    and #$ff-packed_frame_array_tag
+     pha
+     jsr packed_frame_offset
+     jsr emit_stack_address
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -679,8 +679,13 @@
+ routine_packed_bytes = routine_local_packed_count+max_routine_locals
+ packed_frame_reference = 3
+ packed_frame_length_term = 5
+-packed_frame_byte_array = 7
+-packed_frame_word_array = 9
++; Shape term bit three selects the packed array Run ABI. Bit six is width.
++packed_frame_array_tag = 9
++packed_frame_array_flag = packed_frame_array_tag-1
++!if ((array_record_copy|array_reference|array_string_reference_copy|array_string_reference_compare)&packed_frame_array_flag) { !error "packed array term flag conflicts with frame shapes" }
++packed_frame_byte_array = signature_array|packed_frame_array_tag
++packed_frame_word_array = signature_array|signature_array_word|packed_frame_array_tag
++packed_frame_array_actual = $c0 ; internal Parse array ID, followed by the local ordinal
+ branch_end = declaration_names
+ branch_return_tag = $f0
+ extern_keys = parse_metadata_ram+$123 ; typed aliases follow the assembly verification code
+@@ -786,7 +791,7 @@
+ !if hosted {
+     asm_macro_text_reu = $7000
+ } else {
+-    asm_macro_text_reu = $7100 ; after the expanded packed-array Parse tool
++    asm_macro_text_reu = $7200 ; after the expanded packed-array Parse tool
+ }
+ !if public_array_wire {
+     ; Link may nest the legacy validator. Use a separate backup after Emit
+@@ -1889,6 +1894,7 @@
+     !source "src/localarrayinitializer.asm"
+     !source "src/localarraywords.asm"
+     !source "src/localarrayemit.asm"
++    !source "src/frameelementargument.asm"
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+     !source "src/rowrecordcopy.asm"
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -166,7 +166,14 @@
+     jmp compile_alias_reference
+ .local:
+     cmp expression_type
+-    bne .bad
++    beq .scalar_local
++frame_element_argument_hook:
++!if hosted {
++    jmp syntax_at_name
++} else {
++    jmp parse_frame_element_argument
++}
++.scalar_local:
+     lda local_for_controls
+     and slot_bits,x
+     bne .bad

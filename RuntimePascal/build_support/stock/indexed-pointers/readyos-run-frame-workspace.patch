@@ -1,0 +1,123 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -813,7 +813,8 @@
+ frame_array_var_word_offset = frame_array_var_head_bytes
+ frame_array_var_resident_offset = frame_array_var_word_offset+frame_array_var_word_bytes
+ frame_array_var_library_offset = frame_array_var_resident_offset+frame_array_var_resident_bytes
+-frame_array_var_ram = heap_ram
++; Run mounts after Link releases $5f00. Keep pointer checks callable.
++frame_array_var_ram = $5e87
+ word_copy_suspend_ram = frame_suspend_ram+$400
+ frame_array_var_suspend_ram = word_copy_suspend_ram+word_copy_stock_bytes
+ frame_packed_size = $80
+@@ -2411,9 +2412,9 @@
+ }
+ end_comparison_tool:
+ comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
+-; Both Run workers use the idle Heap prefix, leaving the pointer
+-; checks beside the string comparison code intact.
+-word_copy_ram = frame_array_var_ram+$100
++; The indexed Run gateway must end before this worker. The packed
++; frame gates begin at $4c00.
++word_copy_ram = $4b7b
+ seed_word_copy:
+ !pseudopc word_copy_ram {
+     !source "src/arraywordcopy.asm"
+@@ -2431,8 +2432,10 @@
+ !if frame_array_var_word_reu+frame_array_var_word_bytes > host_shell_begin-$1000 | frame_array_var_resident_reu+frame_array_var_resident_bytes > macro_map_resident_reu { !error "frame worker tail overlaps snapshot stock" }
+ !if frame_array_var_library_offset+frame_array_var_library_bytes <> frame_array_var_packed_bytes { !error "frame worker fragments do not fill their packet" }
+ !if frame_array_var_suspend_ram+frame_array_var_packed_bytes > term_archive_ram { !error "frame suspend copy exceeds disposable source staging" }
+-!if frame_array_var_ram+frame_array_var_size > word_copy_ram { !error "frame array access overlaps the word copy worker" }
+-!if word_copy_ram+end_word_copy-seed_word_copy > buffer_code_ram { !error "word copy overlaps the Run Buffer code" }
++!if frame_array_var_ram < comparison_tool_ram+comparison_tool_bytes { !error "frame worker overlaps string comparison" }
++!if frame_array_var_ram < emit_one_byte_length { !error "frame worker overlaps live pointer checks" }
++!if frame_array_var_ram+frame_array_var_size > source_filename { !error "frame worker overlaps the live source filename" }
++!if word_copy_ram+end_word_copy-seed_word_copy > frame_packed_ram { !error "word copy overlaps packed frame gates" }
+ 
+ !if comparison_run_stock_reu+run_string_tools_capacity <> link_map_fragment_reu { !error "packed string tools must end at Link stock" }
+ !if link_map_fragment_reu+link_map_fragment <> frame_arena_reu { !error "Link fragment must end at record Run backing" }
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -205,12 +205,12 @@
+     jsr fetch_overlay
+ finish_overlay_load:
+-    cpx #phase_run
+-    bne +
+-    jmp load_comparison_tool
+-+
++    ; Reloading Run after another phase requires mounting its workers.
++    lda #0
++    sta runnable_slots
+     cpx #phase_parse
+     beq load_parser_helpers
++    !fill 2,$ea
+ .done:
+     clc
+ .failed:
+     rts
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -26,7 +26,7 @@
+ ; X is the root slot. Rehydrate every missing page in its dependency graph
+ ; before executing any Pascal. Internal calls stay on their normal JMP gates.
+ ; A runnable root has already had its entire closure and providers activated.
+-; On success, X still selects that root.
++; Run enters with carry clear. On success, X still selects that root.
+ ensure_resident:
+     lda slot_bits,x
+     bit runnable_slots
+@@ -50,10 +50,14 @@
+     sta required_heap_providers
+     lda module_pages,x
+     bne .skip
+-    stx activation_slot
++    ; Link borrows the frame worker tail even on a failed restore.
++    sta runnable_slots
++    txa
++    pha
+     jsr link_with_saved_zp
++    pla
++    tax
+     bcs .done
+-    ldx activation_slot
+ .skip:
+     inx
+     cpx #max_modules
+@@ -67,7 +71,6 @@
+     ora runnable_slots
+     sta runnable_slots
+ .ready:
+-    clc
+ .done:
+     rts
+ 
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -268,6 +268,9 @@
+ 
+ !zone activate_providers
+ activate_providers:
++    ; The complete dependency closure is linked before Run borrows
++    ; the retired relocation scratch for frame access.
++    jsr load_comparison_tool
+     lda active_providers
+     eor #$ff
+     and required_providers
+@@ -301,11 +304,7 @@
+     ldx #phase_transfer_buffer
+     jsr load_packed_provider
+     bcs .done
+-    lda active_providers
+-    and #provider_buffer|provider_buffer_transfer
+-    bne .buffer_slices
+     jsr install_buffer_gates
+-.buffer_slices:
+     ldx #0
+     ldy #2
+     jsr copy_provider_slices
+@@ -349,4 +348,5 @@
+     clc
+ .done:
+     rts
++    !fill 4,0                ; keep the next resident entry at its fixed address
+ 

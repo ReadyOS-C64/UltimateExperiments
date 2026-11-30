@@ -1,0 +1,249 @@
+diff --git a/src/asmrefaccess.asm b/src/asmrefaccess.asm
+index 34221f6..6d98aaf 100644
+--- a/src/asmrefaccess.asm
++++ b/src/asmrefaccess.asm
+@@ -8,7 +8,6 @@ abi_store_reference:
+     lda #$80
+ abi_access_reference:
+     sta .write
+-    jsr abi_record_import_source
+     jsr abi_read_reference
+     bpl +
+     jmp abi_call_error
+diff --git a/src/asmreference.asm b/src/asmreference.asm
+index 581823b..7f60121 100644
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -28,7 +28,7 @@ abi_first_reference_slot:
+ 
+ !zone abi_read_reference
+ abi_read_reference:
+-    jsr asm_space
++    jsr abi_record_import_source
+     cmp #'@'
+     beq .address
+     jsr .named
+@@ -49,7 +49,11 @@ abi_read_reference:
+     rts
+ .named:
+     jsr abi_read_name
+-    jsr abi_find_arg
++    jsr asm_space
++    cmp #'.'
++    bne +
++    jmp abi_read_dotted_reference
+++   jsr abi_find_arg
+     bcs .owned
+     bit abi_typed_frame
+     bpl +
+diff --git a/src/asmscalarcall.asm b/src/asmscalarcall.asm
+index e1aaef1..d98878a 100644
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -206,11 +206,13 @@ abi_call_lookup:
+ 
+ abi_record_import_source:
+     jsr asm_space
++    pha
+     lda asm_cursor
+     sta pending_import_source
+     lda asm_cursor+1
+     eor #>source
+     sta pending_import_source+1
++    pla
+     rts
+ 
+ abi_intern_current_key:
+diff --git a/src/asmstate.asm b/src/asmstate.asm
+index 78c0eab..7b8364a 100644
+--- a/src/asmstate.asm
++++ b/src/asmstate.asm
+@@ -92,12 +92,12 @@ abi_find_state:
+     jsr abi_read_name
+     jsr asm_space
+     cmp #'.'
+-    beq .qualified
++    beq abi_qualified_state_key
+     jsr abi_find_variable
+     bcs .missing
+     lda var_kinds,x
+     and #var_external
+-    bne .alias
++    bne abi_alias_state_key
+     lda var_kinds,x
+     and #var_array|var_pointer|var_string
+     beq +
+@@ -107,7 +107,7 @@ abi_find_state:
+     sta emit_type
+     clc
+     rts
+-.alias:
++abi_alias_state_key:
+     txa
+     jsr variable_key_offset
+     ldy #0
+@@ -119,7 +119,7 @@ abi_find_state:
+     bne -
+     lda external_state_key+16
+     jmp .width
+-.qualified:
++abi_qualified_state_key:
+     jsr abi_qualified_name
+     jsr qualified_variable_type
+     bcs .missing
+diff --git a/src/asmtypedcall.asm b/src/asmtypedcall.asm
+index fe2386b..91afc68 100644
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -156,7 +156,9 @@ abi_read_owned_reference:
+     jsr abi_find_variable
+     bcs .missing
+     lda var_kinds,x
+-    and #$ff-var_reu
++    asl                           ; discard REU storage, test the external flag
++    bmi .alias
++    lsr
+     ldy #typed_argument_var_word
+     cmp #type_word
+     beq .save
+@@ -169,6 +171,7 @@ abi_read_owned_reference:
+ .save:
+     tya
+ .one:
++abi_record_one_reference:
+     ldy #1
+     jmp abi_record_owned
+ .local:
+@@ -188,6 +191,9 @@ abi_read_owned_reference:
+     ldx #$ff
+     lda #abi_nil_kind
+     bne .one
++.alias:
++    jsr abi_alias_state_key
++    jmp abi_record_state_reference
+ .missing:
+     jmp abi_call_error
+ .load:
+@@ -217,6 +223,9 @@ abi_load_reference_word:
+     jsr load_asm_owned
+     jmp abi_capture_owned
+ .scalar:
++    lda abi_reference_slot
++    and #abi_state_capture
++    bne abi_emit_state_capture
+     lda abi_reference_slot
+     and #abi_frame_capture
+     beq +
+@@ -239,6 +248,17 @@ abi_load_reference_word:
+     jmp abi_call_capture
+ 
+ 
++; Bit three is free in an owned scalar slot. The same bit in a
++; borrowed slot is reserved for an open-array element.
++abi_state_capture = $08
++!if max_vars > abi_state_capture { !error "state capture flag overlaps variable slots" }
++
++abi_emit_state_capture:
++    ldy scratch_offset
++    jsr emit_state_reference_key
++    sty scratch_offset
++    rts
++
+ !zone abi_borrowed_element
+ abi_borrowed_element_kind:
+     bit abi_reference_slot
+@@ -287,3 +307,28 @@ abi_push_address_index:
+     jmp abi_call_error
+ +   jsr asm_step
+     jmp abi_call_capture          ; returns the private logical handle
++
++!zone abi_read_dotted_reference
++abi_read_dotted_reference:
++    ; Use the same precedence as Pascal dotted reads and var actuals.
++    jsr abi_find_arg
++    bcc .qualified
++    jsr abi_find_local
++    bcc .qualified
++    jsr abi_find_variable
++    bcs .qualified
++    lda var_kinds,x
++    and #var_record_array
++    cmp #var_record
++    bne .qualified
++    jmp abi_find_unit_reference
++.qualified:
++    jsr abi_qualified_state_key
++abi_record_state_reference:
++    lda external_state_key+16
++    bpl +
++    lda #0
+++   eor #3
++    ora #typed_argument_var_word-typed_argument_word
++    ldx #abi_state_capture
++    jmp abi_record_one_reference
+diff --git a/src/emitstateref.asm b/src/emitstateref.asm
+index 439b71e..ca3f34a 100644
+--- a/src/emitstateref.asm
++++ b/src/emitstateref.asm
+@@ -1,11 +1,12 @@
+ ; The two immediate operands are canonical import ordinals. Link changes
+ ; them to stable gate offsets, so moving or replacing the owner is safe.
+ emit_state_reference:
+-    lda #object_state_reference
+-    jsr require_control_version
+     stx variable_saved_x
+     lda term_low,x
+     jsr load_external_state_key
++emit_state_reference_key:
++    lda #object_state_reference
++    jsr require_control_version
+     lda #$a9
+     jsr put
+     lda #rel_state_reference
+diff --git a/src/main.asm b/src/main.asm
+index a191d46..ae7509c 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -35,7 +35,7 @@ array_upper_ram = $a800       ; second page of each private array arena
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $2dc
++asm_typed_token_bytes = $307
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -65,7 +65,7 @@ library_disk_limit = $c600    ; start of the ReadyOS shim
+     run_support_tail_reu = $fc00
+     parse_state_ref_reu = $fb80
+     standalone_library_reu = $f800
+-    standalone_library_token_bytes = $500
++    standalone_library_token_bytes = $4f0
+ }
+ app_high_ram = $ca00         ; app-managed RAM above the ReadyOS shim
+ app_high_end = $d000
+@@ -80,8 +80,8 @@ high_run_pairs = (high_run_end-app_high_ram)/$200
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $69f
+     host_mid_reu = for_parser_ram-$1000
+-    host_banked_bytes = $500
+-    host_banked_token_bytes = $40f
++    host_banked_bytes = $600
++    host_banked_token_bytes = $4e4
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+     asm_typed_banked_bytes = host_banked_bytes-host_banked_token_bytes
+@@ -1521,7 +1521,9 @@ asm_typed_packed_ram = asm_typed_loan_end-asm_typed_token_bytes
+     asm_typed_parse_reu = parse_helpers_end-$1000-asm_typed_parse_bytes
+     asm_typed_library_reu = library_disk_limit-$1000-asm_typed_library_bytes
+ } else {
+-    asm_typed_reu = $fd00
++    asm_typed_reu = $fcf0
++    !if standalone_library_reu+standalone_library_token_bytes > asm_typed_reu { !error "typed assembly backing overlaps the packed library" }
++    !if run_support_tail_reu+run_support_tail_bytes > asm_typed_reu { !error "typed assembly backing overlaps Run support" }
+     !if asm_typed_reu+asm_typed_token_bytes > $10000 { !error "typed assembly backing crosses its REU bank" }
+ }
+ !pseudopc asm_typed_ram {
+diff --git a/tests/native_asm_qualified_package.py b/tests/native_asm_qualified_package.py
+new file mode 100644
+index 0000000..e53dbf8

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>ReadyOS and practical diagnosis · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: ReadyOS and practical diagnosis"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#ownership-boundary">Ownership boundary</a></li><li><a href="#cold-entry-suspend-and-re-entry">Cold entry, suspend, and re-entry</a></li><li><a href="#read-the-phase-before-reading-the-number">Read the phase before reading the number</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="readyos.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="readyos-and-practical-diagnosis">ReadyOS and practical diagnosis</h1>
+<p>Runtime Pascal has a standalone shell and an application build for ReadyOS Precog. They share source, object, and call semantics. Their host adapters control ownership of RAM, REU, the source drive, and the return from the application.</p>
+<table>
+<thead>
+<tr>
+<th>Session</th>
+<th>Boot from BASIC with drive 8 mounted</th>
+<th>Runtime profile</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Standalone</td>
+<td><code>LOAD&quot;RPSTAND&quot;,8</code>, then <code>RUN</code></td>
+<td>Compiler and session storage in the standalone REU layout</td>
+</tr>
+<tr>
+<td>ReadyOS bankless</td>
+<td><code>LOAD&quot;PREBOOT&quot;,8</code>, then <code>RUN</code>. Select <strong>RUNTIME PASCAL</strong> in the launcher</td>
+<td>App snapshot bank, with smaller working sets</td>
+</tr>
+<tr>
+<td>ReadyOS backed</td>
+<td>Same ReadyOS boot and app</td>
+<td>App snapshot bank and a second, app-owned working bank</td>
+</tr>
+</tbody></table>
+<p>The signed tests use 128 KiB REU for standalone and bankless ReadyOS, and 1 MiB for backed ReadyOS. The term <strong>bankless</strong> refers to the compiler&#39;s additional work bank. The profile still uses the app&#39;s REU snapshot and tail. Runtime Pascal selects that profile when a separate owned bank is unavailable.</p>
+<h2 id="ownership-boundary">Ownership boundary</h2>
+<p>In the Precog v5 application ABI the hosted PRG loads and enters at <code>$1000</code>. On entry the adapter checks the launch token, reads the token-to-bank map in ReadyOS control storage, and checks the resulting bank type. An app snapshot bank is required. The source device comes from the host&#39;s current device when it is in the range 8–15. Otherwise the adapter uses 8.</p>
+<pre><code class="language-text">                        ReadyOS control bank
+                  token map  ──► typed app bank
+                                      │
+                             ┌────────┴───────────┐
+                             │ 64 KiB app bank    │
+ launcher CPU snapshot ────► │ $0000–$B5FF        │
+          $1000–$C5FF        ├────────────────────┤
+ Runtime Pascal workspace ─► │ $B600–$FFFF        │
+                             └────────────────────┘
+                                      │
+                  cold app-owned allocation when available
+                                      │
+                             ┌────────┴───────────┐
+                             │ compiler work bank │
+                             └────────────────────┘
+</code></pre>
+<p>The image shows <strong>offsets within an REU bank</strong> below the control bank. The snapshot maps the CPU range <code>$1000–$C5FF</code> to REU <code>$0000–$B5FF</code>. The application uses the bank tail for overlay and workspace data within the layout&#39;s budget. Its optional bank is registered as an app-owned allocation. ReadyOS preserves that ownership across resumed visits and can reclaim it on app eviction.</p>
+<p>For a host port, the checked Precog v5 locations in this implementation are the launch token at CPU <code>$C834</code>, control-bank selector at CPU <code>$C83B</code>, and launcher return entry at CPU <code>$C80C</code>. The control bank&#39;s token map starts at REU offset <code>$B740</code> and its bank-type table at <code>$B640</code>. These are host-adapter constants. From a unit, use typed module interactions and runtime providers. <a href="phases.html">Phase ownership and memory profiles</a></p>
+<h2 id="cold-entry-suspend-and-re-entry">Cold entry, suspend, and re-entry</h2>
+<ol>
+<li><strong>Cold entry.</strong> Validate the snapshot mapping and initialize the runtime. Place packed overlays and tool seeds in the current profile&#39;s backing storage. The cold path can claim the extra bank before enabling the backed layout.</li>
+<li><strong>Work.</strong> The editor, compiler, and runner use the same application through separate phases. A successful Build publishes canonical bytes and an interface. A Run may construct a CPU placement and use live unit state, Buffer or Heap.</li>
+<li><strong>Suspend with F7 or Ctrl-B.</strong> Return from the current shell operation and park the library. Drop phase-resident Run providers so they can be reconstructed. Stage required tool seeds and high-RAM helpers in saveable pages after their previous owners have finished. Enter the ReadyOS return vector for the host snapshot and switch.</li>
+<li><strong>Resume the same app.</strong> Revalidate the mapping and identify the prior session through its resume marker. Restore the staged helpers and invalidate the overlay selector, so the next command materializes the right overlay. Runtime Pascal shows its resumed banner. The next Run rebinds linked CPU code from the now-resident restore path.</li>
+<li><strong>Fresh app or boot.</strong> Start with a new session. To recover saved source, load the source SEQ. To reconstruct the published dependency graph, select the root compiled SEQ with Ctrl-L.</li>
+</ol>
+<p>A ReadyOS resume happens between shell operations. Edit navigation state, source content, library identities, and the working values in the exercised near state, REU state, Heap and Buffer paths survive it. These lifetimes depend on the ReadyOS session surviving. Save a source SEQ or canonical DLL explicitly when it needs to survive a cold restart. A canonical DLL reconstructs its declared initial state on a fresh load.</p>
+<p>Running from Edit is a related switch within the app. The Run overlay borrows CPU space, and the editor then restores its source, caret, viewport and current Find query before redrawing. The signed release exercises Build, Run, Find, navigation and save after these switches in both ReadyOS profiles. <a href="library.html">Library state and storage</a> · <a href="../tutorial/README.html">Editor and session tutorial</a></p>
+<h2 id="read-the-phase-before-reading-the-number">Read the phase before reading the number</h2>
+<p>The same status can cover several situations <strong>within</strong> a phase. Use the last command, unit and selected host profile to narrow a reproduction.</p>
+<table>
+<thead>
+<tr>
+<th>Last operation and observed code</th>
+<th>What to inspect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Boot <code>$01</code></td>
+<td>REU availability or the ReadyOS app mapping. Verify the boot/profile first</td>
+</tr>
+<tr>
+<td>F1 <code>$02</code></td>
+<td>Source syntax or a rejected construct. Ctrl-G jumps to the reported source byte</td>
+</tr>
+<tr>
+<td>F1 or save <code>$03</code></td>
+<td>A bounded work table, payload budget, placement constraint or compact-save eligibility</td>
+</tr>
+<tr>
+<td>F1 or disk load <code>$04</code></td>
+<td>Provider publication, export name, signature, dependency cycle, or compatibility with the live ABI</td>
+</tr>
+<tr>
+<td>Object load or cache restore <code>$06</code></td>
+<td>Stream length, fingerprint and structural validation. Check the original disk file and release</td>
+</tr>
+<tr>
+<td>F3 or Ctrl-F <code>$08</code> / <code>$13</code></td>
+<td>Argument or export selection. Choose a supported scalar entry for a direct shell Run</td>
+</tr>
+<tr>
+<td>Run <code>$0A</code> / <code>$0B</code></td>
+<td>Live Heap handle or valid byte/word range</td>
+</tr>
+<tr>
+<td>Run <code>$16</code> / <code>$17</code></td>
+<td>Array or pointer bound, or the referenced owner/lifetime</td>
+</tr>
+<tr>
+<td>Run <code>$18</code></td>
+<td>6510 stack preflight. Check argument words, frame size, nesting, and balanced pushes</td>
+</tr>
+<tr>
+<td>Run <code>$1A</code></td>
+<td>Ordinal range guard in the signed compiler. Check the private value against its declared bounds</td>
+</tr>
+</tbody></table>
+<p>Source and Link diagnostics can include a hexadecimal source byte position. For example, <code>ERROR $04 0135 IMPORT A.VALUE</code> followed by <code>UNIT NOT LOADED</code> points to the unresolved call at byte <code>$0135</code>. Ctrl-G uses the stored offset, including the outer invocation when expansion inside a macro is the source of the error. Use the triggering command to narrow disk and Run failures. <a href="../reference/README.html">Commands and diagnostics</a></p>
+<h3 id="trace-a-rejected-build-and-a-successful-replacement">Trace a rejected Build and a successful replacement</h3>
+<p>The <a href="../../downloads/runtimepascal-module-session.d81">session demo disk</a> includes both versions of <code>D</code>, its dependency sources, a caller, and saved DLLs. To watch publication in action, first build <code>A.PAS</code>, <code>B.PAS</code>, <code>C.PAS</code>, <code>D.PAS</code>, and <code>CHECKD.PAS</code> in that order.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Operation</th>
+<th>Observation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Run <code>CHECKD</code> with F3</td>
+<td><code>$40</code>, from calling the first generation of <code>D</code> twice</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Edit <code>D.PAS</code> into malformed Pascal and press F1. Use Ctrl-G</td>
+<td><code>ERROR $02</code> and a caret location in that source</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Select the published <code>CHECKD</code> with F8 and run it</td>
+<td><code>$40</code>, because the candidate failed before publication</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Load <code>D2.PAS</code> and build it. Select the same <code>CHECKD</code> and run</td>
+<td><code>$42</code>, through the same caller and its existing import gate</td>
+</tr>
+<tr>
+<td>5</td>
+<td>F6, F3</td>
+<td><code>$42</code>, after rebuilding linked placement from the canonical cache</td>
+</tr>
+<tr>
+<td>6</td>
+<td>On ReadyOS, return to the launcher. Select Runtime Pascal again and run <code>CHECKD</code></td>
+<td>The resumed session reconstructs linked placement and still returns <code>$42</code></td>
+</tr>
+</tbody></table>
+<p>Test a different boundary in a fresh boot with Ctrl-L and <code>CHECKD.RPD</code>. The loader reads the saved root and missing <code>D</code>, <code>A</code>, <code>B</code>, and <code>C</code> objects. F3 returns <code>$42</code> on the demo disk. The disk walkthrough and worked binary object use the same replacement. <a href="objects.html#a-shipped-object-worked-example">Canonical objects and relocations</a> · <a href="../tutorial/README.html">Tutorial</a></p>
+<h3 id="when-the-monitor-adds-information">When the monitor adds information</h3>
+<p>Reproduce a failure with the same disk, host mode, REU size, and video standard. For a source error the editor position usually gives the shortest path. For placement, state or performance questions, VICE&#39;s CPU and REU monitor can show the boundaries.</p>
+<ul>
+<li><strong>Placement.</strong> Use the matching ACME build symbol map. Record the unit gate&#39;s JMP target on the first Run, release linked placement with F6, then inspect it after the second Run. Compare the CPU bytes with the canonical payload and follow the applied relocations.</li>
+<li><strong>State.</strong> Note the declared owner and storage class first. Populate a known value, run a different graph to force a phase change, and check that value through an exported accessor. The address of linked code and the working state lifetime are separate observations.</li>
+<li><strong>REU.</strong> Record the command stage, transfer direction, length, and storage range. A cold overlay unpack, a canonical code restore, a far-state read, and source staging each have a different purpose. Take warm and cold traces separately if measuring overhead.</li>
+<li><strong>Host.</strong> Capture the state before suspend and just after app resume. Confirm the launcher kept the same app identity. Inspect overlay acquisition on the first operation after re-entry, when the app rebuilds its phase-local contents.</li>
+</ul>
+<p>The signed editor and runtime workflow was verified in VICE PAL and NTSC across standalone, bankless ReadyOS, and backed ReadyOS. The test results are emulator observations. <a href="../index.html">Project and release details</a></p>
+<p><a href="README.html">Architecture index</a> · <a href="phases.html">Phase ownership</a> · <a href="library.html">Library lifecycle</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

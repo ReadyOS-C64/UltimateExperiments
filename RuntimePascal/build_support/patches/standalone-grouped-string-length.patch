@@ -1,0 +1,322 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -14,7 +14,8 @@
+ } else {
+     boot_asm_typed_seed = boot_extra_seed+1
+     boot_boolean_seed = boot_asm_typed_seed+1
+-    boot_direct_seeds = boot_boolean_seed+1
++    boot_run_support_head = boot_boolean_seed+1
++    boot_direct_seeds = boot_run_support_head+1
+ }
+ !zone seed_runtime
+ seed_runtime:
+@@ -158,6 +159,8 @@
+     beq .bank1
+     cpx #boot_asm_typed_seed
+     beq .bank1
++    cpx #boot_run_support_head
++    beq .bank1
+     cpx #boot_boolean_seed
+     beq .bank1
+     cpx #boot_typed_seed+1
+@@ -195,7 +198,7 @@
+     !byte <(boolean_tool_reu-readyos_tail)
+     !byte <(array_gate_packet_reu-readyos_tail),<(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte <boolean_tool_reu
++    !byte <boolean_tool_reu,<run_support_reu
+ }
+     !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+@@ -215,7 +218,7 @@
+     !byte >(boolean_tool_reu-readyos_tail)
+     !byte >(array_gate_packet_reu-readyos_tail),>(compare_tool_head_reu-readyos_tail)
+ } else {
+-    !byte >boolean_tool_reu
++    !byte >boolean_tool_reu,>run_support_reu
+ }
+     !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+--- /dev/null
++++ b/src/finishlength.asm
+@@ -0,0 +1,17 @@
++; A single literal already left its decoded count in value. Reclaim
++; its term and give the ordinary arithmetic parser a literal result.
++!zone finish_length_expression
++finish_length_expression:
++    ldx current_term
++    inx
++    inx
++    cpx term_count
++    bne .group
++    dex
++    lda term_kind,x
++    bne .group
++    stx term_count
++    rts
++.group:
++    lda #term_group
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -355,6 +355,7 @@
+         ora #type_word
+     }
+ }
++type_length_expression = $40|type_word
+ boolean_type_flag = $80
+ type_boolean = boolean_type_flag|type_byte
+ constant_boolean = boolean_type_flag
+@@ -381,6 +382,7 @@
+ heap_token_bytes = $159
+ buffer_token_bytes = $b1+2*hosted
+ run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls-9
++run_support_head_bytes = run_support_token_bytes-run_support_tail_bytes
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -431,9 +433,9 @@
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+ scanner_token_bytes = $34f
+-phase_token_budget = $21f4+2*bare_pointer_calls+9-scanner_token_bytes-asm_opcode_token_bytes
++phase_token_budget = $21f4+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+-asm_layout_token_bytes = $22a-hosted
++asm_layout_token_bytes = $200
+ asm_owned_token_bytes = $1b1-13*hosted
+ asm_macro_token_bytes = $508-4*hosted
+ asm_record_seed_capacity = $dd
+@@ -1208,8 +1210,7 @@
+ }
+ end_run_support:
+ run_support_size = end_run_support-seed_run_support
+-run_support_head_bytes = run_support_token_bytes-run_support_tail_bytes
+-run_support_delta = run_support_size-run_support_head_bytes
++run_support_delta = run_support_size
+ frame_reference_ram = access_frame_reference
+ frame_reference_size = end_frame_reference-access_frame_reference
+ !if buffer_gate_image+run_support_size > heap_packed_ram { !error "Run support overlaps provider input" }
+@@ -1241,7 +1242,9 @@
+ main_seed_size = end_provider_code-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ heap_seed_offset = seed_heap_code-seed_editor-compiler_seed_delta
+ buffer_seed_offset = seed_buffer_code-seed_editor-compiler_seed_delta-heap_seed_delta
+-run_support_reu = seed_run_support-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta
++; Bank one has spare space between macro controls and shaped signatures.
++run_support_reu = asm_macro_control_reu+asm_macro_control_token_bytes
++!if run_support_reu+run_support_head_bytes > typed_shape_registry_reu { !error "Run support stock overlaps shaped signatures" }
+ zero_seed_offset = buffer_zero_seed-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ 
+ ; The unused tail of the far-variable page holds the raw Run overlay.
+@@ -1455,6 +1458,7 @@
+     !source "src/stringoperands.asm"
+     !source "src/pointerchecks.asm"
+     !source "src/stringparamheader.asm"
++    !source "src/finishlength.asm"
+ header_descriptor: !word 0
+ }
+ end_compiler_keys:
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -458,11 +458,14 @@
+ 
+ !zone parse_expression
+ parse_expression:
++    bit expression_type
++    bvs .sum
+     jsr peek
+     cmp #'-'
+     beq .subtract
+     cmp #'+'
+     beq .add
++.sum:
+     lda #0
+ .next:
+     jsr parse_product
+@@ -474,6 +477,8 @@
+     lda #0
+     beq .operator
+ .subtract:
++    bit expression_type
++    bvs .done
+     lda #term_subtract
+ .operator:
+     pha
+--- a/src/parsehelpers.asm
++++ b/src/parsehelpers.asm
+@@ -3,6 +3,10 @@
+ ; Return the first non-product token to the enclosing sum.
+ !zone parse_product
+ parse_product:
++    bit expression_type
++    bvc .numeric
++    jmp parse_length_factor
++.numeric:
+     pha
+     tax
+     lda term_count
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -626,6 +626,8 @@
+ +
+     cmp #'('
+     beq .group
++    bit expression_type
++    bvs .length
+     cmp #literal_quote
+     beq .character
+     cmp #'$'
+@@ -682,12 +684,11 @@
+     tax
+     tya
+     jmp save_term
++.length:
++    jsr parse_length_operand
++    jmp .save_kind
+ .group:
+-    jsr enter_expression
+-    jsr bump
+-    jsr parse_expression
+-    +punctuation ')'
+-    dec expression_depth
++    jsr parse_parenthesized_expression
+     lda constant_expression
+     beq .group_term
+     lda current_term
+@@ -941,14 +942,29 @@
+ +
+     jmp syntax
+ 
+-parse_literal_length:
+-    jsr count_string_literal
+-    pha
++; Parse string-only sums with the existing expression grouping. Each leaf
++; produces its word length without copying the string to a temporary.
++!zone parse_string_length
++parse_string_length:
++    lda #type_word
++    jsr require_operand_type
++    lda #type_length_expression
++    sta expression_type
++    jsr parse_parenthesized_expression
++    lda #type_word
++    sta expression_type
++    jmp finish_length_expression
++
++parse_length_factor:
++    jsr term
++    jmp peek
++
++parse_parenthesized_expression:
++    jsr enter_expression
++    +punctuation '('
++    jsr parse_expression
+     +punctuation ')'
+-    pla
+-    sta value
+-    lda #0
+-    sta value+1
++    dec expression_depth
+     rts
+ 
+ ; Arguments follow the call term. Store each end at that argument's
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -99,7 +99,7 @@
+ } else {
+     !word run_support_reu
+ }
+-    +phase_transfer_bank 0
++    +phase_transfer_bank 1
+     !word run_support_head_bytes
+ phase_transfer_run_support_tail = *-phase_transfer_descriptors
+     !word run_support_packed_ram+run_support_head_bytes
+--- a/src/rewindname.asm
++++ b/src/rewindname.asm
+@@ -1,12 +1,3 @@
+-; A failed constant lookup restores the two saved source coordinates.
+-rewind_constant_name:
+-    pla
+-    sta source_read+2
+-    pla
+-    sta cursor
+-    sec
+-    rts
+-
+ rewind_name:
+     lda name_source
+     sta cursor
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -32,22 +32,22 @@
+ .limit:
+     jmp limit
+ 
+-; Length uses the ordinary wide byte read for the header at offset zero.
+-; That provider also returns X=0, making the result a word in expressions.
+-!zone parse_string_length
+-parse_string_length:
+-    lda #type_word
+-    jsr require_operand_type
+-    +punctuation '('
+-    jsr peek
++!zone parse_length_operand
++; Literal lengths are folded. Named lengths use Array.ReadXB at index zero.
++parse_length_operand:
+     cmp #literal_quote
+-    bne +
+-    jmp parse_literal_length
+-+   jsr name
++    bne .named
++    jsr count_string_literal
++    sta value
++    lda #0
++    sta value+1
++    rts
++.named:
++    jsr name
++    jsr record_term_source
+     jsr lookup_string_target
+     bcs .syntax
+     stx array_reference_id
+-    +punctuation ')'
+     ldy #16*8                      ; Array.ReadXB
+     jsr reserve_array_key
+     tax
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -178,7 +178,7 @@
+     tail = (data[disk_end:header_start] + data[header_end:guard_start]
+             + data[guard_end:validate_start] + data[validate_end:asm_start] + opcode + scanner
+             + data[lookup_end:heap_start] + heap + data[heap_end:buffer_start] + buffer
+-            + data[buffer_end:support_start] + support[:symbols["run_support_head_bytes"]]
++            + data[buffer_end:support_start]
+             + data[support_end:help_start]
+             + help_text + data[help_end:])
+     if budget + len(tail) != symbols["main_seed_size"]:
+@@ -188,7 +188,7 @@
+              macro + link_fragments.get("macro", b""),
+              macro_map + link_fragments.get("map", b""),
+              validation + link_fragments.get("validate", b""), control, typed)
+-    return seeds, placements, support[symbols["run_support_head_bytes"]:]
++    return seeds, placements, support[symbols["run_support_head_bytes"]:], support[:symbols["run_support_head_bytes"]]
+ 
+ 
+ def pack_boot(raw, symbols):
+@@ -337,7 +337,7 @@
+                     compare_seed = checked_header(compare_wire, capacity, symbols["compare_tool_stage"] & 255)
+                     compare_head = compare_seed[:head_bytes]
+                     compare_tail = compare_seed[head_bytes:]
+-                seeds, placements, run_support_tail = pack_main_seed(data, start, symbols, raw[control_start:control_end],
++                seeds, placements, run_support_tail, run_support_head = pack_main_seed(data, start, symbols, raw[control_start:control_end],
+                                                    raw[typed_start:typed_end], link_fragments, compare_tail)
+                 if "host_high_seed_reu" in symbols:
+                     seeds += (
+@@ -396,6 +396,7 @@
+                     seeds += (tokens,)
+                 else:
+                     seeds += (boolean_tool,)
++                seeds += (run_support_head,)
+                 if hosted:
+                     begin = symbols["seed_array_gates"] - origin
+                     end = symbols["end_array_gates"] - origin

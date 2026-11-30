@@ -1,0 +1,223 @@
+--- a/src/framearrayvar.asm
++++ b/src/framearrayvar.asm
+@@ -58,6 +58,7 @@
+     ldy .kind
+     cpy #frame_array_bound
+     beq .access
++checked_frame_element_handle:
+     bit wide_array_mode
+     bmi .range
+     ldy last_error
+--- a/src/frameelementargument.asm
++++ b/src/frameelementargument.asm
+@@ -2,6 +2,7 @@
+ ; The callee receives an invocation handle to the checked element.
+ !zone parse_frame_element_argument
+ parse_frame_element_argument:
++    and #$ff-var_string
+     eor #var_array
+     cmp expression_type
+     bne .bad
+@@ -18,6 +19,12 @@
+ select_frame_argument_subscript:
+     cpx #packed_frame_array_actual
+     bcc .borrowed
++    txa
++    and #max_routine_locals-1
++    tay
++    lda routine_local_types,y
++    and #var_string
++    bne .string
+     lda actual_signature
+     lsr
+     lda #packed_frame_byte_array
+@@ -33,6 +40,11 @@
+     lda routine_local_record_end,x
+     ldy routine_local_record_first,x
+     jmp parse_array_subscript_origin
++.string:
++    lda #packed_frame_string_element
++    ldy #frame_string_bound
++    jsr append_packed_shape
++    jmp parse_array_subscript
+ .borrowed:
+ !if hosted {
+     jmp parse_borrowed_array_subscript
+--- a/src/framestringpair.asm
++++ b/src/framestringpair.asm
+@@ -11,31 +11,24 @@
+     cpx #frame_string_bound
+     beq .direct
+     cpy #array_string_reference_copy|array_reference
+-    bcc .invalid
++    bcc invalid_string_pair
++    pha
+     ldy #string_reference_bound
+-    pha
+     txa
+     lsr
+     bcc +
+     ldy #frame_string_bound
+ +   asl
+-    tax
+-    pla
+-    cpx #array_string_concat_first
+-    bcc .invalid
+-    cpx #array_string_concat_last+1
+-    bcs .invalid
+-.append:
+-    stx string_pair_operation
+-    pha
++    cmp #array_string_concat_first
++    bcc discard_string_base
++    cmp #array_string_concat_last+1
++    bcs discard_string_base
++    sta string_pair_operation
+     tya
+     tax
+     pla
+ .direct:
+     jmp check_string_capacity
+-.invalid:
+-    sec
+-    rts
+ ; A and Y are the logical base and capacity. X is the base page
+ ; or the captured shape. Resolve each owner independently.
+ !zone resolve_string_address
+@@ -62,30 +55,34 @@
+     bne .bad
+     lda wide_array_slot
+ .owner:
+-    sta .slot
++    tay
+     txa
+-    and #1
++    lsr
++    tya
++    bcs .upper
++    ora #>array_data_ram
++    bcc .span
++.upper:
++    ora #>array_upper_ram
++.span:
+     tax
+     pla
+     pha
+     clc
+     adc .capacity
+-    bcc .page
+-    cpx #1
+-    bcs .bad
+-.page:
+-    lda #>array_data_ram
+-    cpx #0
+-    beq +
+-    lda #>array_upper_ram
+-+   ora .slot
+-    tax
++    bcc .within
++    ; Only the lower physical page can cross into a second arena page.
++    cpx #>array_data_ram
++    bcc .bad
++.within:
+     pla
+     clc
+     rts
+ .bad:
++discard_string_base:
+     pla
+ .bad_frame:
++invalid_string_pair:
+     sec
+     rts
+ .frame:
+@@ -101,7 +98,6 @@
+     ldy .capacity
+     jmp validate_frame_string_address
+ .capacity: !byte 0
+-.slot: !byte 0
+ 
+ 
+ !if * > access_captured_frame_string { !error "string resolver overlaps captured character access" }
+@@ -111,8 +107,11 @@
+ ; Validate its full declared span before checking the current length.
+ !zone captured_frame_string
+     lda wide_array_mode
++    cmp #array_reference|array_element_address
++    beq .span
+     and #$0f
+     bne .range
++.span:
+     lda wide_array_base
+     ldy wide_array_bound
+     jsr validate_frame_string_address
+@@ -136,7 +135,12 @@
+ .address:
+     clc
+     adc wide_array_base
+-    jmp access_frame_reference
++    ; Captured frame reads have no owner bits. The new $24 mode
++    ; reaches here with the address bit reflected in the owner lane.
++    ldx wide_array_slot
++    beq +
++    jmp checked_frame_element_handle
+++   jmp access_frame_reference
+ .header:
+     bmi .range
+     tax
+--- a/src/localarrayemit.asm
++++ b/src/localarrayemit.asm
+@@ -54,7 +54,11 @@
+     pha
+     and #packed_frame_array_flag
+     beq .wire
+-    lda #object_frame_array_var
++    pla
++    pha
++    and #array_element_address
++    lsr
++    adc #object_frame_array_var
+     jsr require_control_version
+ .wire:
+     pla
+@@ -102,10 +106,8 @@
+     jsr put
+     lda #1
+     jsr put
+-    lda #$a2
+-    jsr put
+     lda #0
+-    jmp put
++    jmp emit_frame_high
+ 
+ packed_frame_offset:
+     lda emit_local_count
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -351,7 +351,8 @@
+ object_frame_array_copy = object_frame_string+2
+ object_mixed_word_array_copy = object_frame_array_copy+2
+ object_frame_array_var = object_mixed_word_array_copy+2
+-object_typed_end = object_frame_array_var+2
++object_frame_string_element = object_frame_array_var+2
++object_typed_end = object_frame_string_element+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -587,7 +588,7 @@
+ validate_frame_string_address = $4fe0 ; Run owns the compiler's branch scratch
+ frame_string_pair_ram = string_character_buffer+$26
+ frame_string_pair_bytes = $da
+-access_captured_frame_string = frame_string_pair_ram+$96
++access_captured_frame_string = frame_string_pair_ram+$8b
+ prepare_string_destination = frame_string_pair_ram+3
+ resolve_string_address = frame_string_pair_ram
+ copy_frame_record = frame_arena_ram
+@@ -685,6 +686,7 @@
+ !if ((array_record_copy|array_reference|array_string_reference_copy|array_string_reference_compare)&packed_frame_array_flag) { !error "packed array term flag conflicts with frame shapes" }
+ packed_frame_byte_array = signature_array|packed_frame_array_tag
+ packed_frame_word_array = signature_array|signature_array_word|packed_frame_array_tag
++packed_frame_string_element = array_reference|array_element_address|packed_frame_array_tag
+ packed_frame_array_actual = $c0 ; internal Parse array ID, followed by the local ordinal
+ branch_end = declaration_names
+ branch_return_tag = $f0

@@ -1,0 +1,258 @@
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -7,6 +7,12 @@
+ link_validator_packed_ram = link_validator_end-link_validator_token_bytes
+ compare_signature_right = next_operand
+ link_validator_backup_reu = asm_macro_backup_reu+$200
++catalog_native_link_ram = buffer_ram
++catalog_native_link_limit = catalog_native_link_ram+$200
++catalog_buffer_backup_reu = asm_macro_backup_reu
++catalog_loader_end = link_validator_end-$200
++catalog_loader_bytes = catalog_loader_end-link_validator_packed_ram
++!if catalog_buffer_backup_reu+$200 <> link_validator_backup_reu { !error "catalog Buffer backup overlaps the Link backup" }
+ !if link_validator_backup_reu+link_validator_end-link_validator_ram > asm_macro_backup_reu+asm_macro_control_loan { !error "link validator exceeds shared loan backing" }
+ !if hosted {
+     link_validator_reu = host_parse_reu
+@@ -36,6 +42,7 @@
+     bne .start
+ validate_code_end:
+     ldy #<validate_code_end_overlay
++catalog_native_entry:
+ .start:
+     sty .validator+1
+     pha
+@@ -57,14 +64,14 @@
+ !if hosted {
+     tya                          ; DMA returns the next descriptor offset
+     tax
+-    cpx #phase_transfer_link_end
++    cpx #catalog_loader_transfer_end
+     bcc .next_fragment
+     lda #<link_validator_packed_ram
+     sta dma_c64
+     lda #>link_validator_packed_ram
+     sta dma_c64+1
+ }
+-    ldx #>link_validator_end
++    ldx #>catalog_loader_end
+     jsr checksum_through_page
+     bne .damaged
+     jsr unpack_staged_block
+@@ -124,7 +131,8 @@
+     !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment+link_validate_fragment
+     !word (asm_macro_reu+readyos_tail+asm_macro_token_bytes)&$ffff
+     +phase_transfer_bank 1
+-    !word link_macro_fragment
++    !word catalog_loader_bytes-link_validator_head_bytes-link_header_fragment-link_map_fragment-link_validate_fragment
++catalog_loader_transfer_end = *-phase_transfer_descriptors
+     !word link_validator_end-link_library_fragment-link_high_fragment
+     !word (host_high_seed_reu+readyos_tail+host_high_token_bytes) & $ffff
+     +phase_transfer_bank 1
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,8 +11,8 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cf1
+-                    host_resident_tail_bytes = $cf4
++                    host_resident_head_bytes = $d08
++                    host_resident_tail_bytes = $cfa
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+                     host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2+62
+                     !if intern_typed_imports {
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -58,6 +58,7 @@
+ 
+ finish_gateway_build:
+     jsr unpack_staged_block
++restore_overlay_result:
+     pla
+     plp
+     rts
+--- a/src/linklookup.asm
++++ b/src/linklookup.asm
+@@ -152,13 +152,18 @@
+     lda #0
+     sta pending_deps
+     sta pending_providers
+-    sta pending_heap_providers
+     sta pending_near
++    ldy magic+2
++    cpy #object_image_relocation
++    bcc +
++    bit m_entry_pages
++    bpl +
++    lda #$08                    ; checked pointer catalog
+++   sta pending_heap_providers
+     ; Resolve each unique import into a resident gate once.
+     ldx #0
+     stx import_cursor
+ .resolve:
+-    ldx import_cursor
+     cpx m_imports
+     beq .resolve_done
+     jsr object_import
+@@ -185,7 +190,8 @@
+     sta resolved_lo,x
+     tya
+     sta resolved_hi,x
+-    inc import_cursor
++    inx
++    stx import_cursor
+     bne .resolve
+ .import_unit:
+     lda #import_unit_missing
+@@ -288,6 +294,26 @@
+     inx
+     jmp .relocate
+ .near_var:
++    jsr .patch_near_offset
++    lda #>near_vars
++    ldx relocation_cursor
++    jmp .word_high
++.word_inc:
++    jsr .patch_near_offset
++    pha
++    iny
++    lda #>near_vars
++    sta (ptr),y
++    ldy #5
++    pla
++    clc
++    adc #1
++    sta (ptr),y
++    iny
++    lda #>near_vars
++    ldx relocation_cursor
++    jmp .store_high
++.patch_near_offset:
+     inc pending_near
+     stx relocation_cursor
+     ldx pending_slot
+@@ -295,30 +321,7 @@
+     clc
+     adc variable_offsets,x
+     sta (ptr),y
+-    lda #>near_vars
+-    ldx relocation_cursor
+-    jmp .word_high
+-.word_inc:
+-    inc pending_near
+-    stx relocation_cursor
+-    ldx pending_slot
+-    lda (ptr),y
+-    clc
+-    adc variable_offsets,x
+-    sta (ptr),y
+-    pha
+-    iny
+-    lda #>near_vars
+-    sta (ptr),y
+-    ldy #5
+-    pla
+-    clc
+-    adc #1
+-    sta (ptr),y
+-    iny
+-    lda #>near_vars
+-    ldx relocation_cursor
+-    jmp .store_high
++    rts
+ .far_var:
+     stx relocation_cursor
+     pha
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -2173,8 +2173,9 @@
+ end_public_array_compiler:
+ public_array_compiler_bytes = end_public_array_compiler-seed_public_array_compiler
+ !if public_pointer {
+-    compare_tool_tail_reu = host_resident_end-$1000-compare_tool_tail_bytes
+-    public_compiler_head_bytes = compare_tool_tail_reu-public_array_compiler_reu
++    ; The shorter Link loader leaves room in its library fragment.
++    compare_tool_tail_reu = library_disk_ram-$1000
++    public_compiler_head_bytes = host_resident_end-$1000-public_array_compiler_reu
+     !if public_pointer_use {
+         public_compiler_tail_reu = host_shell_begin-$1000+host_shell_token_bytes
+         public_compiler_tail_bytes = host_shell_end-$1000-public_compiler_tail_reu
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -233,6 +233,20 @@
+     return checked_header(stock[begin:begin + size], capacity, 0)
+ 
+ 
++def pack_compare_tool(raw, symbols, origin):
++    begin = symbols["seed_compare_tool"] - origin
++    end = symbols["end_compare_tool"] - origin
++    code = raw[begin:end]
++    target = symbols["boolean_tool_ram"] + symbols["boolean_tool_size"]
++    wire = struct.pack("<H", target) + pack_block(code)
++    head = symbols["compare_tool_head_bytes"]
++    capacity = head + symbols["compare_tool_tail_bytes"]
++    if unpack_stream_block(wire, 2) != (code, len(wire)):
++        raise ValueError("String comparison tool changes decoded bytes")
++    packet = checked_header(wire, capacity, symbols["compare_tool_stage"] & 255)
++    return packet[:head], packet[head:]
++
++
+ def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None, frame_packed_seed=None, record_stock=None, record_schema_seed=None, qualifier_recovery=b"", indexed_owned_seed=None):
+     file_index = symbols.get("boot_file_seed")
+     if (record_schema_seed is None) != ("schema_stage_ram" not in symbols):
+@@ -294,12 +308,25 @@
+         end = symbols[f"end_{tool}"] - origin
+         code = raw[begin:end]
+         target = symbols[f"{tool}_ram"]
++        if "catalog_native_link_ram" in symbols:
++            code = Path(__file__).resolve().parent.parent.joinpath("catalog-loader.bin").read_bytes()
++            if target + len(code) > symbols["link_validator_end"]:
++                raise ValueError("Catalog loader exceeds the Link staging loan")
+         input_address = symbols[f"{tool}_packed_ram"]
+         limit = symbols[f"{tool}_token_bytes"]
+         wire = struct.pack("<H", target) + pack_block(code)
+         if check_in_place(wire, input_address, target) != code:
+             raise ValueError(f"{tool} seed changes decoded bytes")
+-        sealed = checked_header(wire, limit, input_address & 255)
++        if "catalog_native_link_ram" in symbols:
++            _, shared_tail = pack_compare_tool(raw, symbols, origin)
++            offset = limit - symbols["link_library_fragment"]
++            loader_size = symbols["catalog_loader_bytes"]
++            if not loader_size <= offset or len(shared_tail) > limit - offset:
++                raise ValueError("Catalog loader and comparison tail overlap")
++            loader = checked_header(wire, loader_size, input_address & 255)
++            sealed = (loader.ljust(offset, bytes(1)) + shared_tail).ljust(limit, bytes(1))
++        else:
++            sealed = checked_header(wire, limit, input_address & 255)
+         if "host_high_seed_reu" not in symbols:
+             link_seed = sealed
+             continue
+@@ -465,18 +492,7 @@
+                         raise ValueError("ReadyOS fragments do not cover the typed assembler packet")
+                 compare_head = compare_tail = b""
+                 if hosted:
+-                    begin = symbols["seed_compare_tool"] - origin
+-                    end = symbols["end_compare_tool"] - origin
+-                    compare_code = raw[begin:end]
+-                    compare_target = symbols["boolean_tool_ram"] + symbols["boolean_tool_size"]
+-                    compare_wire = struct.pack("<H", compare_target) + pack_block(compare_code)
+-                    head_bytes = symbols["compare_tool_head_bytes"]
+-                    capacity = head_bytes + symbols["compare_tool_tail_bytes"]
+-                    if unpack_stream_block(compare_wire, 2) != (compare_code, len(compare_wire)):
+-                        raise ValueError("String comparison tool changes decoded bytes")
+-                    compare_seed = checked_header(compare_wire, capacity, symbols["compare_tool_stage"] & 255)
+-                    compare_head = compare_seed[:head_bytes]
+-                    compare_tail = compare_seed[head_bytes:]
++                    compare_head, compare_tail = pack_compare_tool(raw, symbols, origin)
+                 resident_compare_tail = symbols.get("pointer_postfix", 0)
+                 indexed_emit_tail = b""
+                 if extra := symbols.get("indexed_gateway_emit_bytes"):
+@@ -560,7 +576,7 @@
+                                 if matching != symbols["host_shell_end"] - len(matcher) - 2:
+                                     raise ValueError("Emit import tool differs from its checked packet")
+                             packed[tail_start - origin:tail_start + len(tail) - origin] = tail
+-                    if resident_compare_tail:
++                    if resident_compare_tail and "catalog_native_link_ram" not in symbols:
+                         shadow_additions.append((symbols["compare_tool_tail_reu"], compare_tail))
+                     for offset, part in shadow_additions:
+                         start_at = offset + 0x1000 - origin

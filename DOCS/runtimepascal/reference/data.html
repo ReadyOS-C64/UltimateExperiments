@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Arrays, strings, Records, and pointers · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Arrays, strings, Records, and pointers"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#fixed-arrays">Fixed arrays</a></li><li><a href="#bounded-strings">Bounded strings</a></li><li><a href="#packed-records">Packed Records</a></li><li><a href="#checked-pointers">Checked pointers</a></li><li><a href="#lifetime-across-builds-and-runs">Lifetime across builds and runs</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="data.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="arrays-strings-records-and-pointers">Arrays, strings, Records, and pointers</h1>
+<p>An owned declaration allocates state when its DLL is published. A routine local lasts for one activation. A <code>var</code> formal borrows an existing cell or aggregate for the call. A value formal gets its own copy. A checked pointer can designate an eligible cell while retaining the checks associated with that cell&#39;s owner and shape.</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Owned declaration</th>
+<th>Typical formal or result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Fixed scalar array</td>
+<td><code>array[4..6] of word</code> or <code>array[3] of byte</code></td>
+<td><code>var data: array of word</code> borrows a zero-based view. A named fixed shape can also be a value formal or result in the signed build</td>
+</tr>
+<tr>
+<td>Bounded string</td>
+<td><code>Text = string[12]</code></td>
+<td><code>var text: string</code> borrows a caller&#39;s bounded string. A named bounded shape supports value arguments and results in the signed build</td>
+</tr>
+<tr>
+<td>Named Record</td>
+<td><code>Cell = record Count: word; Mark: byte end</code></td>
+<td>The signed build supports compatible typed Record references, value formals, and results for its supported layouts</td>
+</tr>
+<tr>
+<td>Array of Records</td>
+<td><code>array[5..6] of Cell</code></td>
+<td>Pass a selected row or field as a typed argument. Public array views and managed fixed-array values have element-shape restrictions</td>
+</tr>
+<tr>
+<td>Checked pointer</td>
+<td><code>p: ^word = nil</code> or <code>p: ^Cell</code></td>
+<td>A scalar or named Record pointer can take part in a supported typed call and pointer-return expression</td>
+</tr>
+<tr>
+<td>Scalar reference</td>
+<td>Destination such as a variable or <code>Cells[i]</code></td>
+<td><code>procedure Bump(var Value: word)</code> updates the supplied cell</td>
+</tr>
+</tbody></table>
+<h2 id="fixed-arrays">Fixed arrays</h2>
+<p>Declare the lower and upper bounds with <code>array[lo..hi]</code>. Bounds are inclusive, unsigned 16-bit constants. The shorthand <code>array[N]</code> declares <code>N</code> elements starting at zero. The disk examples often use <code>byte</code> or <code>word</code>. <code>char</code> and <code>integer</code> use their scalar storage widths.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">type</span> Slots = <span class="hljs-keyword">array</span>[<span class="hljs-number">300</span>..<span class="hljs-number">302</span>] <span class="hljs-keyword">of</span> word;
+<span class="hljs-keyword">var</span> a, b: Slots = (<span class="hljs-number">$1200</span>, <span class="hljs-number">$0034</span>);
+<span class="hljs-keyword">var</span> bytes: <span class="hljs-keyword">array</span>[<span class="hljs-number">4</span>] <span class="hljs-keyword">of</span> byte = (<span class="hljs-number">1</span>, <span class="hljs-number">2</span>);
+
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Nudge</span><span class="hljs-params">(<span class="hljs-keyword">var</span> cells: <span class="hljs-keyword">array</span> <span class="hljs-keyword">of</span> word)</span>;</span>
+<span class="hljs-keyword">begin</span>
+  cells[<span class="hljs-number">0</span>] := cells[<span class="hljs-number">0</span>] + <span class="hljs-number">1</span>
+<span class="hljs-keyword">end</span>;</code></pre>
+<p>Here both <code>a</code> and <code>b</code> start with three independent elements. Their final element is zero. <code>Nudge(a)</code> updates <code>a[300]</code>. The caller indexes an owned fixed array with its declared bounds. A borrowed open array starts at zero and carries the element count. An invalid read, write, or checked address reports <code>ERROR $16</code>. <a href="../examples/arrmath.pas">Array provider</a> · <a href="../examples/arrcall.pas">Array caller</a></p>
+<p>A fixed-array value has a declared element type and bounds. Keep both consistent at a published call boundary. A value copy puts the elements into independent storage. Copying a pointer variable gives two handles to the same target cell. The compiler can also use supported fixed-array leaves of Records. The shared aggregate arena holds up to 512 bytes of owned array, string, and Record storage per DLL. Executable code and aggregate initializer data compete for the compiled payload limit. <a href="../tutorial/05-contracts.html">Two-module fixed-array value example</a></p>
+<pre><code class="language-text">Caller owns a[300..302]
+   var data: array of word ──► Same three cells, viewed from index 0
+   value data: Slots       ──► Copy of three cells, retaining bounds 300..302
+</code></pre>
+<p>A public fixed scalar array supports qualified indexed reads and writes and can supply a borrowed open-array view. For example, <code>Grid.Cells[129] := 3</code> changes that cell using the published origin of 128. A procedure with <code>var Row: array of word</code> can receive <code>Grid.Cells</code> and refer to that same cell as <code>Row[1]</code>. Publish the owner first. Keep the public shape compatible when replacing it. <a href="../examples/grid.pas">Grid</a> · <a href="../examples/rowread.pas">Indexed reader</a> · <a href="../examples/viewgrid.pas">Borrowed view</a> · <a href="../examples/grid2.pas">Compatible replacement</a></p>
+<p>A left-hand subscript is evaluated before the value it will receive. Capture a designator in a checked pointer or pass it by reference if the calling code needs to keep using the same cell while another index changes.</p>
+<h2 id="bounded-strings">Bounded strings</h2>
+<p>A <code>string[N]</code> has capacity from 1 to 255 bytes. The in-memory layout is a current-length byte followed by room for at most <code>N</code> characters. <code>Length(Text)</code> gives the current number of characters. Character indices start at 1 and end at the current length. Assign a whole string to build or resize it and assign a character at a valid index to replace that character.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">type</span> Caption = <span class="hljs-keyword">string</span>[<span class="hljs-number">12</span>];
+<span class="hljs-keyword">var</span> Text: Caption = <span class="hljs-string">&#x27;C64&#x27;</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Bracket</span><span class="hljs-params">(<span class="hljs-keyword">var</span> Item: <span class="hljs-keyword">string</span>)</span>;</span>
+<span class="hljs-keyword">begin</span>
+  Item := <span class="hljs-string">&#x27;[&#x27;</span> + Item + <span class="hljs-string">&#x27;]&#x27;</span>
+<span class="hljs-keyword">end</span>;</code></pre>
+<p><code>Bracket(Text)</code> produces <code>[C64]</code>. The string operands evaluate left to right, with the destination committed after capacity checks. <code>Text[2]</code> yields the byte for <code>C</code>. <code>Text[0]</code> or <code>Text[6]</code> reports <code>ERROR $16</code>. The same status applies to a copy or concatenation that exceeds destination capacity. The destination keeps its previous value on an overflow. Supported byte expressions can be concatenated as single characters, including indexed characters and byte-returning calls. <a href="../examples/chrfmt.pas">Character formatting</a> · <a href="../examples/trywrap.pas">Overflow and self-concatenation</a></p>
+<p>Whole strings can be copied and compared with <code>=</code>, <code>&lt;&gt;</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, and <code>&gt;=</code>, including when one or both operands are borrowed. Ordering compares character bytes in sequence, with length deciding if one value is a prefix of the other. <code>var item: string</code> receives both current length and capacity from the caller. It can forward the same borrow to a compatible callee. Copying a borrowed string into an owned string saves the bytes in the owner&#39;s state. <a href="../examples/matchstr.pas">String comparison</a> · <a href="../examples/mailbox.pas">Mailbox provider</a> · <a href="../examples/sendmail.pas">Mailbox caller</a></p>
+<p>Use a bounded string type in a signed value signature when the procedure should receive its own copy or return a string. Keep published capacities consistent across call and replacement. Eligible bounded-string expressions include returned strings, named string constants, <code>Length</code> of those expressions, and checked indexing. A named string constant stays read-only. <a href="../examples/txtconst.pas">Named string constants</a> · <a href="../examples/txtindex.pas">Constant indexing</a></p>
+<h2 id="packed-records">Packed Records</h2>
+<p>A Record stores fields in declaration order. A <code>byte</code> occupies one byte and a <code>word</code> occupies two, low byte first. Fields in a comma group share a type. The signed compiler supports earlier named Record types as nested fields and supported fixed scalar array and bounded string fields within a Record. Each Record fits within 32 packed bytes. A unit can declare up to 16 fields across its Record definitions. Managed-call metadata, the aggregate arena, and the DLL payload impose additional limits on large combinations.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">type</span>
+  Point = <span class="hljs-keyword">record</span> X, Y: word <span class="hljs-keyword">end</span>;
+  Entry = <span class="hljs-keyword">record</span> Position: Point; Mark: byte <span class="hljs-keyword">end</span>;
+  Rows = <span class="hljs-keyword">array</span>[<span class="hljs-number">5</span>..<span class="hljs-number">7</span>] <span class="hljs-keyword">of</span> Entry;
+<span class="hljs-keyword">var</span>
+  First, Last: Entry = ((<span class="hljs-number">$1234</span>, <span class="hljs-number">2</span>), <span class="hljs-string">&#x27;A&#x27;</span>);
+  Table: Rows = (((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>), <span class="hljs-string">&#x27;X&#x27;</span>), (), ((<span class="hljs-number">3</span>)));</code></pre>
+<p>Each Record has an independent initializer. Lists follow field declaration order, and a nested Record uses a nested list. Missing trailing fields and rows start at zero. In this example <code>Table[6]</code> starts all zero. In <code>Table[7]</code> the nested <code>X</code> is 3 and the rest of the row is zero. Access paths such as <code>First.Position.Y</code> and <code>Table[i].Position.X</code> yield scalar cells. A whole supported child or row can also be copied or passed when the callee declares the same Record type. <a href="../examples/recinit.pas">Record initializers</a> · <a href="../examples/rowseed.pas">Initialized rows</a> · <a href="../examples/recasgn.pas">Record assignment</a></p>
+<p>A Record type has nominal identity. Two declarations with the same fields and packed width can have different identities. An alias of an existing type retains its identity. In a signed public declaration a <code>uses</code> clause and <code>Provider.Cell</code> allow a caller to refer to the provider&#39;s public type. Match that type in value, pointer, or reference parameters and results. With a value call, the parameters are independently staged and a managed result is committed after validation. Pass a <code>var</code> reference so a procedure can update the caller&#39;s Record directly.</p>
+<p>Use a bounded index for a row first, then select its fields. Both operations preserve their width if the field crosses a page boundary. <a href="../examples/recordar.pas">Indexed records</a> · <a href="../examples/recptr.pas">Record pointer</a> · <a href="../examples/recrowp.pas">Indexed row pointer</a></p>
+<h2 id="checked-pointers">Checked pointers</h2>
+<p>Declare <code>^byte</code> or <code>^word</code> for scalar cells, with <code>^char</code> and <code>^integer</code> available through the scalar type rules. For a named Record, declare <code>^Entry</code> and use <code>p^.Field</code>. Owned and supported local slots start at <code>nil</code> unless given a supported initializer. A dereference of <code>nil</code> reports <code>ERROR $17</code>. Assign or compare pointers with compatible pointee types, or use <code>nil</code>. Boolean <code>and</code> short-circuits, so a nil check can guard the dereference.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">var</span> cells: <span class="hljs-keyword">array</span>[<span class="hljs-number">5</span>..<span class="hljs-number">7</span>] <span class="hljs-keyword">of</span> word = (<span class="hljs-number">$1234</span>, <span class="hljs-number">$5678</span>);
+<span class="hljs-keyword">var</span> p: ^word;
+
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Bump</span><span class="hljs-params">(<span class="hljs-keyword">var</span> w: word)</span>;</span>
+<span class="hljs-keyword">begin</span>
+  w := w + <span class="hljs-number">1</span>
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  p := @cells[<span class="hljs-number">5</span>];
+  <span class="hljs-keyword">if</span> p &lt;&gt; <span class="hljs-keyword">nil</span> <span class="hljs-keyword">then</span> Bump(p[<span class="hljs-number">1</span>]);
+  Value := cells[<span class="hljs-number">6</span>]
+<span class="hljs-keyword">end</span>;</code></pre>
+<p><code>@cells[5]</code> evaluates the subscript once and captures the first element. <code>p[1]</code> then designates the next element in the signed build. After the call <code>Value</code> returns <code>$5679</code>. Pointer subscripting is relative to the captured element and checked against the originating array view. A pointer to an individual scalar has a single cell. The same view can travel through a typed scalar pointer parameter or a supported pointer result. <a href="../examples/indexlib.pas">Checked pointer indexing</a> · <a href="../examples/ixread.pas">Pointer parameter reads</a> · <a href="../examples/callidx.pas">Indexing a pointer result</a></p>
+<table>
+<thead>
+<tr>
+<th>Expression</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>@number</code></td>
+<td>Capture a compatible owned scalar</td>
+</tr>
+<tr>
+<td><code>@cells[i]</code></td>
+<td>Capture the checked element of an owned fixed scalar array</td>
+</tr>
+<tr>
+<td><code>@text[i]</code></td>
+<td>Capture an owned bounded string character as a signed <code>^byte</code> pointer</td>
+</tr>
+<tr>
+<td><code>@item.Count</code> or <code>@rows[i].Count</code></td>
+<td>Capture a compatible scalar field of an owned Record or row</td>
+</tr>
+<tr>
+<td><code>@rows[i]</code></td>
+<td>Capture the named Record row</td>
+</tr>
+<tr>
+<td><code>p^</code></td>
+<td>Read or write the pointed scalar or select a Record target</td>
+</tr>
+<tr>
+<td><code>p^.Count</code></td>
+<td>Select a scalar or supported nested field through a Record pointer</td>
+</tr>
+</tbody></table>
+<p>Use typed <code>var</code> formals to borrow eligible frame cells, string characters, scalar array elements, or projected fields. Keep those borrows within their activation. Long-lived pointer slots use supported owner-backed targets. An address-taking bounds failure reports <code>ERROR $16</code>. Access through an invalid pointer reports <code>ERROR $17</code>. Treat checked pointer values as typed designators. For separately allocated expansion memory use <a href="providers.html#heap-blocks">Heap handles</a>.</p>
+<h2 id="lifetime-across-builds-and-runs">Lifetime across builds and runs</h2>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Owned aggregates and pointers</th>
+<th>Call-local data</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Repeated invocation in the same session</td>
+<td>Current state remains available</td>
+<td>Each invocation initializes its own supported locals</td>
+</tr>
+<tr>
+<td>F6 code release, followed by F3 Run</td>
+<td>The runtime restores code as needed and keeps the registered owner&#39;s state and eligible checked pointers</td>
+<td>A new invocation creates a new frame</td>
+</tr>
+<tr>
+<td>Successful compatible replacement of the owner</td>
+<td>The replacement starts with its declared initial state</td>
+<td>New invocations use the replacement</td>
+</tr>
+<tr>
+<td>Save a DLL to disk, restart and load it</td>
+<td>The saved object provides declarations and initializers. Rebuild live values through the program</td>
+<td>New invocations start fresh</td>
+</tr>
+</tbody></table>
+<p><a href="pascal.html">Pascal calls and publication</a> · <a href="editor.html">Edit, Run, Release, and disk operations</a> · <a href="assembly.html">Assembler references</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

@@ -1,0 +1,620 @@
+diff --git a/src/asmabi.asm b/src/asmabi.asm
+index 1af0f3d..b22c3ce 100644
+--- a/src/asmabi.asm
++++ b/src/asmabi.asm
+@@ -305,24 +305,19 @@ abi_match_name:
+     sta .read+1
+     sty .read+2
+     stx .count
+-    lda #0
+-    sta .index
++    ldx #0
+ .next:
+-    lda .index
+-    cmp .count
++    cpx .count
+     beq .missing
+     ldy #0
+-    ldx #0
+ .compare:
+-    lda asm_name,x
++    lda asm_name,y
+ .read:
+     cmp $ffff,y
+     bne .skip
+     iny
+-    inx
+-    cpx #8
++    cpy #8
+     bne .compare
+-    ldx .index
+     clc
+     rts
+ .skip:
+@@ -332,12 +327,11 @@ abi_match_name:
+     sta .read+1
+     bcc +
+     inc .read+2
+-+   inc .index
+++   inx
+     bne .next
+ .missing:
+     sec
+     rts
+-.index: !byte 0
+ .count: !byte 0
+ abi_name_stride: !byte 8
+ 
+@@ -501,23 +495,13 @@ abi_raw_branch:
+ 
+ !zone abi_track_opcode
+ abi_track_opcode:
+-    pha
+-    lda abi_tracking
+-    beq .done
+-    pla
++    ldx abi_tracking
++    beq .untracked
+     pha
+     cmp #$20                     ; use .callprep for queued arguments
+     beq .raw_call
+     cmp #$60                     ; a framed body must release its frame
+     beq .return
+-    cmp #$48                     ; PHA, PHP
+-    beq .push
+-    cmp #$08
+-    beq .push
+-    cmp #$68                     ; PLA, PLP
+-    beq .pop
+-    cmp #$28
+-    beq .pop
+     cmp #$9a                     ; TXS
+     beq .unknown
+     cmp #$40                     ; RTI
+@@ -525,6 +509,12 @@ abi_track_opcode:
+     cmp #$4c                     ; opaque JMP
+     beq .unknown
+     cmp #$6c
++    beq .unknown
++    and #$bf
++    cmp #$08                     ; PHA, PHP
++    beq .push
++    cmp #$28                     ; PLA, PLP
++    beq .pop
+     bne .done
+ .unknown:
+     jsr abi_raw_branch
+@@ -552,6 +542,7 @@ abi_track_opcode:
+     jsr abi_require_balanced
+ .done:
+     pla
++.untracked:
+     rts
+ .error:
+     jmp abi_stack_error
+@@ -601,18 +592,17 @@ abi_local_hi = abi_local_lo+max_routine_locals
+ 
+ !zone abi_match_nil
+ abi_match_nil:
+-    lda asm_name
+-    cmp #'n'
+-    bne .done
+-    lda asm_name+1
+-    cmp #'i'
+-    bne .done
+-    lda asm_name+2
+-    cmp #'l'
++    ldx #2
++.next:
++    lda asm_name,x
++    cmp .nil,x
+     bne .done
++    dex
++    bpl .next
+     lda asm_name+3
+ .done:
+     rts
++.nil: !text "nil"
+ 
+ abi_emit_constant_handle:
+     sty .high+1
+diff --git a/src/asmowned.asm b/src/asmowned.asm
+index 2d8eaf8..0931411 100644
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -3,28 +3,6 @@
+ ; bit 5 means a checked index remains in the source, and bit 4 selects a frame local.
+ !zone abi_named_owned
+ abi_named_owned:
+-    jsr abi_match_nil
+-    bne .variable
+-    ldx #$ff
+-    ldy #1
+-    lda #abi_nil_kind
+-    jmp abi_record_owned
+-.variable:
+-    jsr abi_find_local
+-    bcs .unit
+-    ldy abi_local_types,x
+-    tya
+-    and #signature_pointer
+-    bne +
+-    jmp abi_bad_owned
+-+   txa
+-    ora #$10
+-    tax
+-    tya
+-    ldy #1
+-    jmp abi_record_owned
+-.unit:
+-    jsr abi_find_owned_name
+     lda var_kinds,x
+     and #var_pointer|var_array
+     cmp #var_pointer
+@@ -45,6 +23,7 @@ abi_named_owned:
+     ; Keep the lowering shape of @component. The source actual has the
+     ; pointee's var kind, while Emit still needs the indexed address recipe.
+     jsr abi_address_shape
++abi_component_var_kind:
+     cmp #signature_pointer|signature_pointer_word
+     lda #typed_argument_var_byte
+     bcc +
+@@ -114,6 +93,18 @@ abi_find_owned_name:
+ abi_bad_owned:
+     jmp abi_call_error
+ 
++abi_dereference_kind:
++    tax
++    and #$ff-signature_pointer_word
++    cmp #signature_pointer
++    bne abi_bad_owned
++    jsr asm_step
++    txa
++    ora #abi_checked_pointer
++    sta abi_source_reference
++    and #$7f
++    jmp abi_component_var_kind
++
+ !zone abi_capture_owned
+ abi_capture_owned:
+     lda abi_reference_slot
+@@ -132,11 +123,25 @@ abi_capture_owned:
+     jsr abi_push_literal_zero
+     jmp abi_call_capture
+ .pointer:
++    lda abi_source_reference
++    cmp #abi_checked_pointer|signature_pointer
++    bcs .dereference
+     ldy #array_pointer_capture
++    bne .capture_pointer
++.dereference:
++    cmp #abi_checked_pointer|signature_pointer|signature_pointer_word
++    lda #array_pointer_read|array_pointer_check_flag
++    adc #0
++    ldx abi_reference_slot
++    bmi +
++    ora #array_pointer_borrowed
+++   tay
++.capture_pointer:
+     lda #0
+     jsr abi_push_literal_word
+     jsr abi_push_literal_zero
+     bit abi_reference_slot
++    bpl .parameter
+     bvs .address
+     lda abi_reference_slot
+     and #$10
+@@ -152,6 +157,10 @@ abi_capture_owned:
+ .local:
+     lda abi_reference_slot
+     and #$8f
++    bne .load_frame
++.parameter:
++    lda abi_reference_slot
++.load_frame:
+     jsr abi_load_word
+     jmp .push_handle
+ .address:
+@@ -189,23 +198,15 @@ abi_push_address_index:
+     jmp abi_call_capture          ; returns the private logical handle
+ 
+ abi_push_owned_mode:
+-    pha
+-    lda array_base_hi,x
+-    and #1
+-    tay
+-    pla
+     sta .mode+1
+     lda var_kinds,x
+-    and #type_word
+-    asl
+-    asl
+-    asl
+-    asl
+-    asl
++    lsr
++    lsr                           ; carry receives type_word
++    lda array_base_hi,x
++    and #1
++    bcc .mode
++    ora #$40
+ .mode:
+-    ora #0
+-    sty .base+1
+-.base:
+     ora #0
+     tay
+     lda array_base_by_var,x
+diff --git a/src/asmrefaccess.asm b/src/asmrefaccess.asm
+index 7809973..34221f6 100644
+--- a/src/asmrefaccess.asm
++++ b/src/asmrefaccess.asm
+@@ -8,21 +8,24 @@ abi_store_reference:
+     lda #$80
+ abi_access_reference:
+     sta .write
+-    jsr asm_space
+-    lda asm_cursor
+-    sta pending_import_source
+-    lda asm_cursor+1
+-    eor #>source
+-    sta pending_import_source+1
++    jsr abi_record_import_source
+     jsr abi_read_reference
+     bpl +
+     jmp abi_call_error
+ +   jsr abi_reference_access_width
+     sty .scalar_mode
+     stx .width_value
+-    jsr abi_normalize_reference_store
++    ; The final load or store already validates the handle.
++    lda abi_source_reference
++    and #$ff-abi_checked_pointer
++    sta abi_source_reference
+     lda .write
+     beq .shape
++    lda abi_source_reference
++    cmp #typed_argument_var_boolean
++    bne +
++    jsr abi_normalize_boolean
+++   ldx .width_value
+     cpx #type_word
+     beq .save_word
+     jsr abi_push_register_byte
+diff --git a/src/asmreference.asm b/src/asmreference.asm
+index 2264216..411cd4d 100644
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -31,6 +31,18 @@ abi_read_reference:
+     jsr asm_space
+     cmp #'@'
+     beq .address
++    jsr .named
++    pha
++    jsr asm_space
++    cmp #'^'
++    bne .plain
++    jsr load_asm_owned
++    pla
++    jmp abi_dereference_kind
++.plain:
++    pla
++    rts
++.named:
+     jsr abi_read_name
+     jsr abi_find_arg
+     bcs .owned
+@@ -99,6 +111,29 @@ abi_set_pointer:
+     jsr load_asm_pointer
+     jmp abi_assign_pointer
+ 
++abi_local_scalar_kind:
++    lda abi_local_types,x
++    bpl +
++    lda #0
+++   eor #3
++    rts
++
++abi_record_local_pointer:
++    txa
++    ora #$10
++    tax
++    tya
++    ldy #1
++    jmp abi_record_owned
++
++abi_find_unit_reference:
++    txa
++    pha
++    jsr load_asm_owned
++    pla
++    tax
++    jmp abi_named_owned
++
+ abi_record_owned:
+     sta abi_source_reference
+     sty abi_source_reference_words
+@@ -119,6 +154,7 @@ abi_reference_slot: !byte 0
+ ; Nil can fill a pointer slot of either width. Keep it distinct from
+ ; a scalar zero and from the two-word aggregate descriptors.
+ abi_nil_kind = $80
++abi_checked_pointer = $80     ; tagged pointer signature is distinct from literal nil
+ !zone abi_match_reference
+ abi_match_reference:
+     cmp #abi_nil_kind
+diff --git a/src/asmscalarcall.asm b/src/asmscalarcall.asm
+index c7d922f..e1aaef1 100644
+--- a/src/asmscalarcall.asm
++++ b/src/asmscalarcall.asm
+@@ -116,12 +116,7 @@ abi_emit_jsr:
+ 
+ !zone abi_call_lookup
+ abi_call_lookup:
+-    jsr asm_space
+-    lda asm_cursor
+-    sta pending_import_source
+-    lda asm_cursor+1
+-    eor #>source
+-    sta pending_import_source+1
++    jsr abi_record_import_source
+     jsr abi_read_name
+     jsr asm_space
+     cmp #'.'
+@@ -153,13 +148,8 @@ abi_call_lookup:
+     ldx extern_count
+     jsr abi_match_name
+     bcs .used
+-    stx .alias_index
+     txa
+-    asl
+-    asl
+-    asl
+-    asl
+-    adc .alias_index
++    jsr variable_key_offset
+     tay
+     ldx #0
+ .alias_key:
+@@ -213,7 +203,15 @@ abi_call_lookup:
+     rts
+ .unsupported:
+     jmp abi_call_error
+-.alias_index: !byte 0
++
++abi_record_import_source:
++    jsr asm_space
++    lda asm_cursor
++    sta pending_import_source
++    lda asm_cursor+1
++    eor #>source
++    sta pending_import_source+1
++    rts
+ 
+ abi_intern_current_key:
+     lda #<import_name
+diff --git a/src/asmstate.asm b/src/asmstate.asm
+index db54ceb..78c0eab 100644
+--- a/src/asmstate.asm
++++ b/src/asmstate.asm
+@@ -88,12 +88,7 @@ abi_store_state:
+ ; getter key. Either path exposes the ordinary byte/word width in Emit.
+ !zone abi_find_state
+ abi_find_state:
+-    jsr asm_space
+-    lda asm_cursor
+-    sta pending_import_source
+-    lda asm_cursor+1
+-    eor #>source
+-    sta pending_import_source+1
++    jsr abi_record_import_source
+     jsr abi_read_name
+     jsr asm_space
+     cmp #'.'
+diff --git a/src/asmtypedcall.asm b/src/asmtypedcall.asm
+index 68f512d..b1fbbf8 100644
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -18,14 +18,15 @@ abi_call_typed_direct:
+ .next:
+     jsr abi_next_argument_kind
+     beq .emit
+-    sta abi_expected_scalar
++    pha
+     jsr asm_space
+     cmp #','
+     bne .bad
+     jsr asm_step
+-    lda abi_expected_scalar
++    pla
+     cmp #typed_argument_byte_pointer
+     bcs .reference
++    sta abi_expected_scalar
+     jsr abi_read_expected_operand
+     jmp .next
+ .reference:
+@@ -149,11 +150,11 @@ abi_check_scalar_kind:
+ !zone abi_read_owned_reference
+ abi_read_owned_reference:
+     jsr abi_match_nil
+-    beq .load
++    beq .nil
+     jsr abi_find_local
+     bcc .local
+     jsr abi_find_variable
+-    bcs .load
++    bcs .missing
+     lda var_kinds,x
+     and #$ff-var_reu
+     ldy #typed_argument_var_word
+@@ -167,36 +168,40 @@ abi_read_owned_reference:
+     bne .load
+ .save:
+     tya
++.one:
+     ldy #1
+     jmp abi_record_owned
+ .local:
+-    lda abi_local_types,x
++    ldy abi_local_types,x
++    tya
+     and #signature_pointer
+-    bne .load
++    bne .pointer
+     jsr abi_local_scalar_kind
+     jmp abi_record_frame_local
++.pointer:
++    jmp abi_record_local_pointer
++.nil:
++    ldx #$ff
++    lda #abi_nil_kind
++    bne .one
++.missing:
++    jmp abi_call_error
+ .load:
+-    jsr load_asm_owned
+-    jmp abi_named_owned
+-
+-abi_local_scalar_kind:
+-    lda abi_local_types,x
+-    bpl +
+-    lda #0
+-+   eor #3
+-    rts
+-
++    jmp abi_find_unit_reference
+ abi_load_reference_word:
++    ldx abi_source_reference
+     lda abi_reference_slot
+     bmi .owned
++    cpx #abi_checked_pointer|signature_pointer
++    bcs .other
+     jmp abi_load_word
+ .owned:
+-    lda abi_source_reference
+-    cmp #typed_argument_var_word
++    cpx #typed_argument_var_word
+     bcc .other
+-    cmp #typed_argument_limit
++    cpx #typed_argument_limit
+     bcc .scalar
+ .other:
++    jsr load_asm_owned
+     jmp abi_capture_owned
+ .scalar:
+     lda abi_reference_slot
+diff --git a/src/asmtypedframe.asm b/src/asmtypedframe.asm
+index 88075b9..de6130a 100644
+--- a/src/asmtypedframe.asm
++++ b/src/asmtypedframe.asm
+@@ -25,10 +25,11 @@ abi_prepare_frame_signature:
+     jsr abi_next_argument_kind
+     beq .ready
+     sta abi_typed_kinds,y
++    pha
+     txa
+     sta abi_typed_slots,y
+     inx
+-    lda abi_typed_kinds,y
++    pla
+     cmp #typed_argument_byte_array
+     bcc .shift
+     cmp #typed_argument_var_word
+@@ -79,18 +80,10 @@ abi_typed_reference_slot:
+     bcs +
+     ldx abi_reference_slot
+     jmp abi_record_frame_parameter
+-+   tay
+-    lda legacy_parameter_flag,y
+-    cpy #typed_argument_var_word
+-    bcc .reference
+-    tya
+-    ldy #1
+-    bne .save
+-.reference:
+++   jsr abi_reference_wire_kind
+     pha
+     jsr abi_reference_words
+     pla
+-.save:
+     sta abi_source_reference
+     sty abi_source_reference_words
+     rts
+@@ -143,16 +136,3 @@ abi_require_scalar_slot:
+ .done:
+     lda #typed_argument_word
+     rts
+-
+-
+-
+-!zone abi_normalize_reference_store
+-abi_normalize_reference_store:
+-    lda abi_reference_write
+-    beq .done
+-    lda abi_source_reference
+-    cmp #typed_argument_var_boolean
+-    bne .done
+-    jmp abi_normalize_boolean
+-.done:
+-    rts
+diff --git a/src/linkvalidate.asm b/src/linkvalidate.asm
+index 85e6217..6cfb5b6 100644
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -2,7 +2,7 @@
+ ; pages can hold an inactive overlay or staged parents, so save all bytes.
+ link_validator_ram = library_stage_window
+ link_validator_end = link_validator_ram+$600
+-link_validator_token_bytes = $400
++link_validator_token_bytes = $400-8*hosted
+ link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment-link_high_fragment-link_library_fragment
+ link_validator_packed_ram = link_validator_end-link_validator_token_bytes
+ compare_signature_right = next_operand
+diff --git a/src/main.asm b/src/main.asm
+index 1457e01..109ab4b 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -73,9 +73,9 @@ high_run_end = $ce00          ; Parse reloads the part of high RAM borrowed by R
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $5730
+-    host_high_token_bytes = $4b0
+-    link_high_fragment = $120
++    host_high_stage = $5748
++    host_high_token_bytes = $4ac
++    link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+     host_mid_token_bytes = $6b0
+@@ -346,7 +346,7 @@ asm_opcode_token_bytes = $288+hosted
+     link_header_fragment = $200-asm_header_token_bytes
+     link_map_fragment = $100-asm_macro_map_token_bytes
+     link_validate_fragment = $100-asm_validate_token_bytes
+-    link_macro_fragment = $21
++    link_macro_fragment = $25
+ } else {
+     asm_header_token_bytes = $1c0
+     asm_macro_map_token_bytes = $a9
+@@ -362,8 +362,8 @@ scanner_token_bytes = $34c-hosted
+ phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+-asm_owned_token_bytes = $1b1
+-asm_macro_token_bytes = $508
++asm_owned_token_bytes = $1b1-4*hosted
++asm_macro_token_bytes = $508-4*hosted
+ asm_record_seed_capacity = $dd
+ asm_pointer_seed_capacity = $fa
+ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+@@ -371,7 +371,7 @@ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $933+$f*hosted
++asm_abi_token_bytes = $954+$f*hosted
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+diff --git a/tests/native_asm_deref_package.py b/tests/native_asm_deref_package.py
+new file mode 100644
+index 0000000..03a6fd8

@@ -1,0 +1,335 @@
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -1,3 +1,6 @@
++record_parse_packet_ram = call_names
++!if <record_parse_packet_ram | record_parse_packet_ram+nested_record_pages*$100 > compiler_key_ram { !error "packed Record input exceeds the idle call keys" }
++
+ ; Stage and check all three pages together. Return the long-source
+ ; reader's page before Parse, and return both Array loans before Emit.
+ !zone acquire_nested_record_tool
+@@ -29,7 +32,7 @@
+     jsr check_qualifier_gateway
+     bcs .miss
+     lda #>nested_record_cache_reu
+-    jsr nested_record_transfer
++    jsr nested_record_packet
+     lda #$91
+     jsr dma
+     jsr check_nested_record_stock
+@@ -37,22 +40,30 @@
+ .miss:
+     jsr load_nested_record_file
+     bcs .discard
++    lda #>nested_record_cache_reu
++    jsr nested_record_packet
+     jsr check_nested_record_stock
+     bcs .discard
+     lda #1
+     sta nested_record_cached
+-    lda #>nested_record_cache_reu
+-    jsr nested_record_transfer
+     lda #$90
+     jsr dma
+ .scatter:
+     jsr nested_record_gate
+     lda #$90
+     jsr dma
+-    lda #>(nested_record_cache_reu+$200)
+-    jsr nested_record_gate_transfer
+-    lda #$91
+-    jsr dma
++    ; The checked stream decodes the contiguous Record image and
++    ; the separated result parser. Scatter the image's final page
++    ; to the gate loan before restoring the source reader.
++    lda #>record_parse_packet_ram
++    sta dma_c64+1
++    jsr unpack_two_staged_blocks
++    ldx #0
++.gate:
++    lda array_upper_ram,x
++    sta nested_record_tail_ram,x
++    inx
++    bne .gate
+     lda #>(nested_record_backup_reu+$200)
+     ldx #>array_upper_ram
+     ldy #1
+@@ -86,13 +97,16 @@
+ 
+ nested_record_gate:
+     lda #>nested_record_gate_backup_reu
+-nested_record_gate_transfer:
+     ldx #>nested_record_tail_ram
+     ldy #1
+     bne nested_record_select
+ 
++nested_record_packet:
++    ldx #>record_parse_packet_ram
++    bne .pages
+ nested_record_transfer:
+     ldx #>nested_record_ram
++.pages:
+     ldy #nested_record_pages
+ nested_record_select:
+     jsr prepare_snapshot_pages
+@@ -146,8 +160,9 @@
+     bcs .finish
+     lda #$90
+     jsr dma
+-    ldx #>(nested_record_ram+nested_record_pages*$100)
+-    jsr read_nested_record_pages
++    lda #>record_parse_packet_ram
++    ldx #>(record_parse_packet_ram+nested_record_pages*$100)
++    jsr read_record_pages_at
+     bcs .finish
+     cpy #$40
+     bne .bad
+@@ -168,15 +183,15 @@
+ ; the pinned seal and the complete bytes before executing warm stock.
+ !zone check_nested_record_stock
+ check_nested_record_stock:
+-    lda nested_record_ram+nested_record_pages*$100-2
++    lda record_parse_packet_ram+nested_record_pages*$100-2
+ nested_file_sum = *+1
+     cmp #0
+     bne .bad
+-    lda nested_record_ram+nested_record_pages*$100-1
++    lda record_parse_packet_ram+nested_record_pages*$100-1
+ nested_file_rolling = *+1
+     cmp #0
+     bne .bad
+-    ldx #>(nested_record_ram+nested_record_pages*$100)
++    ldx #>(record_parse_packet_ram+nested_record_pages*$100)
+ check_record_packet:
+     jsr checksum_through_page
+     bne .bad
+--- a/src/loadpublicpointer.asm
++++ b/src/loadpublicpointer.asm
+@@ -6,7 +6,7 @@
+ }
+     ldx #phase_transfer_public_array_compiler
+     jsr read_phase_data
+-    ldx #>meta
++    ldx #>public_compiler_stage_end
+     jsr checksum_through_page
+     bne .damaged
+ !if public_pointer_var_calls {
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -677,7 +677,7 @@
+ ; The optional stock is reinstalled after each launcher resume.
+ local_record_app_tail_bytes = $a8
+ local_record_app_front_reu = $0c00
+-local_record_app_front_bytes = $29
++local_record_app_front_bytes = $2d
+ ; Bankless stock borrows the gap after the parked macro map page.
+ local_record_app_gap_reu = $0600
+ local_record_app_gap_bytes = $2b
+@@ -2076,8 +2076,11 @@
+         }
+         !if public_compiler_tail_bytes <= 0 { !error "packed shell leaves no compiler backing" }
+         public_compiler_token_bytes = public_compiler_head_bytes+public_compiler_tail_bytes
+-        public_compiler_stage = meta-public_compiler_token_bytes
+-        !if public_compiler_stage < parse_packed_end { !error "compiler tools cross the unpacked Parse overlay" }
++        ; The packed input may borrow stale term lanes before Parse resets
++        ; them. Stop below the installed record result parser at $5568.
++        public_compiler_stage_end = (term_high+max_terms) & $ff00
++        public_compiler_stage = public_compiler_stage_end-public_compiler_token_bytes
++        !if public_compiler_stage < window+parser_size { !error "compiler tools cross the unpacked Parse overlay" }
+     } else {
+         public_compiler_token_bytes = public_compiler_head_bytes
+         public_compiler_stage = meta-public_compiler_token_bytes
+@@ -2137,7 +2140,7 @@
+ install_comparison_stock = record_stock_install_ram
+ 
+ ; The packed input is returned before the source arena is mapped for Parse.
+-!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$410 { !error "record staging exceeds the temporary Array helper loan" }
++!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$414 { !error "record staging exceeds the temporary Array helper loan" }
+ !if comparison_disk_end > comparison_file_ram { !error "record installer exceeds the inactive overlay window" }
+ !if frame_packed_reu+frame_run_span > local_record_extra_reu { !error "record stock overlaps the Run transfer seed" }
+ !if record_pointer_tool_ram <> array_data_ram | record_pointer_stock_bytes > $100 { !error "record entry exceeds one lower array arena page" }
+--- /dev/null
++++ b/src/recordactualresult.asm
+@@ -0,0 +1,56 @@
++; An owner-bearing argument or result can use a borrowed formal, the
++; value produced by an explicit extern, or a newly captured owned handle.
++!zone select_public_record_result
++select_public_record_result:
++    lda #0
++select_public_record_actual:
++    ldx active_body
++    cpx m_exports
++    bcc .inspect
++    cmp #0
++    beq .private
++.inspect:
++    jsr peek
++    cmp #'@'
++    beq .capture
++    jsr name
++    jsr peek
++    cmp #'('
++    beq .alias
++    jsr lookup_parameter
++    bcs .unshadowed
++    ldx active_body
++    cpx m_exports
++    bcs .rewind
++    jsr rewind_name
++    inc public_record_forward
++    jsr parse_pointer_term
++    dec public_record_forward
++    rts
++.unshadowed:
++    jsr lookup_routine_local
++    bcc .rewind
++.alias:
++    jsr lookup_external
++    bcs .rewind
++    ldx lookup_index
++    lda header_high+max_bodies,x
++    and #$f0
++    cmp #pointer_result_record*16
++    bne .rewind
++    txa
++    clc
++    adc #max_bodies
++    tax
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr parse_record_pointer_call_x
++    ldx #0
++    jmp save_term
++.rewind:
++    jsr rewind_name
++.capture:
++    jmp capture_public_pointer_result
++.private:
++    jmp parse_pointer_term
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -6,9 +6,6 @@
+ !if pointer_record_parameter_tag+2*max_args > pointer_call_tag { !error "record parameters overlap call pointer IDs" }
+ !if max_named_declarations <> 16 { !error "record parameters require nibble-sized type IDs" }
+ 
+-; One nominal row per compiler body or extern marker.
+-body_record_low = meta-2*(max_bodies+max_imports)
+-body_record_high = body_record_low+max_bodies+max_imports
+ header_record_low = body_argument_words+3*max_bodies
+ header_record_high = header_record_low+1
+ header_record_count = header_record_high+1
+--- a/src/recordresults.asm
++++ b/src/recordresults.asm
+@@ -31,6 +31,7 @@
+ ; Nested actuals may establish an unrelated record comparison type.
+ parse_record_pointer_call:
+     ldx lookup_index
++parse_record_pointer_call_x:
+     jsr record_result_identity
+     jsr check_record_type_id
+     lda record_pointer_identity
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -1,6 +1,10 @@
+ ; The disk stock is assembled independently of the 16-bit app image.
+ !source "app-layout.sym"
+ !source "src/parsermacros.asm"
++
++; One nominal row per compiler body or extern marker.
++body_record_low = meta-2*(max_bodies+max_imports)
++body_record_high = body_record_low+max_bodies+max_imports
+ 
+ * = 0
+ seed_record_pointer_tool:
+@@ -29,6 +33,7 @@
+     !source "src/recordresultemit.asm"
+     !source "src/loadnestedrecord.asm"
+     !source "src/schemapublishload.asm"
++    !source "src/recordpublicparse.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+@@ -57,7 +62,6 @@
+     !source "src/localrecordwidth.asm"
+     !source "src/recordindexcondition.asm"
+     !source "src/recordcopyswap.asm"
+-    !source "src/recordpublicparse.asm"
+ 
+     !if * > nested_record_ram+$200 { !error "nested record prefix exceeds two Array pages" }
+     !fill nested_record_ram+$200-*,0
+@@ -68,6 +72,12 @@
+     !source "src/localrecordpointer.asm"
+     !source "src/recordheaderreset.asm"
+     !if * > nested_record_tail_ram+$fe { !error "nested record tail exceeds the gate loan" }
++}
++!pseudopc term_high+max_terms {
++    record_actual_result_ram = *
++    !source "src/recordactualresult.asm"
++    record_actual_result_end = *
++    !if record_actual_result_end > body_record_low { !error "record result parser overlaps signature rows" }
+ }
+ end_nested_record_tool:
+ !if nested_record_ram+nested_record_pages*$100 <> parse_source_arena { !error "nested record staging crosses the source extension" }
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -1,31 +1,3 @@
+-; Published routines use owner-bearing record handles. A result can
+-; forward its incoming word or capture one of its unit's owned handles.
+-!zone select_public_record_result
+-select_public_record_result:
+-    lda #0
+-; The argument path enters with a nonzero extern marker in A.
+-select_public_record_actual:
+-    ldx active_body
+-    cpx m_exports
+-    bcc .inspect
+-    cmp #0
+-    bne .capture
+-    jmp parse_pointer_term
+-.inspect:
+-    jsr peek
+-    cmp #'@'
+-    beq .capture
+-    jsr name
+-    jsr lookup_parameter
+-    jsr rewind_name              ; preserves the lookup carry
+-    bcs .capture
+-    inc public_record_forward
+-    jsr parse_pointer_term
+-    dec public_record_forward
+-    rts
+-.capture:
+-    jmp capture_public_pointer_result
+-
+ public_record_forward: !byte 0
+ 
+ ; A record declaration may provide a public type or an explicit extern shape.
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -757,6 +757,26 @@
+         raise ValueError("Record compiler seed contains trailing bytes")
+     record, local, arrays, arguments, nested, installer, paths, parameters, gateway = sections
+     capacity = symbols["nested_record_pages"] * 256
++    if "record_actual_result_ram" in symbols:
++        # At acquisition the final decoded Record page is scattered to the
++        # Array gates. The packed input borrows idle call-key space.
++        prefix = 2 * 256
++        size = symbols["record_actual_result_end"] - symbols["record_actual_result_ram"]
++        image, results = nested[:-size], nested[-size:]
++        if not prefix < len(image) <= capacity:
++            raise ValueError("Invalid expanded Record packet")
++        blocks = bytearray()
++        for target, data in ((symbols["nested_record_ram"], image.ljust(capacity, b"\0")),
++                             (symbols["record_actual_result_ram"], results)):
++            offset = len(blocks) + 2
++            blocks.extend(struct.pack("<H", target) + pack_block(data))
++            end = len(blocks)
++            stage = symbols["record_parse_packet_ram"]
++            if target < stage+capacity and target+len(data) > stage:
++                raise ValueError("Expanded Record helper overwrites the packed input")
++            if unpack_stream_block(blocks, offset) != (data, end):
++                raise ValueError("Packed Record helper changes decoded bytes")
++        nested = blocks
+     nested = checked_header(nested, capacity, 0)
+     paths = checked_header(paths, symbols["record_copy_packet_pages"] * 256, 0)
+     parameter_size = symbols["record_parameter_main_pages"] * 256

@@ -1,0 +1,877 @@
+--- a/src/editarena.asm
++++ b/src/editarena.asm
+@@ -31,10 +31,13 @@
+     bne swap_array_pages
+ 
+ swap_parse_arena:
+-    ; One code page followed by the populated source extension.
++    ; One code page followed by the direct source pages and the aperture.
+     lda edit_length+1
+     sec
+     sbc #source_cpu_pages-2
++    cmp #parse_direct_pages+1
++    bcc swap_array_pages
++    lda #parse_direct_pages+1
+ swap_array_pages:
+     pha
+     lda #>edit_arena_reu
+--- a/src/lookup.asm
++++ b/src/lookup.asm
+@@ -53,21 +53,7 @@
+     lda record_annex_source+1
+     adc annex_offsets_hi,x
+     sta record_schema_source+1
+-    ldy #1
+-    lda (record_schema_source),y
+-    tax
+-    dey
+-    lda (record_schema_source),y
+-    pha
+-    lda record_schema_source
+-    clc
+-    adc #2
+-    sta record_schema_source
+-    bcc +
+-    inc record_schema_source+1
+-+   pla
+-    clc
+-    rts
++    jmp read_qualified_schema_packet
+ .failed:
+     lda #record_lookup_bad_directory
+     sec
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -50,6 +50,11 @@
+ array_data_ram = $b000        ; first page of each private array arena
+ array_upper_ram = $a800       ; second page of each private array arena
+ parse_source_arena = array_upper_ram+$100
++; Keep an aperture for the remaining source pages below the implicit resolver.
++record_implicit_ram = $b300
++parse_direct_pages = (record_implicit_ram-parse_source_arena)/$100
++parse_tail_ram = parse_source_arena+(parse_direct_pages-1)*$100
++parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+ asm_typed_token_bytes = $307
+@@ -372,11 +377,18 @@
+ schema_tool_reu = $8500
+ schema_loan_pages = 11
+ schema_qualifier_reu = $7800
+-schema_owners_reu = schema_qualifier_reu+$a00
+-schema_qualifier_pages = schema_loan_pages
+-schema_qualifier_stock_pages = 8
+-schema_qualifier_packed_ram = schema_tool_ram+(schema_qualifier_pages-schema_qualifier_stock_pages+1)*$100
+-schema_qualifier_cold_ram = schema_tool_ram+schema_qualifier_pages*$100-$20
++schema_qualifier_ram = $7300
++schema_owners_reu = schema_qualifier_reu+$b00
++schema_qualifier_pages = 12
++schema_qualifier_stock_pages = 9
++schema_qualifier_packed_ram = schema_qualifier_ram+(schema_qualifier_pages-schema_qualifier_stock_pages+1)*$100
++schema_qualifier_cold_ram = schema_qualifier_ram+schema_qualifier_pages*$100-$20
++!if schema_qualifier_reu+schema_qualifier_pages*$100 > schema_tool_reu { !error "qualified lookup crosses Link backing" }
++qualified_schema_zp = $02
++qualified_import_gate = record_external_select_ram+$f4
++qualified_import_wire = qualified_import_gate+1
++implicit_frontier = qualified_import_wire+2
++implicit_gate = implicit_frontier+1
+ schema_import_meta_reu = $7400
+ schema_tool_encode = schema_tool_ram+3
+ schema_tool_append = schema_tool_ram+6
+@@ -1978,15 +1990,28 @@
+ record_loader_reu = $4fa0
+ record_loader_ram = load_stage+$100
+ record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
+-record_parameter_pages = 7
++record_implicit_pages = 2
++record_parameter_pages = 7+record_implicit_pages
+ record_result_ram = compiler_high_ram-$100
+ record_public_ram = record_result_ram-$100
++setup_mapped_tail = record_public_ram+$e9
++public_record_forward = setup_mapped_tail-1
+ schema_publisher_reu = asm_macro_map_reu
+ record_result_reu = schema_publisher_reu+schema_publisher_pages*$100
+ schema_publisher_stage_reu = record_result_reu+$100
+ record_external_select_reu = schema_publisher_stage_reu+$100
+ record_external_term_reu = record_external_select_reu+$100
++record_implicit_reu = record_external_term_reu+$100
+ record_external_select_ram = record_public_ram-$100
++!if record_implicit_ram+record_implicit_pages*$100 <> record_external_select_ram { !error "implicit Parse pages cross the source aperture or selector" }
++lookup_qualified_record_call = record_implicit_ram
++lookup_used_record_call = record_implicit_ram+3
++invoke_record_qualifier = record_implicit_ram+6
++check_explicit_alias_room = record_implicit_ram+9
++reset_implicit_record_calls = record_implicit_ram+12
++select_public_record_result = record_implicit_ram+15
++select_public_record_actual = record_implicit_ram+18
++find_record_result_row = record_external_select_ram+15
+ record_external_term_ram = term_high+max_terms
+ record_external_term_bytes = body_record_low-record_external_term_ram
+ parse_external_record_value = record_external_select_ram
+@@ -1994,7 +2019,7 @@
+ record_result_condition_width = record_external_select_ram+6
+ parse_standalone_pointer_handle = record_external_select_ram+9
+ install_external_record_term = record_external_select_ram+12
+-!if record_external_term_reu+$100 > typed_shape_registry_reu { !error "publisher staging overlaps shape registry" }
++!if record_implicit_reu+record_implicit_pages*$100 > asm_macro_map_reu+asm_macro_text_bytes { !error "automatic call stock crosses the macro map loan" }
+ select_standalone_record_result = record_public_ram
+ check_standalone_record_borrow = record_public_ram+3
+ select_standalone_record_access = record_public_ram+6
+@@ -2015,21 +2040,20 @@
+     !source "src/appendpointerhandle.asm"
+     !source "src/recordresultoperand.asm"
+     !if * > array_upper_ram { !error "record parameter compiler overlaps the source aperture" }
+-    !fill array_upper_ram-*,0
+-}
++}
++end_record_parameter_main:
+ !pseudopc array_gate_ram {
+     !source "src/recordparametergate.asm"
+     !source "src/readinitializercharacter.asm"
+     !source "src/privatepointerpointee.asm"
+     !if * > array_gate_ram+$100 { !error "record parameter probe exceeds the Array gate loan" }
+-    !fill array_gate_ram+$100-*,0
+-}
++}
++end_record_parameter_gate:
+ !pseudopc record_result_ram {
+     !source "src/recordresults.asm"
+     !source "src/pointerlocaltarget.asm"
+     !source "src/recordresultselector.asm"
+     !if * > compiler_high_ram { !error "private result parser exceeds the Array arena loan" }
+-    !fill compiler_high_ram-*,0
+ }
+ end_record_parameter_tool:
+ record_stock_loader_bytes = end_record_stock_loader-seed_record_stock_loader
+--- a/src/parsearena.asm
++++ b/src/parsearena.asm
+@@ -8,7 +8,12 @@
+     lda edit_length+1
+     sec
+     sbc #source_cpu_pages-1
+-    sta dma_len+1
++    cmp #parse_direct_pages
++    bcc +
++    lda #parse_direct_pages
+++   sta dma_len+1
++    lda #parse_tail_logical_page
++    sta parse_tail_cached
+     lda #$91
+     jsr dma
+     lda #<read_mapped_char
+@@ -38,9 +43,21 @@
+     php
+     lda source_read+2
+     sta .logical+1
++    cmp #parse_tail_logical_page
++    bcs .tail
+     cmp #>source_extension
+-    bcc +
++    bcc .map
+     adc #((>parse_source_arena)-(>source_extension)-1)
+-+   sta .read+2
++.map:
++    sta .read+2
+     plp
+     jmp .read
++
++.tail:
++    cmp parse_tail_cached
++    beq .mapped_tail
++    jsr setup_mapped_tail
++.mapped_tail:
++    lda #>parse_tail_ram
++    bne .map
++parse_tail_cached: !byte 0
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -71,6 +71,8 @@
+ ; no provider activation or publication side effects. Preserve KERNAL ZP.
+ !zone qualified_signature
+ qualified_signature:
++    jmp lookup_qualified_record_call
++raw_qualified_signature:
+     lda aux
+     pha
+     lda aux+1
+--- a/src/stateexports.asm
++++ b/src/stateexports.asm
+@@ -304,7 +304,8 @@
+     lda ident
+     ora #$80
+     sta ident
+-    jsr qualified_signature
++    ; The encoded getter can be queried after the Parse qualifier loan returns.
++    jsr raw_qualified_signature
+     pha
+     lda ident
+     and #$7f
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -553,9 +553,7 @@
+     bcc .duplicate
+     jsr lookup_external
+     bcc .duplicate
+-    lda extern_count
+-    cmp #max_imports
+-    bcs .full
++    jsr check_explicit_alias_room
+     ldx #0
+ -   lda ident,x
+     sta externs,y
+@@ -580,8 +578,6 @@
+     rts
+ .duplicate:
+     jmp syntax
+-.full:
+-    jmp limit
+ 
+ !zone extern_lookup
+ lookup_external:
+--- a/src/publicpointerargs.asm
++++ b/src/publicpointerargs.asm
+@@ -33,6 +33,6 @@
+     bcc +
+     jmp pointer_syntax
+ +   ldy #pointer_address_signature
+-    jsr parse_public_call_mode
++    jsr parse_external_record_mode
+     ldx #0
+     jmp save_term
+--- a/src/qualifiedcold.asm
++++ b/src/qualifiedcold.asm
+@@ -3,7 +3,7 @@
+ ; decoded importer. This stub sits beyond the decoder's output.
+ !source "app-schema.sym"
+ 
+-* = schema_tool_ram
++* = schema_qualifier_ram
+     jmp decode_qualified_stock
+ * = schema_qualifier_cold_ram
+ decode_qualified_stock:
+@@ -12,5 +12,5 @@
+     lda #>schema_qualifier_packed_ram
+     sta dma_c64+1
+     jsr unpack_staged_block
+-    jmp schema_tool_ram
+-!if * > schema_tool_ram+schema_qualifier_pages*$100 { !error "qualified loader exceeds the loan" }
++    jmp schema_qualifier_ram
++!if * > schema_qualifier_ram+schema_qualifier_pages*$100 { !error "qualified loader exceeds the loan" }
+--- a/src/qualifiedimage.asm
++++ b/src/qualifiedimage.asm
+@@ -1,13 +1,17 @@
+ ; Qualified type lookup uses the canonical REU copy of a live DLL.
+ !source "qualifier-layout.sym"
+ 
+-record_schema_zp = $02
++record_schema_zp = qualified_schema_zp
+ record_annex_zp = record_schema_zp+12
+ qualified_zp_bytes = 20
+ !if hosted {
+     !ifdef object_record_signature {
+         record_schema_work = $7a74
+-        record_import_owners = $7b54
++        !ifdef qualified_import_gate {
++            record_import_owners = qualified_record_owners
++        } else {
++            record_import_owners = $7b54
++        }
+         qualified_saved_zp = $7b2b
+     } else {
+         record_schema_work = $79e0
+@@ -16,7 +20,7 @@
+     }
+     record_materialize_work = record_schema_work+$88
+ } else {
+-    qualified_tool_ram = schema_tool_ram
++    qualified_tool_ram = schema_qualifier_ram
+     qualified_object = object
+     record_schema_work = $7c80
+     record_materialize_work = $7d40
+@@ -244,6 +248,12 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++!ifdef qualified_import_gate {
++    lda qualified_import_gate
++    beq +
++    jmp import_published_record_signature
+++
++}
+     lda #<ident
+     sta record_annex_name
+     lda #>ident
+@@ -262,7 +272,10 @@
+ }
+     jmp .missing
+ .layout:
+-    ; Preserve the name of a type whose declaration is in progress.
++    jmp materialize_qualified_root
++
++; Preserve the name of a declaration still in progress.
++materialize_qualified_root:
+     pha
+     lda declaration_count
+     clc
+@@ -270,16 +283,24 @@
+     sta record_import_local_declarations
+     pla
+     jsr materialize_record_schema
+-    bcc .found
++    bcc .done
+     cmp #record_materialize_limit
+-    beq +
+-    jmp .missing
+-+
++    beq .limit
++    lda #err_syntax
++    sec
++    rts
++.limit:
+     lda #err_limit
+-    sec
+-    rts
+-.found:
+-    rts
++.done:
++    rts
++
++!ifdef qualified_import_gate {
++    qualified_root_count = signature_layout_root_count
++    qualified_roots_lo = signature_layout_roots_lo
++    qualified_roots_hi = signature_layout_roots_hi
++    !source "src/qualifiedsignature.asm"
++    !source "src/qualifiedroots.asm"
++}
+ 
+ !if * > record_schema_work { !error "qualified record code overlaps scratch" }
+ !if record_materialize_work_end > qualified_saved_zp { !error "materializer overlaps compiler state" }
+@@ -292,6 +313,6 @@
+     !if hosted {
+         !if signature_layout_roots_hi+signature_layout_max_roots > qualified_object { !error "qualified signature roots overlap the fetched object" }
+     } else {
+-        !if signature_layout_roots_hi+signature_layout_max_roots > qualified_tool_ram+$b00 { !error "qualified signature roots exceed the loan" }
++        !if signature_layout_roots_hi+signature_layout_max_roots > schema_tool_ram+$b00 { !error "qualified signature roots exceed the loan" }
+     }
+ }
+--- a/src/qualifiedparse.asm
++++ b/src/qualifiedparse.asm
+@@ -6,12 +6,7 @@
+     jmp lookup_named_declaration
+ .qualified:
+     jsr qualified_tail
+-    lda #>schema_qualifier_reu
+-    sta schema_backing_page
+-    ldy #<schema_tool_ram
+-    jsr invoke_schema_tool
+-    ldy #>schema_tool_reu
+-    sty schema_backing_page
++    jsr invoke_record_qualifier
+     bcc .found
+     cmp #err_syntax
+     beq .unknown
+--- a/src/qualifiedreset.asm
++++ b/src/qualifiedreset.asm
+@@ -8,6 +8,7 @@
+     sta record_import_field_floor
+     lda #$ff
+     sta schema_public_bound
++    jsr reset_implicit_record_calls
+     jmp install_external_record_term
+ 
+ read_qualified_type_declaration:
+--- a/src/recordactualresult.asm
++++ b/src/recordactualresult.asm
+@@ -1,9 +1,9 @@
+ ; An owner-bearing argument or result can use a borrowed formal, the
+ ; value produced by an explicit extern, or a newly captured owned handle.
+ !zone select_public_record_result
+-select_public_record_result:
++select_public_record_result_entry_impl:
+     lda #0
+-select_public_record_actual:
++select_public_record_actual_entry_impl:
+     ldx active_body
+     cpx m_exports
+     bcc .inspect
+@@ -15,6 +15,8 @@
+     beq .capture
+     jsr name
+     jsr peek
++    cmp #'.'
++    beq .qualified
+     cmp #'('
+     beq .alias
+     jsr lookup_parameter
+@@ -31,23 +33,19 @@
+     jsr lookup_routine_local
+     bcc .rewind
+ .alias:
+-    jsr lookup_external
++    jsr lookup_routine
++    bcc .rewind
++    jsr lookup_imported_routine
+     bcs .rewind
+-    ldx lookup_index
+-    lda header_high+max_bodies,x
+-    and #$f0
+-    cmp #pointer_result_record*16
+-    bne .rewind
+-    txa
+-    clc
+-    adc #max_bodies
+-    tax
+-    lda current_term
+-    pha
+-    jsr reserve_term
+-    jsr parse_record_pointer_call_x
+-    ldx #0
+-    jmp save_term
++    bcc .signed
++.qualified:
++    jsr qualified_tail
++    jsr qualified_signature
++    bcs .rewind
++.signed:
++    jsr find_record_result_row
++    bcs .rewind
++    jmp parse_imported_record_result_term
+ .rewind:
+     jsr rewind_name
+ .capture:
+--- a/src/recordexternseed.asm
++++ b/src/recordexternseed.asm
+@@ -6,6 +6,7 @@
+     jmp record_result_condition_width_entry
+     jmp parse_standalone_pointer_handle_entry
+     jmp install_external_record_term_entry
++    jmp find_record_result_row_entry
+     !source "src/recordexternstandalone.asm"
+ install_external_record_term_entry:
+     lda #>record_external_term_reu
+@@ -21,6 +22,7 @@
+     jsr dma
+     jmp park_compiler_tables
+ 
++    !if * > qualified_import_gate { !error "extern selector overlaps implicit alias state" }
+     !if * > record_external_select_ram+$100 { !error "extern selector crosses its banked page" }
+     !fill record_external_select_ram+$100-*,0
+ }
+--- a/src/recordexternstandalone.asm
++++ b/src/recordexternstandalone.asm
+@@ -7,7 +7,7 @@
+     ldx expression_type
+     cpx #pointer_result_record
+     beq .ordinary
+-    jsr find_record_result_row
++    jsr find_record_result_row_entry
+     bcs .ordinary
+     cpx #max_bodies
+     bcc .ordinary
+@@ -47,7 +47,7 @@
+     jmp parse_resolved_record_access
+ 
+ record_result_condition_width_entry:
+-    jsr find_record_result_row
++    jsr find_record_result_row_entry
+     bcs .ordinary
+     stx record_result_row
+     jmp scan_external_record_selector
+@@ -96,8 +96,8 @@
+ record_result_row: !byte 0
+ record_selector_mode: !byte 0
+ 
+-!zone find_record_result_row
+-find_record_result_row:
++!zone find_record_result_row_entry
++find_record_result_row_entry:
+     pha
+     cmp #typed_body_marker
+     bcc .ordinary
+--- /dev/null
++++ b/src/recordimplicitseed.asm
+@@ -0,0 +1,219 @@
++!source "app-schema.sym"
++* = 0
++!pseudopc record_implicit_ram {
++    jmp lookup_qualified_record_call_entry
++    jmp lookup_used_record_call_entry
++    jmp invoke_record_qualifier_entry
++    jmp check_explicit_alias_room_entry
++    jmp reset_implicit_record_calls_entry
++    jmp select_public_record_result_entry_impl
++    jmp select_public_record_actual_entry_impl
++
++invoke_record_qualifier_entry:
++    lda #>schema_qualifier_reu
++    sta schema_backing_page
++    lda #>schema_qualifier_ram
++    sta schema_swap_ram
++    sta schema_jump_page
++    lda #schema_qualifier_pages
++    sta schema_swap_pages
++    ldy #<schema_qualifier_ram
++    jsr invoke_schema_tool
++    php
++    pha
++    lda #>schema_tool_ram
++    sta schema_swap_ram
++    sta schema_jump_page
++    lda #>schema_tool_reu
++    sta schema_backing_page
++    lda #schema_loan_pages
++    sta schema_swap_pages
++    pla
++    plp
++    rts
++
++check_explicit_alias_room_entry:
++    lda extern_count
++    cmp implicit_frontier
++    bcc +
++    jmp limit
+++   rts
++
++reset_implicit_record_calls_entry:
++    ldx #0
++    stx qualified_import_gate
++    stx public_record_forward
++    ldx #max_imports
++    stx implicit_frontier
++    rts
++
++    !source "src/recordactualresult.asm"
++parse_imported_record_result_term:
++    tay
++    lda current_term
++    pha
++    tya
++    pha
++    jsr reserve_term
++    jsr record_result_identity
++    jsr check_record_type_id
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    lda #0
++    sta pointer_comparison
++    lda #pointer_result_record
++    sta expression_type
++    jsr record_term_source
++    tsx
++    lda $0103,x
++    jsr typed_call_known
++    tay
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    pla
++    lda #var_record_pointer
++    sta expression_type
++    tya
++    ldx #0
++    jmp save_term
++
++
++lookup_qualified_record_call_entry:
++    jsr raw_qualified_signature
++    bcc resolve_published_record_call
++    rts
++lookup_used_record_call_entry:
++    jsr raw_used_routine
++    bcc resolve_published_record_call
++    rts
++; An automatic lookup reuses an existing compiler alias row. Synthesize
++; from the back of the alias table so no identifier shadows it.
++!zone resolve_published_record_call
++resolve_published_record_call:
++    tay
++    ldx assembly_source
++    bne .ordinary
++    and #signature_type_mask
++    bne .ordinary
++    tya
++    cmp #4
++    bcc .ordinary
++    cmp #typed_body_marker
++    bcs .ordinary
++    sta implicit_gate
++    ldx implicit_frontier
++.next:
++    cpx #max_imports
++    bcs .inspect
++    txa
++    asl
++    asl
++    asl
++    tay
++    lda externs,y
++    cmp implicit_gate
++    beq .marker
++    inx
++    bne .next
++.marker:
++    txa
++    asl
++    asl
++    adc #typed_body_marker+4*max_bodies
++    clc
++    rts
++.inspect:
++    lda implicit_gate
++    jsr compile_gate_descriptor
++    sta qualified_import_wire
++    stx qualified_import_wire+1
++    jsr count_qualified_record_slots
++    bne .allocate
++    ldy implicit_gate
++.ordinary:
++    tya
++    clc
++    rts
++.allocate:
++    lda implicit_frontier
++    cmp extern_count
++    bne +
++    jmp limit
+++
++    lda implicit_gate
++    sta qualified_import_gate
++    jsr invoke_record_qualifier
++    ldy #0
++    sty qualified_import_gate
++    bcc +
++    jmp abort
+++
++    dec implicit_frontier
++    lda implicit_frontier
++    asl
++    asl
++    asl
++    tay
++    lda implicit_gate
++    sta externs,y
++    ldx implicit_frontier
++    lda qualified_import_wire
++    sta header_low+max_bodies,x
++    lda qualified_import_wire+1
++    and #$f0
++    cmp #$c0
++    bne .ordinary_result
++    lda qualified_import_wire+1
++    and #15
++    ora #pointer_result_record*16
++    bne .result
++.ordinary_result:
++    lda qualified_import_wire+1
++.result:
++    sta header_high+max_bodies,x
++    lda header_record_low
++    sta body_record_low+max_bodies,x
++    lda header_record_high
++    sta body_record_high+max_bodies,x
++    txa
++    jsr external_key_offset
++    ldx #0
++.key:
++    lda import_name,x
++    sta extern_keys,y
++    inx
++    iny
++    cpx #16
++    bne .key
++    ldx implicit_frontier
++    jsr .marker
++    sta extern_keys,y
++    rts
++!zone count_qualified_record_slots
++count_qualified_record_slots:
++    ldy #0
++    pha
++    txa
++    jsr .byte
++    pla
++.byte:
++    pha
++    and #15
++    cmp #12
++    bne +
++    iny
+++   pla
++    and #$f0
++    cmp #$c0
++    bne +
++    iny
+++   cpy #0
++    rts
++
++
++    !if * > record_implicit_ram+record_implicit_pages*$100 { !error "standalone automatic resolver exceeds Parse stock" }
++}
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -180,6 +180,12 @@
+     ldx #>(record_parameter_tool_reu+$200)
+     bne swap_record_parse_page
+ swap_record_result_page:
++    lda #>record_implicit_ram
++    ldx #>record_implicit_reu
++    jsr swap_record_parse_page
++    lda #>(record_implicit_ram+$100)
++    ldx #>(record_implicit_reu+$100)
++    jsr swap_record_parse_page
+     lda #>record_external_select_ram
+     ldx #>record_external_select_reu
+     jsr swap_record_parse_page
+--- a/src/recordpublicseed.asm
++++ b/src/recordpublicseed.asm
+@@ -7,5 +7,15 @@
+     jmp save_standalone_record_alias_entry
+     jmp select_standalone_record_transport_entry
+ !source "src/recordpublicstandalone.asm"
+-!source "src/recordactualresult.asm"
++!if * > setup_mapped_tail { !error "public record declarations overlap source paging" }
++!fill setup_mapped_tail-*,0
++    sta parse_tail_cached
++    clc
++    adc #((>source_extension_reu)-(>source_extension)) & $ff
++    jsr source_reu_setup
++    lda #>parse_tail_ram
++    sta dma_c64+1
++    inc dma_len+1
++    lda #$91
++    jmp dma
+ !if * > record_result_ram { !error "public record parser exceeds its page" }
+--- a/src/recordpublicstandalone.asm
++++ b/src/recordpublicstandalone.asm
+@@ -31,7 +31,6 @@
+     cpx #0
+     rts
+ 
+-public_record_forward: !byte 0
+ 
+ compare_record_parameters_entry:
+     lda header_record_count
+@@ -61,5 +60,6 @@
+     tsx
+     lda $0108,x
+     cmp #typed_body_marker+4*max_bodies
+-    bcs select_public_record_actual
+-    jmp parse_pointer_term
++    bcc +
++    jmp select_public_record_actual
+++   jmp parse_pointer_term
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -95,11 +95,16 @@
+     bcc .selector
+     beq .projection
+     cpx #record_stock_pages+record_parameter_pages
++    bcc .implicit
+     beq .first_qualifier
+     cpx #record_qualifier_file_end
+     bcc .qualifier
+     beq .first_publisher
+     adc #(>schema_publisher_reu)+(schema_publisher_input_ram-schema_publisher_ram)/$100-record_qualifier_file_end-2
++    bne .destination
++.implicit:
++    clc
++    adc #(>record_implicit_reu)-record_stock_pages-7
+     bne .destination
+ .first_publisher:
+     lda #>schema_publisher_reu
+@@ -118,7 +123,7 @@
+     bne .destination
+ .qualifier:
+     sec
+-    adc #(>(schema_qualifier_reu+schema_qualifier_packed_ram-schema_tool_ram))-record_stock_pages-record_parameter_pages-2
++    adc #(>(schema_qualifier_reu+schema_qualifier_packed_ram-schema_qualifier_ram))-record_stock_pages-record_parameter_pages-2
+     bne .destination
+ .first_qualifier:
+     lda #>schema_qualifier_reu
+@@ -142,5 +147,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTG,S"
++.name: !text "RPRSTH,S"
+ .name_end:
+--- a/src/schemahandoff.asm
++++ b/src/schemahandoff.asm
+@@ -8,6 +8,7 @@
+ .input_low:
+     lda #0
+ .call:
++schema_jump_page = *+2
+     jsr schema_tool_ram
+     php
+     pha
+--- a/src/schemaswap.asm
++++ b/src/schemaswap.asm
+@@ -3,8 +3,10 @@
+     lda #>schema_tool_reu
+     jsr source_reu_setup
+     inc dma_reu+2
++schema_swap_ram = *+1
+     lda #>schema_tool_ram
+     sta dma_c64+1
++schema_swap_pages = *+1
+     lda #schema_loan_pages
+     sta dma_len+1
+     lda #$92
+--- a/src/uses.asm
++++ b/src/uses.asm
+@@ -51,6 +51,8 @@
+ 
+ !zone lookup_used_routine
+ lookup_used_routine:
++    jmp lookup_used_record_call
++raw_used_routine:
+     +search_used_routines 0
+ 
+ abort_used_name:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -195,7 +195,7 @@
+ 
+ 
+ def pack_boot(raw, symbols, *, frame_arena_seed=None, frame_packed_seed=None, compiler_stock=None, record_schema_seed=None, record_qualifier_seed=None, qualifier_cold=None,
+-              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None):
++              record_public_seed=None, record_extern_seed=None, record_publisher_seed=None, publisher_cold=None, record_implicit_seed=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -421,12 +421,16 @@
+                         padded = record.ljust(capacity, b"\0")
+                         param_first = symbols["seed_record_parameter_tool"] - origin
+                         param_last = symbols["end_record_parameter_tool"] - origin
+-                        parameter_tool = raw[param_first:param_last]
+-                        if len(parameter_tool) != 4 * 256:
+-                            raise ValueError("Record parameter tool has the wrong page count")
++                        main_end = symbols["end_record_parameter_main"] - origin
++                        gate_end = symbols["end_record_parameter_gate"] - origin
++                        slices = (raw[param_first:main_end], raw[main_end:gate_end], raw[gate_end:param_last])
++                        if any(len(data) > size for data, size in zip(slices, (512, 256, 256))):
++                            raise ValueError("Record source grew beyond the loan")
++                        parameter_tool = b"".join(data.ljust(size, b"\0")
++                                                  for data, size in zip(slices, (512, 256, 256)))
+                         qualifier = b""
+                         if "schema_qualifier_pages" in symbols:
+-                            target = symbols["schema_tool_ram"]
++                            target = symbols["schema_qualifier_ram"]
+                             qualifier_stage = symbols["schema_qualifier_packed_ram"]
+                             loader = symbols["schema_qualifier_cold_ram"]
+                             extent = symbols["schema_qualifier_pages"] * 256
+@@ -450,6 +454,10 @@
+                         if not record_extern_seed or not 256 < len(record_extern_seed) <= 512:
+                             raise ValueError("Extern selector and projection exceed their Parse loans")
+                         parameter_tool += record_extern_seed.ljust(512, b"\0")
++                        automatic_capacity = symbols["record_implicit_pages"] * 256
++                        if not record_implicit_seed or len(record_implicit_seed) > automatic_capacity:
++                            raise ValueError("Automatic record calls exceed their Parse stock")
++                        parameter_tool += record_implicit_seed.ljust(automatic_capacity, b"\0")
+                         publisher_stage = symbols["schema_publisher_input_ram"]
+                         loader_at = symbols["schema_publisher_cold_ram"]
+                         capacity = symbols["schema_publisher_pages"] * 256

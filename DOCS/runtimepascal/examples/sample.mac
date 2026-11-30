@@ -1,0 +1,15 @@
+; Build-time macros shared by native assembly units.
+.macro AddMany 2
+    .assert \2
+    .repeat \2
+        .mcall AddIt, \1
+    .endrep
+.endmacro
+
+; The second definition intentionally starts on a later REU page.
+; Both definitions are available when the first invocation expands.
+; AddIt's immediate operand forwards from AddMany's first parameter.
+.macro AddIt 1
+    clc
+    adc \1
+.endmacro

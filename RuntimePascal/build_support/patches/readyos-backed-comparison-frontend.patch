@@ -1,0 +1,265 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -61,6 +61,7 @@
+     lda boot_seed_source_hi,x
+     sta ptr+1
+ 
++    jsr seed_owned_comparison_parser
+     jsr unpack_boot_block
+     lda #<boot_stage
+     sta dma_c64
+@@ -240,11 +241,32 @@
+ boot_seed_length_hi: !fill boot_direct_seeds,0
+     !byte >(end_tail_seed-seed_runner)
+ 
++; Install the Parse loan before the first CPU block can reuse the cold seed.
++!zone seed_owned_comparison_parser
++seed_owned_comparison_parser:
++    jsr allocate_parser_bank
++    sta parser_helpers_bank
++    cmp #$ff
++    beq .done_seed
++    lda #>comparison_parse_reu
++    jsr source_reu_setup
++    lda #<seed_comparison_parse
++    sta dma_c64
++    lda #>seed_comparison_parse
++    sta dma_c64+1
++    lda #<comparison_parse_bytes
++    sta dma_len
++    lda #>comparison_parse_bytes
++    sta dma_len+1
++    lda #$90
++    jmp dma
++.done_seed:
++    rts
++
+ !zone seed_parser_helpers
+ seed_parser_helpers:
+ !if hosted {
+-    jsr allocate_parser_bank
+-    sta parser_helpers_bank
++    lda parser_helpers_bank
+     cmp #$ff
+     beq .resident               ; the unpacked image is the fallback copy
+     lda #>source_limit
+--- /dev/null
++++ b/src/compilecomparison.asm
+@@ -0,0 +1,42 @@
++; Enter with Parse and its scanner loaded. A backed extended source
++; uses the arena across both Parse attempts. Restore it before Emit.
++!zone compile_with_comparison
++compile_with_comparison:
++    ; Bankless Parse retains the original call targets. Patch the borrowed
++    ; frontend targets for this backed build, including a paged retry.
++    lda #<classify_string_or_boolean_group
++    sta classify_group_target
++    lda #>classify_string_or_boolean_group
++    sta classify_group_target+1
++    lda #<try_compound_string_comparison
++    sta parse_string_target
++    lda #>try_compound_string_comparison
++    sta parse_string_target+1
++    lda source_parked
++    beq parse_with_retry
++    jsr swap_parse_arena
++    jsr parse_from_arena
++    php
++    pha
++    jsr swap_parse_arena
++    pla
++    plp
++    rts
++
++parse_with_retry:
++    !if (err_limit & $c1) <> 1 { !error "limit status conflicts with compiler paging flags" }
++    jsr window
++    bcc .done
++    ; A is the status. Only a first-pass table overflow enables retry.
++    bit term_paging
++    bmi .done
++    beq .done
++    jmp paged_parse
++.done:
++    rts
++
++try_compound_string_comparison:
++    jsr probe_string_expression
++    bcc +
++    jmp parse_string_expression_comparison
+++   jmp try_string_comparison
+--- a/src/emittrailers.asm
++++ b/src/emittrailers.asm
+@@ -72,6 +72,9 @@
+     !if public_pointer {
+         cmp #pointer_result_byte*16
+         bcc ++
++        lda magic+2
++        cmp #object_pointer_result
++        bcs +
+         lda #object_pointer_result
+         sta magic+2
+         bne +
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -240,6 +240,7 @@
+ term_strided_pointer = 10
+ term_string_character = 11
+ term_string_mixed_compare = 18
++term_string_expression = 21
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+@@ -549,6 +550,8 @@
+ comparison_tool_reu = $d200
+ comparison_keys_reu = comparison_tool_reu+$200
+ comparison_tool_ram = compiler_key_ram & $ff00
++comparison_parse_reu = comparison_keys_reu+$200
++comparison_parse_ram = compiler_high_ram-$300
+ source_stage_extension = buffer_ram+buffer_bytes
+ term_archive_ram = source_stage_extension+source_extension_pages*$100 ; after the backed disk staging area
+ body_archive_reu = parse_flow_reu+high_run_end-app_high_ram
+@@ -923,6 +926,22 @@
+ comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
+ !if comparison_tool_bytes > $200 { !error "comparison tool exceeds two backing pages" }
+ 
++; The last three aggregate pages are loaned over both Parse attempts.
++seed_comparison_parse:
++!pseudopc comparison_parse_ram {
++    !source "src/compilecomparison.asm"
++    !source "src/stringexpressionprobe.asm"
++    !source "src/stringexpressioncmp.asm"
++}
++end_comparison_parse:
++comparison_parse_bytes = end_comparison_parse-seed_comparison_parse
++!if parse_source_arena+source_extension_pages*$100 > comparison_parse_ram { !error "comparison parser overlaps the extended source" }
++!if comparison_parse_ram < array_data_ram { !error "comparison parser is outside the private array arena" }
++!if end_comparison_parse > load_stage { !error "cold allocation scratch overlaps comparison stock" }
++!if comparison_keys_reu+comparison_tool_bytes > comparison_parse_reu { !error "compiler key stock overlaps comparison Parse" }
++!if comparison_parse_bytes > $300 { !error "comparison parser exceeds the three-page loan" }
++!if comparison_parse_reu+comparison_parse_bytes > $10000 { !error "comparison parser exceeds the compiler bank" }
++
+ boot_stream:
+ 
+ ; Seed binaries live in the PRG only for bootstrap. They are fetched back into
+@@ -976,6 +995,7 @@
+ lookup_cache_descriptor = scanner_cache_descriptor+1
+ high_parser_cache_descriptor = lookup_cache_descriptor+1
+ extra_parser_cache_descriptor = high_parser_cache_descriptor+1
++comparison_parse_descriptor = flow_parser_cache_descriptor+1
+ flow_parser_cache_descriptor = extra_parser_cache_descriptor+1
+ end_parser_cache_descriptors = flow_parser_cache_descriptor+1
+ !if emit_packed_end > argument_end { !error "Emit input overlaps live argument endpoints" }
+@@ -1853,7 +1873,8 @@
+ !if public_pointer = 0 {
+     !if public_array_compiler_reu+public_array_compiler_bytes > host_resident_end-$1000 { !error "public array compiler exceeds resident shadow backing" }
+ }
+-!if host_resident_stage < boot_stream { !error "resident restoration clobbers the cold bootstrap" }
++; The callback runs after the Parse-only stock has moved out of launch RAM.
++!if host_resident_stage < seed_comparison_parse { !error "resident restoration clobbers the cold bootstrap" }
+ }
+ 
+ !if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
+--- a/src/parsebool.asm
++++ b/src/parsebool.asm
+@@ -69,6 +69,7 @@
+ .atom:
+     cmp #'('
+     bne .comparison
++classify_group_target = *+1
+     jsr boolean_group
+     bcc .comparison
+     jsr enter_expression
+@@ -84,6 +85,7 @@
+ .comparison:
+     jsr try_boolean_predicate
+     bcc +
++parse_string_target = *+1
+     jsr try_string_comparison
+     bcc +
+     jsr parse_comparison
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -84,32 +84,24 @@
+     lda source,y
+     rts
+ 
+-; Enter with Parse and its scanner loaded. A backed extended source
+-; uses the arena across both Parse attempts. Restore it before Emit.
+-!zone compile_backed
++; Preserve the result while returning the borrowed aggregate bytes.
+ compile_backed:
+-    lda source_parked
+-    beq parse_with_retry
+-    jsr swap_parse_arena
+-    jsr parse_from_arena
++    jsr swap_comparison_parse
++    jsr compile_with_comparison
+     php
+     pha
+-    jsr swap_parse_arena
++    jsr swap_comparison_parse
+     pla
+     plp
+     rts
+ 
+-parse_with_retry:
+-    !if (err_limit & $c1) <> 1 { !error "limit status conflicts with compiler paging flags" }
+-    jsr window
+-    bcc .done
+-    ; A is the status. Only a first-pass table overflow enables retry.
+-    bit term_paging
+-    bmi .done
+-    beq .done
+-    jmp paged_parse
+-.done:
+-    rts
++swap_comparison_parse:
++    ldx #comparison_parse_descriptor
++    jsr overlay_cache_descriptor
++    lda #>comparison_parse_ram
++    sta dma_c64+1
++    lda #$92
++    jmp dma
+ 
+ folded:
+     jsr read_char
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -213,8 +213,7 @@
+     jmp load_comparison_tool
+ +
+     cpx #phase_parse
+-    bne .done
+-    jmp load_parser_helpers
++    beq load_parser_helpers
+ .done:
+     clc
+ .failed:
+@@ -266,13 +265,13 @@
+     rts
+ .cache_pages: !byte >edit_cache_reu,>parse_cache_reu,>emit_cache_reu,>comparison_tool_reu,>disk_cache_reu
+     !byte >comparison_keys_reu,>scanner_cache_reu,>lookup_cache_reu,>parser_helpers_reu,>parse_helpers_reu
+-    !byte >parse_flow_reu
++    !byte >parse_flow_reu,>comparison_parse_reu
+ .size_lo: !byte <editor_cached_size,<parser_size,<emitter_size,<comparison_tool_bytes,<disk_size
+     !byte <comparison_tool_bytes,<parse_scanner_size,<parse_lookup_cache_size,<compiler_high_size,<parse_helpers_size
+-    !byte <(high_run_end-app_high_ram)
++    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes
+ .size_hi: !byte >editor_cached_size,>parser_size,>emitter_size,>comparison_tool_bytes,>disk_size
+     !byte >comparison_tool_bytes,>parse_scanner_size,>parse_lookup_cache_size,>compiler_high_size,>parse_helpers_size
+-    !byte >(high_run_end-app_high_ram)
++    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes
+ 
+ !zone parser_image_transfers
+ load_parser_helpers:
+--- a/src/stringcondition.asm
++++ b/src/stringcondition.asm
+@@ -9,6 +9,7 @@
+     tax
+     lda condition_kind
+     sta statement_kind,x
++finish_string_comparison:
+     lda term_count
+     sta statement_mid,x
+     txa

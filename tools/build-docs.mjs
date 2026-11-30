@@ -50,6 +50,13 @@ register('C77Cyberpunk77/README.md','c77/index.md');
 register('C77Cyberpunk77/C77CYBER.VPL','c77/C77CYBER.VPL');
 tree('C77Cyberpunk77/assets','c77/assets');
 tree('C77Cyberpunk77/screenshots','c77/screenshots');
+register('RuntimePascal/README.md','runtimepascal/index.md');
+tree('RuntimePascal/docs','runtimepascal',p=>/\.(md|png|svg)$/.test(p));
+tree('RuntimePascal/screenshots','runtimepascal/screenshots',p=>p.endsWith('.png'));
+tree('RuntimePascal/examples','runtimepascal/examples',p=>/\.(pas|mac)$/.test(p));
+register('RuntimePascal/third_party/ReadyOS.txt','runtimepascal/third_party/ReadyOS.txt');
+register('RuntimePascal/releases/runtimepascal.d81','downloads/runtimepascal.d81');
+register('RuntimePascal/releases/module-session.d81','downloads/runtimepascal-module-session.d81');
 register('Tiny21/README.md','tiny21/index.md');
 register('Tiny21/FUTURE.md','tiny21/FUTURE.md');
 tree('Tiny21/docs','tiny21');
@@ -142,6 +149,14 @@ const experiments=[
   ['CRT gallery','screenshots/c77-cyberpunk-77-crt/README.html'],
   ['Earlier palette gallery','screenshots/c77-cyberpunk-77/README.html']
  ]},
+ {label:'Runtime Pascal',directory:'runtimepascal',children:[
+  ['Developer overview','guide.html'],
+  ['Tutorial book','tutorial/README.html'],
+  ['Language and editor reference','reference/README.html'],
+  ['Architecture and ABI','architecture/README.html'],
+  ['Build and release','build.html'],
+  ['Screenshot gallery','gallery.html']
+ ]},
  {label:'C64 LLM',directory:'tiny21',children:[
   ['Download and setup','DOWNLOAD.html'],
   ['Technical details','TECHNICAL.html'],
@@ -207,9 +222,10 @@ for(const file of files(out)){
  const links=navigation(page);
  const tocHtml=toc.length && page!==path.join(out,'index.html')?`<details class="contents" open><summary>On this page</summary><ul>${toc.map(h=>`<li><a href="#${h.id}">${escape(h.label)}</a></li>`).join('')}</ul></details>`:'';
  const home=relative(page,path.join(out,'index.html'));
+ const layout=page.startsWith(path.join(out,'runtimepascal')+path.sep)?'layout runtime-pascal-layout':'layout';
  const html=`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escape(title)} · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: ${escape(title)}"><link rel="stylesheet" href="${relative(page,path.join(out,'style.css'))}"></head>
-<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="${home}">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout"><aside><nav aria-label="Documentation">${links}</nav>${tocHtml}</aside><main id="content"><div class="page-actions"><a href="${escape(path.basename(file))}" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div>${content}</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="${relative(page,path.join(out,'README.html'))}">Build and publishing</a></footer></body></html>`;
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="${home}">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="${layout}"><aside><nav aria-label="Documentation">${links}</nav>${tocHtml}</aside><main id="content"><div class="page-actions"><a href="${escape(path.basename(file))}" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div>${content}</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="${relative(page,path.join(out,'README.html'))}">Build and publishing</a></footer></body></html>`;
  fs.writeFileSync(page,html);count++;
 }
 fs.writeFileSync(path.join(out,'.nojekyll'),'');

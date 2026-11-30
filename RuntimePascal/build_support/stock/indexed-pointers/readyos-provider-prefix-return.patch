@@ -1,0 +1,126 @@
+--- a/src/comparetool.asm
++++ b/src/comparetool.asm
+@@ -40,11 +40,10 @@
+     jsr swap_public_array_compiler
+ }
+     jsr swap_boolean_tool
+-    ; The Parse fragments used the idle Run prefix. The candidate is above
+-    ; the packed provider staging pages, which the library restore also uses.
+-    lda #>host_provider_reu
+-    ldy #>host_provider_bytes
+-    jsr restore_snapshot_packet
++    ; Return the portion of the provider page that Parse could replace.
++    ldx #phase_transfer_provider_prefix_return
++    jsr read_phase_data
++    jsr provider_prefix_return_ram
+ !if public_pointer {
+     lda #((>host_library_packet_ram)-$10)
+     ldy #>(library_disk_limit-host_library_packet_ram)
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -124,8 +124,9 @@
+     !word link_map_fragment_reu
+     +phase_transfer_bank 1
+     !word link_map_fragment
+-    !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment
+-    !word (asm_validate_reu+readyos_tail+asm_validate_token_bytes)&$ffff
++phase_transfer_provider_prefix_return = *-phase_transfer_descriptors
++    !word provider_prefix_return_ram
++    !word provider_prefix_return_reu
+     +phase_transfer_bank 1
+     !word link_validate_fragment
+     !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment+link_validate_fragment
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -27,7 +27,7 @@
+     pha
+     and #$fe
+     sta $01
+-    ldx #5
++    inx                          ; the dispatcher decode returned X=4
+ .next_snapshot:
+     txa
+     pha
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -245,6 +245,32 @@
+     packet = checked_header(wire, capacity, symbols["compare_tool_stage"] & 255)
+     return packet[:head], packet[head:]
+ 
++PROVIDER_IMAGES = (
++    ("counter_helpers", "provider_ram"),
++    ("aggregate_declarations", "aggregate_declarations_ram"),
++    ("string_compare", "string_compare_ram"),
++)
++
++
++def snapshot_image(raw, symbols, target, size, images):
++    origin = int.from_bytes(raw[:2], "little") - 2
++    target = symbols[target]
++    image = bytearray(symbols[size])
++    previous_end = 0
++    for name, destination in images:
++        begin, end = symbols[f"seed_{name}"], symbols[f"end_{name}"]
++        offset = symbols[destination] - target
++        code = raw[begin - origin:end - origin]
++        if not 0 <= previous_end <= offset <= offset + len(code) <= len(image):
++            raise ValueError(f"{name} overlaps another helper or leaves the {size} snapshot")
++        image[offset:offset + len(code)] = code
++        previous_end = offset + len(code)
++    return bytes(image)
++
++
++def provider_snapshot_image(raw, symbols):
++    return snapshot_image(raw, symbols, "provider_ram", "host_provider_bytes", PROVIDER_IMAGES)
++
+ 
+ def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None, frame_packed_seed=None, record_stock=None, record_schema_seed=None, qualifier_recovery=b"", indexed_owned_seed=None):
+     file_index = symbols.get("boot_file_seed")
+@@ -321,6 +347,16 @@
+         if "catalog_native_link_ram" in symbols:
+             _, shared_tail = pack_compare_tool(raw, symbols, origin)
+             offset = limit - symbols["link_library_fragment"]
++            if "provider_prefix_return_ram" in symbols:
++                driver = Path(__file__).resolve().parent.parent.joinpath(
++                    "provider-prefix-return.bin").read_bytes()
++                prefix_offset = (symbols["link_validator_head_bytes"] + symbols["link_header_fragment"]
++                                 + symbols["link_map_fragment"])
++                capacity = symbols["provider_prefix_return_capacity"]
++                if (not driver or len(driver) > capacity or len(wire) > prefix_offset
++                        or prefix_offset + capacity > symbols["catalog_loader_bytes"] - 2):
++                    raise ValueError("Provider return overlaps the checked Link loader")
++                wire = wire.ljust(prefix_offset, b"\0") + driver
+             loader_size = symbols["catalog_loader_bytes"]
+             if not loader_size <= offset or len(shared_tail) > limit - offset:
+                 raise ValueError("Catalog loader and comparison tail overlap")
+@@ -442,26 +478,12 @@
+     resume_seeds = [] if comparison_file is not None else None
+ 
+     def combined_snapshot(target, size, capacity, images):
+-        target = symbols[target]
+-        image = bytearray(symbols[size])
+-        previous_end = 0
+-        for name, destination in images:
+-            begin, end = symbols[f"seed_{name}"], symbols[f"end_{name}"]
+-            offset = symbols[destination] - target
+-            code = raw[begin - origin:end - origin]
+-            if not 0 <= previous_end <= offset <= offset + len(code) <= len(image):
+-                raise ValueError(f"{name} overlaps another helper or leaves the {size} snapshot")
+-            snapshot_seeds.add(begin)
+-            image[offset:offset + len(code)] = code
+-            previous_end = offset + len(code)
+-        return snapshot_packet_data(bytes(image), target, capacity, size)
++        image = snapshot_image(raw, symbols, target, size, images)
++        snapshot_seeds.update(symbols[f"seed_{name}"] for name, _ in images)
++        return snapshot_packet_data(image, symbols[target], capacity, size)
+ 
+     if hosted:
+         provider_packet = combined_snapshot("provider_ram", "host_provider_bytes",
+-                                            "host_provider_token_bytes", (
+-            ("counter_helpers", "provider_ram"),
+-            ("aggregate_declarations", "aggregate_declarations_ram"),
+-            ("string_compare", "string_compare_ram"),
+-        ))
++                                            "host_provider_token_bytes", PROVIDER_IMAGES)
+         provider_packet += code_image("comparison_file")
+         provider_bytes = symbols["host_provider_bytes"]

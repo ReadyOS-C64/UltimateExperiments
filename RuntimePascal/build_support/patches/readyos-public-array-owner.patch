@@ -1,0 +1,524 @@
+--- a/src/arrayparse.asm
++++ b/src/arrayparse.asm
+@@ -7,6 +7,7 @@
+ array_origin_hi = array_origin_lo+max_vars
+ array_init_present = array_origin_hi+max_vars
+ 
++!if public_array_native = 0 {
+ !zone declare_array
+ declare_named_aggregate:
+     tay
+@@ -19,6 +20,7 @@
+     jmp allocate_aggregate
+ .bad_storage:
+     jmp syntax
++}
+ 
+ read_fixed_array_type:
+     +punctuation '['
+--- a/src/comparetool.asm
++++ b/src/comparetool.asm
+@@ -1,6 +1,9 @@
+ ; The DLL reader prefix is idle for the duration of Parse and Emit.
+ !zone loan_compiler_tool
+ loan_compiler_tool:
++!if public_array_native {
++    jsr swap_public_array_compiler
++}
+     jsr swap_boolean_tool
+     lda #$90
+     ldx #phase_transfer_compare_backup
+@@ -31,6 +34,9 @@
+ 
+ ; Successful builds and checksum failures both return the complete loan.
+ return_compiler_tool:
++!if public_array_native {
++    jsr swap_public_array_compiler
++}
+     jsr swap_boolean_tool
+ !if host_resident_snapshot {
+     ldx #phase_transfer_compare_backup
+@@ -40,3 +46,10 @@
+     ldx #phase_transfer_compare_backup
+     jmp transfer_phase_data
+ }
++
++!if public_array_native {
++swap_public_array_compiler:
++    lda #$92
++    ldx #phase_transfer_public_array_compiler
++    jmp transfer_phase_data
++}
+--- a/src/emitinitials.asm
++++ b/src/emitinitials.asm
+@@ -12,7 +12,7 @@
+     beq .next
+     lda state_bodies,y
+     beq .routine
+-    and #$7f
++    and #($7f-public_array_native*$40)
+     tax
+     lda slot_bits-1,x
+     bne .merge
+--- a/src/emittrailers.asm
++++ b/src/emittrailers.asm
+@@ -26,6 +26,18 @@
+     jsr .records
+ .finish:
+     ldy .cursor+1
++!if public_array_native {
++    lda magic+2
++    cmp #object_public_array
++    bcc +
++    lda .ordinal+1
++    lsr
++    lsr
++    sec
++    sbc #1
++    jsr put                     ; footer counts 16-bit descriptor words
+++
++}
+     lda magic+2
+ .arrays:
+     cmp #object_array_initial
+@@ -42,6 +54,12 @@
+     txa
+     pha
+     lda meta,x
++!if public_array_native {
++    sta .marker+1
++    lda #4
++    sta .stride+1
++    lda .marker+1
++}
+     jsr compile_gate_descriptor
+     stx .high+1
+ .cursor:
+@@ -50,6 +68,16 @@
+ .high:
+     lda #0
+     jsr put
++!if public_array_native {
++    cmp #$50
++    bcc +
++    lda #8
++    sta .stride+1
++.marker:
++    lda #0
++    jsr emit_public_array_lower
+++
++}
+     sty .cursor+1
+     pla
+     tax
+@@ -57,6 +85,7 @@
+     lda #4
+     sta meta,x
+     clc
++.stride:
+     adc #4
+     sta .ordinal+1
+ .advance:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -5,6 +5,9 @@
+ !if host_resident_snapshot & (hosted = 0) { !error "resident shadow packet uses ReadyOS" }
+ !if host_seed_file & (hosted = 0) { !error "the cold seed file uses the ReadyOS launch disk" }
+ !ifndef public_array_wire { public_array_wire = 0 }
++!ifndef public_array_native { public_array_native = 0 }
++!if public_array_native & ((hosted & public_array_wire) = 0) { !error "native public arrays require the ReadyOS shape tool" }
++public_array_state = $40
+ !if hosted & public_array_wire & (host_resident_snapshot = 0) { !error "hosted array shapes require the resident tool shadow" }
+ !source "src/usedlookup.asm"
+ window_pages = $10
+@@ -52,7 +55,7 @@
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $66
++    asm_typed_parse_bytes = $66+2*public_array_native
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -1584,6 +1587,9 @@
+ seed_emit_finalize:
+ !pseudopc emit_finalize_ram {
+     !source "src/emittrailers.asm"
++    !if public_array_native {
++        !source "src/publicarraytrailer.asm"
++    }
+ }
+ end_emit_finalize:
+ emit_finalize_bytes = end_emit_finalize-seed_emit_finalize
+@@ -1657,6 +1663,20 @@
+     !if compare_tool_backup_reu+compare_tool_size > asm_abi_ram-$1000 { !error "comparison loan overlaps the assembler ABI loan" }
+     !if boolean_tool_ram+boolean_tool_size+compare_tool_size > prepare_typed_run { !error "comparison loan overlaps typed Run" }
+ }
++!if public_array_native {
++public_array_compiler_reu = emit_finalize_reu+emit_finalize_bytes
++public_array_compiler_ram = boolean_tool_ram+boolean_tool_size+compare_tool_size
++seed_public_array_compiler:
++!pseudopc public_array_compiler_ram {
++    !source "src/publicarraycompile.asm"
++}
++end_public_array_compiler:
++public_array_compiler_bytes = end_public_array_compiler-seed_public_array_compiler
++!if public_array_compiler_ram+public_array_compiler_bytes > read_object { !error "public array compiler crosses the DLL reader loan" }
++!if public_array_compiler_reu+public_array_compiler_bytes > host_resident_end-$1000 { !error "public array compiler exceeds resident shadow backing" }
++!if host_resident_stage < boot_stream { !error "resident restoration clobbers the cold bootstrap" }
++}
++
+ !if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
+ !if hosted {
+     !if boolean_tool_reu+boolean_tool_size > host_banked_reu+host_banked_bytes { !error "Boolean tool exceeds the banked snapshot tail" }
+@@ -1709,6 +1729,9 @@
+ !if hosted {
+ !word boolean_tool_ram+boolean_tool_size, seed_compare_tool, compare_tool_size
+ }
++!if public_array_native {
++!word public_array_compiler_ram, seed_public_array_compiler, public_array_compiler_bytes
++}
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+ !if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -26,6 +26,10 @@
+     !word typed_abi_packed_ram+typed_abi_head_bytes+typed_abi_fragment_bytes,typed_abi_tail_reu,typed_abi_tail_bytes
+ phase_transfer_emit_finalize = *-phase_transfer_descriptors
+     !word emit_finalize_ram,emit_finalize_reu,emit_finalize_bytes
++}
++!if public_array_native {
++phase_transfer_public_array_compiler = *-phase_transfer_descriptors
++    !word public_array_compiler_ram,public_array_compiler_reu,public_array_compiler_bytes
+ }
+ phase_transfer_asm_initializer = *-phase_transfer_descriptors
+     !word array_initial_work, asm_initializer_reu
+--- /dev/null
++++ b/src/provider_state.asm
+@@ -0,0 +1,4 @@
++active_providers: !byte 0
++active_heap_providers: !byte 0
++near_counter: !word 0
++far_counter: !word 0
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -381,10 +381,9 @@
+ provider_index: !byte 0
+ provider_left: !byte 0
+ providers_to_load: !byte 0
+-active_providers: !byte 0
+-active_heap_providers: !byte 0
+-near_counter: !word 0
+-far_counter: !word 0
++!if public_array_native = 0 {
++    !source "src/provider_state.asm"
++}
+ provider_entry_lo: !byte <near_read,<near_next,<far_read,<far_next
+     !byte <heap_alloc,<heap_free,<heap_read,<heap_write
+ provider_entry_hi: !byte >near_read,>near_next,>far_read,>far_next
+--- /dev/null
++++ b/src/publicarraycompile.asm
+@@ -0,0 +1,107 @@
++!zone declare_named_aggregate
++declare_named_aggregate:
++    tay
++    lda variable_storage
++    bne .bad
++    lda public_variable
++    beq .kind
++    lda assembly_source
++    bne .bad
++    cpy #var_array|type_byte
++    beq .kind
++    cpy #var_array|type_word
++    bne .bad
++.kind:
++    tya
++    and #signature_type_mask|var_string|var_pointer
++    sta declared_type
++    jsr allocate_aggregate
++    lda public_variable
++    bne declare_public_arrays
++    rts
++.bad:
++    jmp syntax
++
++; A fixed array publishes one hidden getter. Capture the ordinary
++; owner-bearing shape that already travels through an open-array call.
++!zone declare_public_arrays
++declare_public_arrays:
++    ldx variable_first
++.next:
++    stx .variable
++    txa
++    asl
++    asl
++    asl
++    tay
++    ldx #0
++.name:
++    lda var_names,y
++    sta ident,x
++    iny
++    inx
++    cpx #8
++    bne .name
++    lda ident
++    ora #$80
++    sta ident
++    jsr lookup_export
++    lda #type_word
++    sta declared_type
++    jsr add_export
++
++    stx active_body
++    txa
++    asl
++    asl
++    adc #typed_body_marker
++    sta exports,y
++    lda #type_word
++    sta body_types,x
++    lda #0
++    sta body_argument_words,x
++    sta body_stmts,x
++    sta body_stmt_end,x
++    lda term_count
++    sta body_start,x
++    ldy .variable
++    tya
++    adc #1
++    ora #public_array_state
++    sta state_bodies,x
++    lda array_span_by_var,y
++    sta header_low,x
++    lda var_kinds,y
++    and #signature_type_mask
++    cmp #type_word
++    lda #$50
++    bcc +
++    lda #$60
+++   ora array_span_hi,y
++    sta header_high,x
++    sty array_reference_id
++    jsr capture_array_term
++    ldx active_body
++    lda term_count
++    sta body_end,x
++    jsr finish_body_records
++    ldx .variable
++    inx
++    cpx var_count
++    beq +
++    jmp .next
+++   rts
++.variable: !byte 0
++
++emit_public_array_getter:
++    lda #object_public_array
++    jsr require_control_version
++    ldx body_index
++    bit term_paging
++    bpl +
++    jsr restore_body_records
+++
++    lda body_end,x
++    sta expr_end
++    lda body_start,x
++    jmp emit_expression
+--- /dev/null
++++ b/src/publicarraytrailer.asm
+@@ -0,0 +1,23 @@
++; The first word is already emitted. Recover the source lower bound
++; from the owner's stored negated origin and append it as a word.
++emit_public_array_lower:
++    lsr
++    lsr
++    sec
++    sbc #typed_body_marker/4
++    tax
++    lda state_bodies,x
++    and #$7f-public_array_state
++    tax
++    dex
++    lda #0
++    sec
++    sbc array_origin_lo,x
++    pha
++    lda #0
++    sbc array_origin_hi,x
++    tax
++    pla
++    jsr put
++    txa
++    jmp put
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -1,7 +1,11 @@
+ ; The snapshot holds a packed copy of these resident routines. Their
+ ; work variables are local to a Build, Run, or Disk operation.
+ !if public_array_wire {
+-    host_resident_token_bytes = $860
++    !if public_array_native {
++        host_resident_token_bytes = $cf0
++    } else {
++        host_resident_token_bytes = $860
++    }
+     typed_abi_fragment_reu = host_resident_begin-$1000+host_resident_token_bytes
+     typed_shape_registry_reu = ((typed_abi_fragment_reu+$40)&$ff00)+$c0
+     typed_abi_fragment_bytes = typed_shape_registry_reu-typed_abi_fragment_reu
+@@ -14,7 +18,9 @@
+ host_resident_stage_end = $5900
+ host_resident_stage = host_resident_stage_end-host_resident_token_bytes
+ host_resident_available = host_resident_end-host_resident_begin-host_resident_token_bytes
+-!if host_resident_stage < load_stage { !error "resident packet exceeds inactive compiler scratch" }
++!if public_array_native = 0 {
++    !if host_resident_stage < load_stage { !error "resident packet exceeds inactive compiler scratch" }
++}
+ !if host_resident_available < $140 { !error "resident shadow has insufficient tool space" }
+ !if host_resident_end-$1000 > asm_macro_library_reu { !error "resident shadow overlaps macro libraries" }
+ stage_resident_and_leave:
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -470,12 +470,19 @@
+ zero_byte: !byte 0
+ 
+ !source "src/linker.asm"
++!if public_array_native {
++    !source "src/phasetransfer.asm"
++    !source "src/sourcesetup.asm"
++host_resident_begin:
++}
+ !source "src/providers.asm"
+ !source "src/variables.asm"
+ !source "src/scan.asm"
+-!source "src/phasetransfer.asm"
++!if public_array_native = 0 {
++    !source "src/phasetransfer.asm"
++}
+ !source "src/sourceswap.asm"
+-!if host_resident_snapshot {
++!if host_resident_snapshot & (public_array_native = 0) {
+ host_resident_begin:
+ }
+ !source "src/pointers.asm"
+@@ -491,6 +498,10 @@
+ !if host_resident_snapshot {
+ host_resident_end:
+     !source "src/readyos_resident.asm"
++}
++!if public_array_native {
++    !source "src/provider_state.asm"
++    !source "src/sourcepagingstate.asm"
+ }
+ !source "src/relocations.asm"
+ !source "src/bodysummary.asm"
+--- /dev/null
++++ b/src/sourcepagingstate.asm
+@@ -0,0 +1,6 @@
++source_parked: !byte 0
++!if hosted {
++source_limit_page: !byte >source_cpu_limit
++} else {
++source_limit_page: !byte >source_limit
++}
+--- /dev/null
++++ b/src/sourcesetup.asm
+@@ -0,0 +1,16 @@
++source_reu_setup:
++    ; A is the REU page in the compiler bank. Callers supply the C64 page
++    ; and the number of pages. Keep X and Y for the caller's phase or index.
++    sta dma_reu+1
++!if hosted {
++    lda parser_helpers_bank
++} else {
++    lda #0
++}
++    sta dma_reu+2
++    lda #0
++    sta dma_reu
++    sta dma_c64
++    sta dma_len
++    sta dma_len+1
++    rts
+--- a/src/sourceswap.asm
++++ b/src/sourceswap.asm
+@@ -37,26 +37,7 @@
+     ldy #>(source+source_pages*$100)
+     jmp park_execution_range
+ 
+-source_reu_setup:
+-    ; A is the REU page in the compiler bank. Callers supply the C64 page
+-    ; and the number of pages. Keep X and Y for the caller's phase or index.
+-    sta dma_reu+1
+-!if hosted {
+-    lda parser_helpers_bank
+-} else {
+-    lda #0
++!if public_array_native = 0 {
++    !source "src/sourcesetup.asm"
++    !source "src/sourcepagingstate.asm"
+ }
+-    sta dma_reu+2
+-    lda #0
+-    sta dma_reu
+-    sta dma_c64
+-    sta dma_len
+-    sta dma_len+1
+-    rts
+-
+-source_parked: !byte 0
+-!if hosted {
+-source_limit_page: !byte >source_cpu_limit
+-} else {
+-source_limit_page: !byte >source_limit
+-}
+--- a/src/stateexports.asm
++++ b/src/stateexports.asm
+@@ -75,6 +75,15 @@
+ external_state_key = decoded_call_key
+ 
+ emit_state_export:
++!if public_array_native {
++    pha
++    and #public_array_state
++    beq .scalar
++    pla
++    jmp emit_public_array_getter
++.scalar:
++    pla
++}
+     bmi .setter
+     sec
+     sbc #1
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -359,11 +359,16 @@
+                     emit_start = symbols["seed_emit_finalize"] - origin
+                     emit_end = symbols["end_emit_finalize"] - origin
+                     fragment = symbols["typed_abi_fragment_bytes"]
+-                    for offset, part in (
++                    shadow_additions = [
+                         (symbols["typed_abi_fragment_reu"], typed_tail[:fragment]),
+                         (symbols["typed_abi_tail_reu"], typed_tail[fragment:]),
+                         (symbols["emit_finalize_reu"], raw[emit_start:emit_end]),
+-                    ):
++                    ]
++                    if "seed_public_array_compiler" in symbols:
++                        begin = symbols["seed_public_array_compiler"] - origin
++                        end = symbols["end_public_array_compiler"] - origin
++                        shadow_additions.append((symbols["public_array_compiler_reu"], raw[begin:end]))
++                    for offset, part in shadow_additions:
+                         start_at = offset + 0x1000 - origin
+                         end_at = start_at + len(part)
+                         if not symbols["host_resident_begin"] + symbols["host_resident_token_bytes"] <= start_at + origin < end_at + origin <= symbols["host_resident_end"]:
+@@ -447,7 +452,7 @@
+                 packed.extend(data)
+             continue
+         if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+-                     symbols.get("seed_emit_finalize"),
++                     symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
+                      symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),
+                      symbols.get("seed_parse_state_ref"), symbols.get("seed_asm_typed"),
+                      symbols.get("seed_boolean_tool"), symbols.get("seed_compare_tool")):

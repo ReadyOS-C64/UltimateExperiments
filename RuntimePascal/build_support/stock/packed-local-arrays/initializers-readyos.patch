@@ -1,0 +1,394 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPH,S"
++.name: !text "RPCMPI,S"
+ .end_name:
+--- a/src/framestringpair.asm
++++ b/src/framestringpair.asm
+@@ -22,11 +22,9 @@
+     tax
+     pla
+     cpx #array_string_concat_first
+-    beq .append
+-    cpx #array_string_concat_next
+-    beq .append
+-    cpx #array_string_concat_last
+-    bne .invalid
++    bcc .invalid
++    cpx #array_string_concat_last+1
++    bcs .invalid
+ .append:
+     stx string_pair_operation
+     pha
+@@ -92,7 +90,14 @@
+     rts
+ .frame:
+     cpx #array_reference
++    beq .live_frame
++    ; The raw copy mode derives an unpaged left shape from its mode byte.
++    cpx #0
+     bne .bad_frame
++    ldy wide_array_mode
++    cpy #array_record_copy
++    bne .bad_frame
++.live_frame:
+     ldy .capacity
+     jmp validate_frame_string_address
+ .capacity: !byte 0
+--- a/src/installcomparison.asm
++++ b/src/installcomparison.asm
+@@ -28,6 +28,8 @@
+     lda #<record_stock_descriptors
+     ldy #>record_stock_descriptors
+     jsr prepare_selected_descriptor
++    lda #<record_pointer_disk_stage
++    sta dma_c64
+     lda #>record_pointer_disk_stage
+     sta dma_c64+1
+     lda #$90
+@@ -42,9 +44,12 @@
+     lda #<record_staged_descriptors
+     ldy #>record_staged_descriptors
+     jsr prepare_selected_descriptor
++    lda dma_c64
++    sec
++    sbc #<record_packed_disk_delta
++    sta dma_c64
+     lda dma_c64+1
+-    sec
+-    sbc #record_packed_disk_delta
++    sbc #>record_packed_disk_delta
+     sta dma_c64+1
+     lda #$90
+     jsr dma
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -101,12 +101,17 @@
+ .low_bias: !byte 0
+ 
+ .maybe_initializer:
+-    lda local_group_type
+-    cmp #var_array|var_string|type_byte
+-    bne .end
+     jsr peek
+     cmp #'='
+     bne .end
++    lda local_group_type
++    and #var_string
++    bne .string
++    jsr prepare_local_array_initializer
++    bcs .end
++    ldx local_group_first
++    bcc .initialize
++.string:
+     jsr prepare_frame_string_initializer
+ .initialize:
+     txa
+@@ -117,7 +122,14 @@
+     jsr add_statement
+     txa
+     pha
++    lda local_group_type
++    and #var_string
++    beq .array_initializer
+     jsr parse_string_initializer_term
++    jmp .commit_initializer
++.array_initializer:
++    jsr parse_local_array_initializer_term
++.commit_initializer:
+     pla
+     tax
+     jsr finish_statement_terms
+--- /dev/null
++++ b/src/localarrayinitializer.asm
+@@ -0,0 +1,103 @@
++; The aggregate work arena is the same pool already serialized into a DLL
++; for unit and string initializers. Only provided elements occupy pool bytes.
++!zone prepare_local_array_initializer
++prepare_local_array_initializer:
++    jsr bump
++    +punctuation '('
++    jsr peek
++    cmp #')'
++    bne +
++    jsr bump
++    sec
++    rts
+++   jsr prepare_array_initializer
++    lda local_group_type
++    and #signature_type_mask
++    sta declared_type
++    lda array_next
++    sta string_operand_shape
++    sta array_initializer_cursor
++    lda array_next+1
++    cmp #2
++    bcs .limit
++    sta string_operand_shape+1
++    sta array_initializer_cursor+1
++    tay
++    beq .read
++    lda array_next
++    beq .read
++    eor #$ff
++    ldy declared_type
++    dey
++    beq .fit
++    tax
++    beq .limit
++    dex
++    txa
++    lsr
++.fit:
++    cmp array_span
++    bcs .read
++    sta array_span
++.read:
++    jsr parse_initializer_list
++    lda array_initializer_cursor+1
++    sta array_next+1
++    lda array_initializer_cursor
++    sta array_next
++    lda declared_type
++    lsr
++    bcs +
++    jsr order_local_array_words
+++   lda array_next
++    sec
++    sbc string_operand_shape
++    tax
++    dex
++    stx string_operand_shape+2
++    clc
++    rts
++.limit:
++    jmp limit
++
++; Give each local one bounded copy, independent of the element count.
++!zone parse_local_array_initializer_term
++parse_local_array_initializer_term:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr .arguments
++    lda #term_frame_array_copy
++    ldx #0
++    jmp save_term
++.arguments:
++    ldy #18*8
++    jsr reserve_array_key
++    tax
++    tya
++    pha
++    txa
++    pha
++    lda destination
++    and #max_routine_locals-1
++    tay
++    ldx routine_local_packed_base,y
++    lda local_group_type
++    lsr
++    bcs +
++    dex
+++   lda #array_record_copy|1
++    jsr reference_parameter_argument
++    ldy #frame_string_bound
++    jsr .bound
++    lda #0
++    jsr append_string_operand_base
++    ldy #0
++    jsr .bound
++    jmp finish_string_arguments
++.bound:
++    sty value+1
++    lda string_operand_shape+2
++    sta value
++    jmp array_literal_argument
+--- /dev/null
++++ b/src/localarraywords.asm
+@@ -0,0 +1,24 @@
++; Packed frame words store their high byte one address below their low byte.
++; Reorder the pooled words in place after syntax and capacity checks.
++!zone order_local_array_words
++order_local_array_words:
++    lda string_operand_shape
++    sta array_initializer_cursor
++    lda string_operand_shape+1
++    sta array_initializer_cursor+1
++.next:
++    ldx array_initializer_cursor
++    ldy array_initializer_cursor+1
++    jsr array_work_read
++    pha
++    inx
++    bne +
++    iny
+++   jsr array_work_read
++    jsr array_initializer_put
++    pla
++    jsr array_initializer_put
++    lda array_initializer_cursor
++    cmp array_next
++    bne .next
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -246,6 +246,7 @@
+ term_string_expression = 21
+ term_record_copy = 22
+ term_frame_record_copy = 23
++term_frame_array_copy = 26
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+@@ -351,7 +352,8 @@
+ object_frame_record_copy = 93
+ object_packed_frame = 95
+ object_frame_string = object_packed_frame+2
+-object_typed_end = object_frame_string+2
++object_frame_array_copy = object_frame_string+2
++object_typed_end = object_frame_array_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -577,8 +579,8 @@
+ comparison_disk_stage = window
+ comparison_disk_bytes = $1000
+ record_pointer_tool_reu = $a500
+-owned_record_stock_reu = $d550
+-record_pointer_disk_stage = comparison_disk_stage+comparison_stock_bytes
++owned_record_stock_reu = $9c00 ; relocated archives vacated this owned-bank extent
++record_pointer_disk_stage = comparison_disk_stage+$480
+ record_pointer_disk_bytes = $100
+ record_pointer_stock_bytes = $e0
+ owned_local_record_reu = owned_record_stock_reu+record_pointer_stock_bytes
+@@ -586,7 +588,7 @@
+ local_record_kind = var_array
+ ; Exchange the packed input briefly over the banked Array helpers.
+ ; Return those pages before Parse can call any of the helpers.
+-local_record_stock_ram = array_reference_ram
++local_record_stock_ram = for_parser_ram+$100
+ ; The entry swaps only its used buffer bytes. Preserve the second buffer
+ ; page with the record workspace before decoding the expanded compiler.
+ local_record_tool_ram = $7100
+@@ -606,15 +608,15 @@
+ local_record_middle_bytes = asm_macro_library_reu-local_record_middle_reu
+ local_record_tail_bytes = $140
+ local_record_extra_reu = $a100
+-local_record_extra_bytes = $3c1
++local_record_extra_bytes = $3e8
+ ; The Run comparison stock is now in the warm app-bank packet.
+ local_record_spare_reu = comparison_parse_reu
+-local_record_spare_bytes = $c8
++local_record_spare_bytes = $14c
+ local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_local_record_reu+local_record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+-record_packed_disk_delta = >(local_record_stock_ram-local_record_stock_disk_stage)
+-record_stock_install_ram = comparison_disk_stage+$440
++record_packed_disk_delta = local_record_stock_ram-local_record_stock_disk_stage
++record_stock_install_ram = comparison_disk_stage+$400
+ comparison_keys_reu = $d400
+ host_provider_token_bytes = $29e
+ comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
+@@ -658,9 +660,9 @@
+ frame_record_unpack = $08
+ frame_arena_size = $118
+ validate_frame_string_address = $4fe0 ; Run owns the compiler's branch scratch
+-frame_string_pair_ram = string_character_buffer+$28
+-frame_string_pair_bytes = $d8
+-access_captured_frame_string = frame_string_pair_ram+$90
++frame_string_pair_ram = string_character_buffer+$26
++frame_string_pair_bytes = $da
++access_captured_frame_string = frame_string_pair_ram+$96
+ prepare_string_destination = frame_string_pair_ram+3
+ resolve_string_address = frame_string_pair_ram
+ frame_arena_reu = frame_packed_reu+frame_arena_ram-frame_packed_ram
+@@ -1646,7 +1648,8 @@
+ !if host_provider_limit_reu > asm_macro_backup_reu { !error "provider packet overlaps macro backup" }
+ !if comparison_disk_end > load_stage { !error "comparison file overlaps its reader" }
+ !if edit_arena_reu+array_arena_bytes > comparison_keys_reu { !error "Edit arena overlaps the owned key stock" }
+-!if owned_local_record_reu+local_record_stock_bytes > buffer_backing_reu { !error "owned record stock overlaps buffer backing" }
++!if owned_record_stock_reu < body_archive_reu+(record_pointer_archive_slot-1)*body_archive_stride { !error "owned record stock overlaps the last unmoved archive" }
++!if owned_local_record_reu+local_record_stock_bytes > body_archive_reu+(record_pointer_archive_slot+1)*body_archive_stride { !error "owned record stock overlaps the next unmoved archive" }
+ !if (edit_arena_reu & $ff) | (edit_arena_reu+array_arena_bytes > $10000) { !error "editor arena crosses its REU bank" }
+ !if array_upper_ram+array_arena_bytes <> compiler_high_ram { !error "editor loan must cover exactly the aggregate arena" }
+ !if parse_source_arena+source_extension_pages*$100 > compiler_high_ram { !error "extended source exceeds the aggregate arena" }
+@@ -1679,6 +1682,7 @@
+ !if end_placement-seed_placement > $100 { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
++!if object_typed_pointer+2*(term_frame_array_copy-term_pointer_read) <> object_frame_array_copy { !error "frame array copy version is out of order" }
+ !if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+@@ -2057,7 +2061,7 @@
+ !if end_comparison_file-seed_comparison_file + host_provider_token_bytes > $300 { !error "comparison file reader exceeds its snapshot" }
+ 
+ !if comparison_tool_ram+comparison_tool_bytes > access_far_reference { !error "comparison tool overlaps Run pointer helpers" }
+-!if comparison_keys_reu+comparison_tool_bytes > owned_record_stock_reu { !error "owned key stock overlaps record stock" }
++!if comparison_keys_reu+comparison_tool_bytes > buffer_backing_reu { !error "owned key stock overlaps live buffers" }
+ !if host_resident_stage_end > comparison_cold_stage { !error "resident restoration overlaps cold comparison staging" }
+ !if comparison_parse_reu+comparison_tool_bytes > comparison_app_parse_reu { !error "bankless comparison Run overlaps packed Parse" }
+ !if record_workspace_tail_reu < asm_macro_backup_reu+comparison_parse_bytes { !error "record backup overlaps comparison workspace" }
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -6,6 +6,7 @@
+ seed_record_pointer_tool:
+ !pseudopc record_pointer_tool_ram {
+     !source "src/recordcompilation.asm"
++    !source "src/localarraywords.asm"
+ }
+ end_record_pointer_tool:
+ record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+@@ -16,6 +17,7 @@
+     !source "src/recordhooks.asm"
+     !source "src/localrecordvalue.asm"
+     !source "src/localarray.asm"
++    !source "src/localarrayinitializer.asm"
+     !source "src/localarrayemit.asm"
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+--- a/src/stringcompiler.asm
++++ b/src/stringcompiler.asm
+@@ -46,11 +46,7 @@
+     cpx #frame_string_slot
+     bcs .frame
+     bmi append_string_parameter
+-    ora string_operand_shape+1
+-    sta value+1
+-    lda string_operand_shape
+-    sta value
+-    jsr array_literal_argument
++    jsr append_string_operand_base
+     lda string_operand_shape+2
+     sta value
+     lda #0
+@@ -102,3 +98,11 @@
+     sta value+1
+     jmp array_literal_argument
+ 
++
++; Add an arena address while the caller supplies the capacity word.
++append_string_operand_base:
++    ora string_operand_shape+1
++    sta value+1
++    lda string_operand_shape
++    sta value
++    jmp array_literal_argument
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -323,7 +323,7 @@
+             raise ValueError("Packed bankless comparison parser exceeds its extent or changes decoded bytes")
+         size = symbols["comparison_disk_bytes"]
+         record_tool, local_records, installer = record_stock
+-        record_boundary = symbols["comparison_stock_bytes"]
++        record_boundary = symbols["record_pointer_disk_stage"] - symbols["comparison_disk_stage"]
+         record_capacity = symbols["record_stock_bytes"]
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+         if unpack_stream_block(packed_records, 2) != (local_records, len(packed_records)):

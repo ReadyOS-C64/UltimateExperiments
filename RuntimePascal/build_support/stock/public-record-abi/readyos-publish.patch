@@ -1,0 +1,648 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -68,7 +68,7 @@
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+ array_gate_ram = $9f00        ; visible entry stubs bank in the helpers
+ compiler_high_ram = $b800     ; RAM under BASIC, visible only during a build
+-record_parameter_pages = 5
++record_parameter_pages = 6
+ record_parameter_head_pages = 3
+ record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
+ parse_direct_pages = (record_parameter_ram-parse_source_arena)/$100
+@@ -1115,6 +1115,15 @@
+ 
+ schema_tool_ram = $7400
+ schema_loan_pages = 6
++schema_publisher_ram = $b100
++schema_publisher_pages = 7
++schema_publisher_stock_pages = 4
++schema_publisher_input_ram = schema_publisher_ram+(schema_publisher_pages-schema_publisher_stock_pages)*$100
++schema_publisher_cache_reu = record_pointer_archive_reu+body_archive_stride
++!if schema_publisher_cache_reu+schema_publisher_stock_pages*$100 > $10000 { !error "publisher cache exceeds the owned compiler bank" }
++schema_publisher_emit = schema_publisher_ram+3
++!if schema_publisher_ram < record_pointer_tool_ram+record_pointer_stock_bytes { !error "publisher overlaps the record entry" }
++!if schema_publisher_ram+schema_publisher_pages*$100 > compiler_high_ram { !error "publisher overlaps banked compiler helpers" }
+ schema_stage_ram = schema_tool_ram+(schema_loan_pages-schema_seed_pages)*$100
+ schema_backup_reu = asm_macro_backup_reu
+ !if schema_backup_reu+schema_loan_pages*$100 > local_record_middle_reu { !error "schema backup overlaps record stock" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -138,6 +138,7 @@
+ .implementation:
+     ldx m_exports
+     beq .interface_bad
++record_interface_end_hook:
+     jsr record_export_source
+     +kw key_implementation
+     jsr parse_uses
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -249,6 +249,7 @@
+ .reemit:
+     jmp emit_pass
+ .serialize:
++schema_select_hook:
+     jsr select_control_object
+     jsr finalize_candidate
+ .fixups:
+--- a/src/emitmetadata.asm
++++ b/src/emitmetadata.asm
+@@ -14,6 +14,7 @@
+     lda #0
+     jsr put
+     jsr put
++schema_finalize_hook:
+     jsr append_candidate_trailers
+     sty m_size
+     lda code_page
+--- a/src/emittrailers.asm
++++ b/src/emittrailers.asm
+@@ -42,6 +42,7 @@
+ .arrays:
+     cmp #object_array_initial
+     bcc .done
++schema_initializer_tail:
+     jmp append_array_initial
+ .done:
+     rts
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -22,13 +22,12 @@
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+     !source "src/rowrecordcopy.asm"
+-    !source "src/recordpathselect.asm"
+     !source "src/packedcomparisonparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/recordresultemit.asm"
+-    !source "src/recordpointerparse.asm"
+     !source "src/localrecordroutes.asm"
+     !source "src/loadnestedrecord.asm"
++    !source "src/schemapublishload.asm"
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+@@ -93,6 +92,8 @@
+     !source "src/recordparameterhooks.asm"
+     !source "src/recordresults.asm"
+     !source "src/recordresultselector.asm"
++    !source "src/recordpointerparse.asm"
++    !source "src/recordpathselect.asm"
+ }
+ end_record_parameter_tool:
+ !if end_record_parameter_tool-seed_record_parameter_tool > record_parameter_pages*$100 { !error "record parameter code exceeds its checked packet" }
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -77,6 +77,12 @@
+     +record_patch record_result_width_hook,$4c,record_result_condition_width
+     +record_patch record_result_lvalue_hook,$4c,parse_record_result_lvalue
+     +record_patch record_result_handle_hook,$20,parse_pointer_handle_with_record
++    +record_patch record_interface_end_hook,$20,note_public_record_bound
+     !byte 0
+ record_parameter_hooks_end:
+ !if record_parameter_hooks_end-record_extra_hooks > $ff { !error "parameter hooks exceed one byte" }
++
++note_public_record_bound:
++    lda declaration_count
++    sta schema_public_bound
++    jmp record_export_source
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -23,14 +23,25 @@
+     lsr nested_record_cached
+     jmp finish_record_asm_parse
+ .pascal:
++    jsr prepare_schema_publisher
++    bcs .release
+     lda #phase_emit
+     jsr overlay_load
+     jsr swap_record_emit_hooks
++    lda schema_public_bound
++    beq .plain
++    jsr schema_publisher_emit
++    jmp .emitted
++.plain:
+     jsr window
++.emitted:
+     php
+     pha
+     jsr swap_record_emit_hooks
+-    pla
++    lda schema_public_bound
++    beq +
++    jsr return_schema_publisher
+++   pla
+     plp
+ .release:
+     jmp finish_record_pascal_build
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -99,69 +99,76 @@
+     lda #.end_name-.name
+     ldx #<.name
+     ldy #>.name
++    jsr open_record_stock
++    bcs .finish
++    ldx #>(nested_record_ram+record_copy_packet_pages*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    tya
++    bne .bad
++    jsr project_stock_stage
++    jsr check_copy_path_stock
++    bcs .finish
++    lda #$90
++    jsr dma
++    ldx #>(nested_record_ram+record_parameter_head_pages*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    tya
++    bne .bad
++    jsr parameter_stock_stage
++    jsr check_parameter_stock
++    bcs .finish
++    lda #$90
++    jsr dma
++    ldx #>(nested_record_ram+(record_parameter_pages-record_parameter_head_pages)*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    tya
++    bne .bad
++    jsr parameter_tail_stage
++    jsr check_parameter_tail
++    bcs .finish
++    lda #$90
++    jsr dma
++    ldx #>(nested_record_ram+nested_record_pages*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    cpy #$40
++    bne .bad
++    clc
++    bcc .finish
++.bad:
++    sec
++.finish:
++    jmp close_record_stock
++.name: !text "RPNESTW,S"
++.end_name:
++
++open_record_stock:
+     jsr $ffbd
+     jsr host_source_drive
+     lda #2
+     tay
+     jsr $ffba
+     jsr $ffc0
+-    bcs .finish
++    bcs +
+     ldx #2
+-    jsr $ffc6
+-    bcs .finish
+-    ldx #>(nested_record_ram+record_copy_packet_pages*$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    tya
+-    bne .bad
+-    jsr project_stock_stage
+-    jsr check_copy_path_stock
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+-    ldx #>(nested_record_ram+record_parameter_head_pages*$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    tya
+-    bne .bad
+-    jsr parameter_stock_stage
+-    jsr check_parameter_stock
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+-    ldx #>(nested_record_ram+(record_parameter_pages-record_parameter_head_pages)*$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    tya
+-    bne .bad
+-    jsr parameter_tail_stage
+-    jsr check_parameter_tail
+-    bcs .finish
+-    lda #$90
+-    jsr dma
+-    ldx #>(nested_record_ram+nested_record_pages*$100)
+-    jsr read_nested_record_pages
+-    bcs .finish
+-    cpy #$40
+-    bne .bad
+-    clc
+-    bcc .finish
+-.bad:
+-    sec
+-.finish:
++    jmp $ffc6
+++   rts
++
++close_record_stock:
+     php
+     jsr $ffcc
+     lda #2
+     jsr $ffc3
+     plp
+     rts
+-.name: !text "RPNESTV,S"
+-.end_name:
+-
+ !zone read_nested_record_pages
+ read_nested_record_pages:
++    lda #>nested_record_ram
++read_record_pages_at:
+     stx .end_page+1
+-    lda #>nested_record_ram
+     sta .store+2
+     lda #0
+     sta .offset
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPV,S"
++.name: !text "RPCMPW,S"
+ .end_name:
+--- /dev/null
++++ b/src/schemapublishload.asm
+@@ -0,0 +1,141 @@
++; Pause the compiler only when the public declarations include a record.
++; The encoder and its staged bytes stay in the loan until Emit returns.
++!zone prepare_schema_publisher
++prepare_schema_publisher:
++    ldx schema_public_bound
++.scan:
++    dex
++    bmi .ordinary
++    lda declaration_types,x
++    cmp #var_record|type_byte
++    bne .scan
++    lda #$90
++    jsr transfer_schema_publisher
++    jsr stage_schema_publisher
++    bcs .io
++    jsr unpack_staged_block
++    ldy schema_public_bound
++    jsr schema_publisher_ram
++    bcc .ready
++    lda #err_limit
++    bne .failed
++.io:
++    lda #err_source_io
++.failed:
++    pha
++    jsr return_schema_publisher
++    pla
++    jmp fail
++.ordinary:
++    lda #0
++    sta schema_public_bound
++    clc
++.ready:
++    rts
++
++schema_public_bound: !byte 0
++
++; The owned compiler bank has room after the moved routine archive.
++; Bankless builds stream the checked packet only for public records.
++!zone stage_schema_publisher
++stage_schema_publisher:
++    ldx parser_helpers_bank
++    inx
++    beq .disk
++    lda #$91
++    jsr transfer_schema_stock
++    jsr check_schema_stock
++    bcc .done
++.disk:
++    jsr load_schema_publisher
++    bcs .done
++    ldx parser_helpers_bank
++    inx
++    beq .done
++    lda #$90
++    jsr transfer_schema_stock
++    clc
++.done:
++    rts
++
++transfer_schema_stock:
++    pha
++    lda #>schema_publisher_cache_reu
++    jsr source_reu_setup
++    lda #>schema_publisher_input_ram
++    sta dma_c64+1
++    lda #schema_publisher_stock_pages
++    sta dma_len+1
++    pla
++    jmp dma
++
++!zone load_schema_publisher
++load_schema_publisher:
++    lda #.name_end-.name
++    ldx #<.name
++    ldy #>.name
++    jsr open_record_stock
++    bcs .close
++    lda #>schema_publisher_input_ram
++    ldx #>(schema_publisher_input_ram+schema_publisher_stock_pages*$100)
++    jsr read_record_pages_at
++    bcs .close
++    cpy #$40
++    bne .bad
++    jsr check_schema_stock
++.close:
++    jmp close_record_stock
++.bad:
++    sec
++    bcs .close
++.name: !text "RPSCOMP,S"
++.name_end:
++
++!zone check_schema_stock
++check_schema_stock:
++    lda schema_publisher_input_ram+schema_publisher_stock_pages*$100-2
++schema_file_sum = *+1
++    cmp #0
++    bne .bad
++    lda schema_publisher_input_ram+schema_publisher_stock_pages*$100-1
++schema_file_rolling = *+1
++    cmp #0
++    bne .bad
++    ldx #>(schema_publisher_input_ram+schema_publisher_stock_pages*$100)
++    lda #0
++    sta dma_c64
++    lda #>schema_publisher_input_ram
++    sta dma_c64+1
++    jmp check_record_packet
++.bad:
++    sec
++    rts
++
++; The nested record loader and comparison helper have returned these pages.
++!zone transfer_schema_publisher
++return_schema_publisher:
++    lda #$91
++transfer_schema_publisher:
++    sta .command+1
++    ldx #0
++.next:
++    lda #<.descriptors
++    ldy #>.descriptors
++    jsr prepare_selected_descriptor
++    lda host_reu_bank
++    sta dma_reu+2
++.command:
++    lda #0
++    jsr dma
++    tya
++    tax
++    cpx #.end-.descriptors
++    bcc .next
++    rts
++.descriptors:
++    !word schema_publisher_ram,asm_macro_backup_reu,$300
++    !word schema_publisher_ram+$300,nested_record_backup_reu,$300
++    !word schema_publisher_ram+$600,nested_record_gate_backup_reu,$100
++.end:
++!if schema_publisher_pages <> 7 { !error "publisher workspace map must cover the loan" }
++!if asm_macro_backup_reu+$300 > record_workspace_tail_reu { !error "publisher backup crosses the live Record loan" }
+--- /dev/null
++++ b/src/schemapublisher.asm
+@@ -0,0 +1,165 @@
++; This checked compiler companion is needed only when building public types.
++!source "record-stock.sym"
++record_schema_encode_only = 1
++record_schema_zp = $02
++record_annex_zp = record_schema_zp+12
++schema_zp_bytes = 20
++record_schema_work = schema_publisher_ram+$438
++record_annex_work = record_schema_work+$88
++schema_encoded = schema_publisher_ram+$500
++record_schema_parse_count = declaration_count
++record_schema_parse_field_extent = record_field_count
++record_schema_parse_types = declaration_types
++record_schema_parse_shapes = declaration_shapes
++record_schema_parse_names = declaration_names
++record_schema_parse_fields = record_names
++record_schema_parse_kind = var_record|type_byte
++
++* = schema_publisher_ram
++    jmp encode_schema_payload
++    jmp schema_emit_with_hooks
++
++!source "src/schema.asm"
++!source "src/annex.asm"
++!source "src/encode.asm"
++!source "src/encodeannex.asm"
++
++schema_saved_zp = record_annex_encode_work_end
++schema_annex_size = schema_saved_zp+schema_zp_bytes
++
++!zone encode_schema_payload
++encode_schema_payload:
++    ldx #schema_zp_bytes-1
++.save:
++    lda record_schema_zp,x
++    sta schema_saved_zp,x
++    dex
++    bpl .save
++    lda #<schema_encoded
++    sta record_annex_source
++    lda #>schema_encoded
++    sta record_annex_source+1
++    lda #<m_unit
++    sta record_schema_other
++    lda #>m_unit
++    sta record_schema_other+1
++    lda #$ff
++    ldx #1
++    jsr encode_record_annex
++    sta schema_annex_size
++    stx schema_annex_size+1
++    ldx #schema_zp_bytes-1
++.restore:
++    lda schema_saved_zp,x
++    sta record_schema_zp,x
++    dex
++    bpl .restore
++    rts
++
++schema_emit_with_hooks:
++    jsr swap_schema_hooks
++    jsr window
++    php
++    pha
++    jsr swap_schema_hooks
++    pla
++    plp
++    rts
++
++swap_schema_hooks:
++    lda #<schema_emit_hooks
++    ldy #>schema_emit_hooks
++    jmp swap_record_hooks
++
++schema_emit_hooks:
++    !byte >schema_select_hook,<schema_select_hook,$20
++    !word select_schema_object
++    !byte >schema_finalize_hook,<schema_finalize_hook,$20
++    !word append_schema_candidate
++    !byte 0
++
++select_schema_object:
++    jsr select_control_object
++    jsr normalize_array_object
++    lda #object_record_annex
++    rts
++
++append_schema_candidate:
++    tya
++    pha
++    ldx #dispatch_emit_finalize
++    jsr read_dispatch_data
++    lda #<append_schema_and_initializers
++    sta schema_initializer_tail+1
++    lda #>append_schema_and_initializers
++    sta schema_initializer_tail+2
++    pla
++    tay
++    jmp emit_candidate_trailers
++
++; Reject an oversized candidate before emitting the directory or any
++; initializer bytes. The trailer helper has already emitted its footer.
++!zone append_schema_and_initializers
++append_schema_and_initializers:
++    sty .cursor+1
++    tya
++    clc
++    adc schema_annex_size
++    tax
++    lda code_page
++    adc schema_annex_size+1
++    cmp #2
++    bcs .limit
++    sta .page+1
++    txa
++    clc
++    adc #2
++    tax
++.page:
++    lda #0
++    adc #0
++    sta .page+1
++    txa
++    clc
++    adc array_image_length
++    lda .page+1
++    adc array_image_length+1
++    cmp #2
++    bcs .limit
++    ldx #0
++.cursor:
++    ldy #0
++    lda schema_annex_size+1
++    beq .tail
++.first_page:
++    lda schema_encoded,x
++    jsr put
++    inx
++    bne .first_page
++    beq .second_page
++.tail:
++    cpx schema_annex_size
++    beq .footer
++    lda schema_encoded,x
++    jsr put
++    inx
++    bne .tail
++.second_page:
++    cpx schema_annex_size
++    beq .footer
++    lda schema_encoded+$100,x
++    jsr put
++    inx
++    bne .second_page
++.footer:
++    lda schema_annex_size
++    jsr put
++    lda schema_annex_size+1
++    jsr put
++    jmp append_array_initial
++.limit:
++    jmp emit_limit
++
++schema_publisher_code_end:
++!if * > record_schema_work { !error "record publisher exceeds its sealed code pages" }
++!if schema_annex_size+2 > schema_encoded { !error "record publisher scratch overlaps its output" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -739,7 +739,7 @@
+         r"\b(\w+)\s*=\s*\$(\w+)", path.read_text())}
+ 
+ 
+-def read_record_stock(image, layout):
++def read_record_stock(image, layout, schema_publisher=None):
+     data = image.read_bytes()
+     symbols = read_symbols(layout)
+     sections = []
+@@ -766,7 +766,7 @@
+     page_sums = [rolling_sum(parameters[page:page + 256]) for page in range(0, parameter_size, 256)]
+     if len(set(page_sums)) != len(page_sums):
+         raise ValueError("Record parameter compiler page checks collide")
+-    # Pin the three pieces of the extension to the checked compiler.
++    # Pin the extension packets to the checked compiler.
+     local = bytearray(local)
+     checks = {
+         "nested_file_sum": nested[-2:-1], "nested_file_rolling": nested[-1:],
+@@ -774,6 +774,9 @@
+         "parameter_file_sums": bytes(low for low, _ in page_sums),
+         "parameter_file_rolling": bytes(high for _, high in page_sums),
+     }
++    if schema_publisher is not None:
++        checks.update(schema_file_sum=schema_publisher[-2:-1],
++                      schema_file_rolling=schema_publisher[-1:])
+     for label, checksum in checks.items():
+         offset = symbols[label] - symbols["local_record_tool_ram"]
+         if not 0 <= offset <= len(local) - len(checksum):
+@@ -794,11 +797,23 @@
+     parser.add_argument("--record-symbols", type=Path, required=True)
+     parser.add_argument("--frame-packed-seed", type=Path, required=True)
+     parser.add_argument("--record-schema-seed", type=Path)
++    parser.add_argument("--schema-publisher", type=Path)
+     args = parser.parse_args()
+     symbols = read_symbols(args.symbols)
+     seed_file = None if args.seed_output is None else bytearray()
+     comparison_file = None if args.comparison_output is None else bytearray()
+-    record_stock = read_record_stock(args.record_stock, args.record_symbols)
++    if (args.schema_publisher is None) != ("schema_publisher_ram" not in symbols):
++        raise ValueError("Schema compiler input must match the compiler configuration")
++    schema_publisher = None
++    if args.schema_publisher is not None:
++        code = args.schema_publisher.read_bytes()
++        target = symbols["schema_publisher_ram"]
++        stage = symbols["schema_publisher_input_ram"]
++        wire = struct.pack("<H", target) + pack_block(code)
++        if check_in_place(wire, stage, target) != code:
++            raise ValueError("Packed record compiler changes decoded bytes")
++        schema_publisher = checked_header(wire, symbols["schema_publisher_stock_pages"] * 256, 0)
++    record_stock = read_record_stock(args.record_stock, args.record_symbols, schema_publisher)
+     packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file,
+                        comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes(),
+                                      frame_packed_seed=args.frame_packed_seed.read_bytes(),
+@@ -808,6 +823,8 @@
+     if args.comparison_output is not None:
+         args.comparison_output.write_bytes(comparison_file)
+         args.comparison_output.with_suffix(".nested").write_bytes(record_stock[-1])
++        if schema_publisher is not None:
++            args.comparison_output.with_suffix(".publish").write_bytes(schema_publisher)
+     if args.seed_output is not None:
+         args.seed_output.write_bytes(seed_file)
+     args.output.write_bytes(packed)

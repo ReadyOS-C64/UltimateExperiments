@@ -102,7 +102,7 @@ def check_ref(file, url, anchors=False):
 
 for file, page in pages.items():
     html = file.read_text()
-    if file != DOCS / 'readyfs/portable-guide.html' and re.findall(r'data-project="([^"]+)"', html) != ['supereditor', 'readyfs', 'dos64', 'reusql', 'c77', 'tiny21']:
+    if file != DOCS / 'readyfs/portable-guide.html' and re.findall(r'data-project="([^"]+)"', html) != ['supereditor', 'readyfs', 'dos64', 'reusql', 'c77', 'runtimepascal', 'tiny21']:
         errors.append(f'{file.relative_to(DOCS)}: experiment navigation order')
     markdown = file.with_suffix('.md')
     if markdown.exists():
@@ -121,12 +121,14 @@ for file in DOCS.rglob('*'):
         text = file.read_text()
         if re.search(r'/(?:Users/[^/\s]+|home/(?!web_user)[^/\s]+)', text):
             errors.append(f'Personal home path: {file.relative_to(DOCS)}')
-if re.findall(r'^## (.+)$', (DOCS / 'index.md').read_text(), re.M)[:5] != ['SuperEditor', 'ReadyFS', 'DOS64 Ultimate', 'ReuSQL64', 'C77 Cyberpunk 77']:
+if re.findall(r'^## (.+)$', (DOCS / 'index.md').read_text(), re.M)[:7] != ['SuperEditor', 'ReadyFS', 'DOS64 Ultimate', 'ReuSQL64', 'C77 Cyberpunk 77', 'Runtime Pascal', 'C64 LLM']:
     errors.append('Landing-page experiment order')
 for original, download in [
     ('ReadyFS/artifacts/readyfs/readyfs-overlay-lab.d81', 'readyfs-overlay-lab.d81'),
     ('ReadyFS/artifacts/readyfs/readyfs-lab.d81', 'readyfs-lab.d81'),
     ('ReuSQL64/build/rsql64_shell.d81', 'rsql64_shell.d81'),
+    ('RuntimePascal/releases/runtimepascal.d81', 'runtimepascal.d81'),
+    ('RuntimePascal/releases/module-session.d81', 'runtimepascal-module-session.d81'),
 ]:
     a, b = ROOT / original, DOCS / 'downloads' / download
     if len(a.read_bytes()) != 819200: errors.append(f'Unexpected D81 size: {original}')

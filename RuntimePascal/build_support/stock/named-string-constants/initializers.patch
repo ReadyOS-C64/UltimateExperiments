@@ -1,0 +1,138 @@
+--- a/src/stringselect.asm
++++ b/src/stringselect.asm
+@@ -3,14 +3,17 @@
+ !zone parse_string_assignment_source
+ parse_string_assignment_source:
+     cmp #literal_quote
+-    bne .name
+-    jsr parse_string_operand_literal
+-    clc
+-    rts
+-.name:
++    beq .literal
+     jsr read_whole_string_name
+     bcs .return
+     jmp finish_string_operand
++
++; Reuse the declaration initializer for the already classified operand.
++materialize_named_operand:
++    jsr rewind_name
++.literal:
++    jsr parse_string_operand_literal
++    clc
+ .return:
+     rts
+ 
+--- a/src/constants.asm
++++ b/src/constants.asm
+@@ -24,9 +24,8 @@
+     inc lookup_index
+     lda lookup_index
+     cmp declaration_count
+-    beq .missing
++    bcs .missing
+     lda scan_offset
+-    clc
+     adc #8
+     tay
+     bne .next
+@@ -60,7 +59,6 @@
+     sty value
+     sty value+1
+ .next:
+-    tay
+     tax
+     lda value
+     clc
+@@ -69,7 +67,7 @@
+     lda value+1
+     adc term_high,x
+     sta value+1
+-    lda term_next,y
++    lda term_next,x
+     cmp term_count
+     bne .next
+     lda expression_type
+@@ -99,10 +97,7 @@
+     jsr folded
+     jsr is_letter
+     bcc .missing
+-    lda cursor
+-    pha
+-    lda source_read+2
+-    pha
++    ; The folded byte was a letter, so NAME saves this exact cursor.
+     jsr name
+     jsr lookup_constant
+     bcs .restore
+@@ -113,15 +108,10 @@
+     beq .restore
+     cmp #'('
+     beq .restore
+-    pla
+-    pla
+     clc
+     rts
+ .restore:
+-    pla
+-    sta source_read+2
+-    pla
+-    sta cursor
++    jsr rewind_name
+ .missing:
+     sec
+     rts
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -1,14 +1,29 @@
+ ; The caller supplies an initializer cursor and the maximum length.
+ read_string_literal:
+-    +punctuation literal_quote
++    jsr peek
++    cmp #literal_quote
++    beq read_quoted_string_literal
++    jsr read_whole_string_name
++    bcs .syntax
++    txa
++    asl
++    bcs .syntax
++    bmi .named
++.syntax:
++    jmp syntax
++.named:
++    jmp read_named_string_literal
++
++read_quoted_string_literal:
++    jsr bump
+     jsr prepare_array_initializer
+-    lda array_initializer_cursor
+-    pha
+-    lda array_initializer_cursor+1
+-    pha
+     lda #0
+     sta string_length
+     jsr array_initializer_put
++    ; The first write returns the length byte's offset in X and page in Y.
++    stx .write_length+1
++    lda array_work_pages,y
++    sta .write_length+2
+ .next:
+     jsr read_initializer_character
+     bcs .close
+@@ -19,15 +34,9 @@
+     jsr array_initializer_put
+     jmp .next
+ .close:
+-    pla
+-    tay
+-    lda array_work_pages,y
+-    sta .write_length+2
+-    pla
+-    tax
+     lda string_length
+ .write_length:
+-    sta array_initial_work,x
++    sta array_initial_work
+     rts
+ .limit:
+     jmp limit

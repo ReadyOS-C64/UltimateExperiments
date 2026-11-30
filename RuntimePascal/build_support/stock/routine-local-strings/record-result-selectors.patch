@@ -1,0 +1,277 @@
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -614,14 +614,13 @@
+     bne .import
+     lda #rel_local_call
+     jsr record_operand
+-    lda term_low,x
+-    jmp .operand
++    jmp emit_local_call_operand
+ .import:
+     jsr use_special_access
+     jsr intern_import
+     jsr record_operand
+     lda #0
+-.operand:
++emit_call_operand:
+     pha
+     jsr advance_term
+     pla
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -377,6 +377,7 @@
+ ; Public result nibbles leave 5 and 6 available for array shape tags.
+ pointer_result_byte = type_byte*4+type_word+4*public_pointer
+ pointer_result_word = type_word*4+type_word+4*public_pointer
++record_selector_stock = 1
+ pointer_result_record = 6       ; compiler-only word result with a nominal ID
+ !macro pointer_result_width {
+     lsr
+@@ -1913,6 +1914,7 @@
+     !source "src/framerecordcopy.asm"
+     !source "src/unitrecordcopy.asm"
+     !source "src/rowrecordcopy.asm"
++    !source "src/recordresultemit.asm"
+ }
+ end_local_record_tool:
+ 
+@@ -1933,18 +1935,21 @@
+ !pseudopc array_image_ram {
+     !source "src/recordparameters.asm"
+     !source "src/appendpointerhandle.asm"
++    !source "src/recordresultoperand.asm"
+     !if * > array_upper_ram { !error "record parameter compiler overlaps the source aperture" }
+     !fill array_upper_ram-*,0
+ }
+ !pseudopc array_gate_ram {
+     !source "src/recordparametergate.asm"
+     !source "src/readinitializercharacter.asm"
++    !source "src/privatepointerpointee.asm"
+     !if * > array_gate_ram+$100 { !error "record parameter probe exceeds the Array gate loan" }
+     !fill array_gate_ram+$100-*,0
+ }
+ !pseudopc record_result_ram {
+     !source "src/recordresults.asm"
+     !source "src/pointerlocaltarget.asm"
++    !source "src/recordresultselector.asm"
+     !if * > compiler_high_ram { !error "private result parser exceeds the Array arena loan" }
+     !fill compiler_high_ram-*,0
+ }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -93,9 +93,16 @@
+     jsr parse_public_call_mode
+     jmp .save
+ .declared:
+-    jsr pointer_result_type
++    jsr compile_return_type
++    cmp #pointer_result_record
++    beq .record_call
++    jsr check_private_pointer_result
+ } else {
+     jsr lookup_private_pointer_result
++    bcs .invalid
++    cmp #pointer_result_record
++    beq .record_call
++    clc
+ }
+     bcs .invalid
+     +pointer_result_width
+@@ -105,6 +112,10 @@
+ +   ora .operation
+     jsr prepare_pointer_call_gate
+     jmp .save
++.record_call:
++    lda .operation
++    jsr parse_record_result_operand
++    jmp .save
+ }
+ .invalid:
+     jmp pointer_syntax
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -9,7 +9,11 @@
+     txa
+     pha
+     jsr compile_return_type
+-    jsr private_pointer_pointee
++    cmp #pointer_result_record
++    bne +
++    pla
++    jmp parse_record_result_value
+++   jsr private_pointer_pointee
+     tax
+     pla
+     bcs .known
+@@ -30,18 +34,15 @@
+ 
+ pointer_condition_call_type:
+     jsr compile_return_type
+-    bcs +
+-    jsr private_pointer_pointee
++    bcs .done
++    cmp #pointer_result_record
++    bne +
++    jmp scan_record_result_selector
+++   jsr private_pointer_pointee
+     clc
+-+   rts
++.done:
++    rts
+ 
+-private_pointer_pointee:
+-    jsr check_private_pointer_result
+-    bcs +
+-    +pointer_result_width
+-    clc
+-+   rts
+-
+ ; Keep the body ordinal while the Array gate reserves its own call key.
+ prepare_pointer_call_gate:
+     pha
+@@ -73,7 +74,6 @@
+     lda term_count
+     pha
+     jsr .child
+-    +punctuation '^'
+     pla
+     tax
+     pla
+@@ -100,8 +100,16 @@
+     jsr compile_typed_result
+     sta expression_type
+     lda body_types,x
+-    jsr parse_known_local_call
++    ldy expression_type
++    cpy #pointer_result_record
++    bne +
++    jmp project_record_result_call
+++   jsr parse_known_local_call
+ .save:
++    pha
++    +punctuation '^'
++    pla
++save_pointer_call:
+     ldx #0
+     jmp save_term
+ 
+--- a/src/privatepointerpointee.asm
++++ b/src/privatepointerpointee.asm
+@@ -0,0 +1,18 @@
++private_pointer_pointee:
++    jsr check_private_pointer_result
++    bcs +
++    +pointer_result_width
++    clc
+++   rts
++
++; Scalar condition lookahead can see an unprojected pointer comparison.
++!zone scan_record_result_selector
++scan_record_result_selector:
++    jsr probe_pointer_call_suffix
++    cmp #'^'
++    bne .bare
++    ldx lookup_index
++    jmp read_record_result_selector
++.bare:
++    sec
++    rts
+--- a/src/recordpointeremit.asm
++++ b/src/recordpointeremit.asm
+@@ -28,6 +28,7 @@
+ .offset_code:
+     lda term_high,x
+     and #record_pointer_projection-1
++emit_record_projection_offset:
+     sta .offset
+     txa
+     pha
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -81,6 +81,7 @@
+ parse_record_pointer_access:
+     pha
+     jsr read_record_pointer_field
++parse_resolved_record_access:
+     tay
+     pla
+     sta .mode+1
+--- a/src/recordresultemit.asm
++++ b/src/recordresultemit.asm
+@@ -0,0 +1,11 @@
++; The typed call leaves an arena handle in A/X. Add the field offset
++; with the same nil and arena-selector guards used by pointer variables.
++emit_local_call_operand:
++    lda term_high,x
++    pha
++    lda term_low,x
++    jsr emit_call_operand
++    pla
++    beq +
++    jmp emit_record_projection_offset
+++   rts
+--- a/src/recordresultoperand.asm
++++ b/src/recordresultoperand.asm
+@@ -0,0 +1,8 @@
++read_record_result_selector:
++    jsr record_result_identity
++    sta array_lower
++    lda declaration_shapes+1,y
++    sta array_lower+1
++    +punctuation '^'
++    jmp resolve_record_field
++
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -0,0 +1,42 @@
++!zone parse_record_result_value
++parse_record_result_value:
++    lda #0
++    ldy expression_type
++    cpy #type_procedure
++    bne parse_record_result_operand
++    lda #$80
++
++; Resolve the width without evaluating the call arguments. The call
++; parser then consumes them once and records the packed field offset.
++parse_record_result_operand:
++    pha
++    lda cursor
++    pha
++    lda source_read+2
++    pha
++    jsr scan_record_result_selector
++    bcc +
++    jmp syntax
+++   tax
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    lda lookup_index
++    ora #pointer_call_tag
++    sta array_reference_id
++    txa
++    jmp parse_resolved_record_access
++
++project_record_result_call:
++    jsr parse_known_local_call
++    lda value
++    pha
++    tax
++    jsr read_record_result_selector
++    lda record_offset
++    sta value+1
++    pla
++    sta value
++    lda #term_local
++    jmp save_pointer_call
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -109,5 +109,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTC,S"
++.name: !text "RPRSTD,S"
+ .name_end:

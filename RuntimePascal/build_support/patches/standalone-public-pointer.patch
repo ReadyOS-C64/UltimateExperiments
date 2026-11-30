@@ -1,0 +1,720 @@
+--- /dev/null
++++ b/src/emittrailers.asm
+@@ -0,0 +1,106 @@
++; Names have already been interned and reachability is final. Rewrite
++; each temporary gate marker to the next canonical ordinal and append the
++; checked descriptor before any aggregate initial data.
++!zone append_candidate_trailers
++append_candidate_trailers:
++    lda magic+2
++    cmp #object_typed_signature
++    bcc .arrays
++    sty .cursor+1
++    lda #4
++    sta .ordinal+1
++    ldx #<(exports+8)
++    lda m_exports
++    jsr .records
++    lda m_imports
++    beq .finish
++    pha
++    jsr compact_symbol_start
++    adc #9
++    tax
++    pla
++    jsr .records
++.finish:
++    ldy .cursor+1
++!if public_array_wire {
++    lda magic+2
++    cmp #object_public_array
++    bcc +
++    lda .ordinal+1
++    lsr
++    lsr
++    sec
++    sbc #1
++    jsr put                     ; footer counts 16-bit descriptor words
+++
++}
++    lda magic+2
++.arrays:
++    cmp #object_array_initial
++    bcc .done
++    jmp append_array_initial
++.done:
++    rts
++.records:
++    sta .left
++.next:
++    lda meta,x
++    and #signature_type_mask
++    bne .advance
++    txa
++    pha
++    lda meta,x
++!if public_array_wire {
++    sta .marker+1
++    lda #4
++    sta .stride+1
++    lda .marker+1
++}
++    jsr compile_gate_descriptor
++    stx .high+1
++.cursor:
++    ldy #0
++    jsr put
++.high:
++    lda #0
++    jsr put
++!if public_array_wire {
++    !if public_pointer {
++        cmp #pointer_result_byte*16
++        bcc ++
++        lda #object_pointer_result
++        sta magic+2
++        bne +
++++
++        cmp #$70
++        bcs +
++    }
++    cmp #$50
++    bcc +
++    lda #8
++    sta .stride+1
++.marker:
++    lda #0
++    jsr emit_public_array_lower
+++
++}
++    sty .cursor+1
++    pla
++    tax
++.ordinal:
++    lda #4
++    sta meta,x
++    clc
++.stride:
++    adc #4
++    sta .ordinal+1
++.advance:
++    txa
++    clc
++    adc #10
++    tax
++    dec .left
++    bne .next
++    rts
++.left: !byte 0
++
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -2,6 +2,8 @@
+ !ifndef hosted { hosted = 0 }
+ !ifndef pointer_results { pointer_results = 0 }
+ !ifndef pointer_postfix { pointer_postfix = 0 }
++!ifndef public_pointer { public_pointer = 0 }
++!if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+ !if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+ !ifndef public_array_wire { public_array_wire = 0 }
+ !if hosted & public_array_wire { !error "the experimental shape tool requires standalone backing" }
+@@ -118,7 +120,7 @@
+ } else {
+     !if pointer_results {
+         ; Bank one below the assembler's macro-workspace backup.
+-        boolean_tool_reu = $5400-$100*pointer_postfix
++        boolean_tool_reu = $5400-$100*pointer_postfix-$900*public_pointer
+     } else {
+         boolean_tool_reu = $cd00
+     }
+@@ -314,7 +316,8 @@
+ object_state_reference = 81
+ object_string_mixed_compare = 83
+ object_public_array = 85
+-object_typed_end = object_string_mixed_compare+2+2*public_array_wire
++object_pointer_result = 87
++object_typed_end = object_string_mixed_compare+2+2*public_array_wire+2*public_pointer
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -327,8 +330,23 @@
+ type_word = 2
+ type_procedure = 3
+ ; Private header descriptors carry pointee width above the word result bits.
+-private_result_byte_pointer = type_byte*4+type_word
+-private_result_word_pointer = type_word*4+type_word
++; Public result nibbles leave 5 and 6 available for array shape tags.
++pointer_result_byte = type_byte*4+type_word+4*public_pointer
++pointer_result_word = type_word*4+type_word+4*public_pointer
++!macro pointer_result_width {
++    lsr
++    lsr
++    !if public_pointer { sbc #1 }
++}
++!macro encode_pointer_result {
++    asl
++    asl
++    !if public_pointer {
++        adc #type_word+4
++    } else {
++        ora #type_word
++    }
++}
+ boolean_type_flag = $80
+ type_boolean = boolean_type_flag|type_byte
+ constant_boolean = boolean_type_flag
+@@ -339,6 +357,8 @@
+ local_word_tag = $40
+ pointer_frame_tag = $40       ; use a frame slot for an owned handle in a pointer gate
+ pointer_call_tag = $20        ; compute an owned handle by calling a private body
++pointer_borrowed_call_tag = $30
++pointer_external_call_tag = $3f
+ max_relocs = 32
+ max_packed_relocs = 64
+ legacy_imports = 8
+@@ -473,8 +493,12 @@
+ }
+ asm_encoder_reu = (disk_seed_reu-asm_encoder_token_bytes) & $ffff
+ !if public_array_wire {
+-    typed_abi_reu = public_array_wire_reu
+-    typed_abi_token_bytes = $2a0
++    !if public_pointer {
++        typed_abi_reu = $50e0
++    } else {
++        typed_abi_reu = public_array_wire_reu
++    }
++    typed_abi_token_bytes = $2a0+$40*public_pointer
+     typed_abi_end = cache_move_stage+$200
+     typed_shape_registry_reu = $afc0
+ } else {
+@@ -484,6 +508,9 @@
+ }
+ typed_registry_reu = typed_abi_reu+typed_abi_token_bytes
+ typed_registry_bytes = max_modules*max_exports*2
++!if public_pointer {
++    !if typed_registry_reu+typed_registry_bytes > asm_initializer_reu { !error "typed registry overlaps initializer backing" }
++}
+ typed_abi_ram = load_stage
+ typed_abi_packed_ram = typed_abi_end-typed_abi_token_bytes
+ buffer_code_ram = window+$220  ; lazy code in the Run phase's unused window
+@@ -1652,6 +1679,10 @@
+             !source "src/parsecalltypes.asm"
+         }
+         !source "src/parseexport.asm"
++        !if public_pointer {
++            !source "src/publicpointercall.asm"
++            !source "src/emittrailers.asm"
++        }
+     }
+ }
+ end_boolean_tool:
+@@ -1679,6 +1710,10 @@
+         !if boolean_tool_ram+boolean_tool_size > prepare_typed_run { !error "compiler loan overlaps typed Run" }
+     }
+     !if boolean_tool_reu+boolean_tool_size > asm_macro_backup_reu { !error "compiler loan overlaps macro workspace backing" }
++    !if public_pointer {
++        !if boolean_tool_reu+boolean_tool_size > typed_abi_reu { !error "compiler loan overlaps typed Link backing" }
++        !if typed_registry_reu+typed_registry_bytes > asm_macro_backup_reu { !error "typed Link backing overlaps macro workspace backing" }
++    }
+ } else {
+     !if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
+ }
+--- a/src/parseexport.asm
++++ b/src/parseexport.asm
+@@ -1,6 +1,6 @@
+ ; Y is the next export record. Return X as its routine ID.
+ add_export:
+-!if pointer_results {
++!if pointer_results & (public_pointer = 0) {
+     jsr require_public_result
+ }
+     ldx m_exports
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -61,8 +61,7 @@
+ .call_target:
+     jsr lookup_private_pointer_result
+     bcs .invalid
+-    lsr
+-    lsr
++    +pointer_result_width
+     bit .operation
+     bmi +
+     jsr match_pointer_type
+@@ -119,8 +118,18 @@
+     lda actual_signature
+     and #$81|pointer_address_signature|array_scalar_reference
+     eor #array_pointer_read|1
++!if public_pointer {
++    ldx array_reference_id
++    bmi .transported
++    cpx #pointer_borrowed_call_tag
++    bcc +
++    cpx #pointer_frame_tag
++    bcs +
++.transported:
++} else {
+     bit array_reference_id
+     bpl +
++}
+     ora #array_pointer_borrowed
+ +
+     sta value+1
+@@ -266,6 +275,7 @@
+ .owned:
+     jsr rewind_name
+ .capture:
++capture_public_pointer_result:
+     lda #<parse_pointer_term
+     ldy #>parse_pointer_term
+     ldx #array_pointer_capture
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -277,7 +277,7 @@
+     lda declared_type
+ !if pointer_results {
+     ldy header_descriptor+1
+-    cpy #private_result_byte_pointer*16
++    cpy #pointer_result_byte*16
+     bcs +
+ }
+     and #(signature_type_mask|boolean_type_flag)
+@@ -536,7 +536,7 @@
+ 
+ !zone extern_decl
+ declare_external:
+-!if pointer_results {
++!if pointer_results & (public_pointer = 0) {
+     jsr require_public_result
+ }
+     jsr lookup_named_declaration
+@@ -883,6 +883,10 @@
+     bne -
+     lda extern_keys,y
+ typed_call_operand:
++!if public_pointer {
++    jmp parse_public_call_operand
++}
++typed_call_known:
+     pha
+     jsr qualified_typed_call
+     pla
+--- a/src/pointerpostfix.asm
++++ b/src/pointerpostfix.asm
+@@ -38,8 +38,7 @@
+ private_pointer_pointee:
+     jsr check_private_pointer_result
+     bcs +
+-    lsr
+-    lsr
++    +pointer_result_width
+     clc
+ +   rts
+ 
+@@ -47,13 +46,24 @@
+ prepare_pointer_call_gate:
+     pha
+     lda lookup_index
++!if public_pointer {
++    cmp m_exports
++    bcs +
++    ora #pointer_borrowed_call_tag
++    bne .tagged
+++
++}
+     ora #pointer_call_tag
++.tagged:
+     sta array_reference_id
+     pla
+     jmp prepare_pointer_operand
+ 
+ !zone parse_pointer_handle_call
+ parse_pointer_handle_call:
++!if public_pointer {
++    sta .call_tag+1
++}
+     and #max_bodies-1
+     sta lookup_index
+     lda expression_type
+@@ -76,12 +86,22 @@
+     pha
+     jsr reserve_term
+     jsr record_term_source
++!if public_pointer {
++.call_tag:
++    lda #0
++    cmp #pointer_external_call_tag
++    bne +
++    jsr parse_public_pointer_raw
++    jmp .save
+++
++}
+     ldx lookup_index
+     lda header_high,x
+     jsr compile_typed_result
+     sta expression_type
+     lda body_types,x
+     jsr parse_known_local_call
++.save:
+     ldx #0
+     jmp save_term
+ 
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -15,27 +15,36 @@
+     bne .invalid
+     inc header_typed
+     and #signature_type_mask
+-    asl
+-    asl
+-    ora #type_word
++    +encode_pointer_result
+     rts
+ .invalid:
+     jmp syntax_at_name
+ 
++!if public_pointer = 0 {
+ require_public_result:
+     lda header_descriptor+1
+-    cmp #private_result_byte_pointer*16
++    cmp #pointer_result_byte*16
+     bcs .invalid
+     rts
++}
+ 
+ !zone parse_result_expression
+ parse_result_expression:
+     lda expression_type
+     and #signature_arity_mask
+     beq .scalar
+-    lsr
+-    lsr
++!if public_pointer {
++    lda expression_type
++}
++    +pointer_result_width
+     sta expression_type
++!if public_pointer {
++    ldx active_body
++    cpx m_exports
++    bcs +
++    jmp capture_public_pointer_result
+++
++}
+     jmp parse_pointer_term
+ .scalar:
+     jmp parse_expression
+@@ -46,9 +55,9 @@
+     bcs .miss
+     jsr compile_return_type
+ check_private_pointer_result:
+-    cmp #private_result_byte_pointer
++    cmp #pointer_result_byte
+     beq .found
+-    cmp #private_result_word_pointer
++    cmp #pointer_result_word
+     bne .miss
+ .found:
+     clc
+@@ -70,12 +79,14 @@
+     bne .invalid
+     jsr lookup_private_pointer_result
+     bcs .invalid
+-    lsr
+-    lsr
++!if public_pointer {
++    ldx lookup_index
++    cpx m_exports
++    bcc .invalid
++}
++    +pointer_result_width
+     jsr match_pointer_type
+-    asl
+-    asl
+-    ora #type_word
++    +encode_pointer_result
+     sta expression_type
+     lda pointer_comparison
+     pha
+@@ -84,8 +95,7 @@
+     pla
+     sta pointer_comparison
+     lda expression_type
+-    lsr
+-    lsr
++    +pointer_result_width
+     sta expression_type
+     tya
+     rts
+--- /dev/null
++++ b/src/publicpointercall.asm
+@@ -0,0 +1,55 @@
++; Keep the provider key before reserving the Array accessor's key.
++!zone parse_public_call_operand
++parse_public_call_operand:
++    tax
++    and #signature_type_mask
++    bne .ordinary
++    txa
++    pha
++    jsr compile_return_type
++    jsr private_pointer_pointee
++    tax
++    pla
++    bcs .known
++    sta .signature+1
++    txa
++    pha
++    jsr reserve_call_key
++    sta .key_low+1
++    sty .key_high+1
++    pla
++    tax
++    lda expression_type
++    cmp #type_procedure
++    beq .write
++    txa
++    jsr require_operand_type
++    jmp .prepare
++.write:
++    txa
++    ora #$80
++.prepare:
++    ldx #pointer_external_call_tag
++    stx array_reference_id
++    jmp prepare_pointer_operand
++.ordinary:
++    txa
++.known:
++    jmp typed_call_known
++
++; Push the key of this call before recursively parsing its actuals.
++parse_public_pointer_raw:
++.key_high:
++    lda #0
++    pha
++.key_low:
++    lda #0
++    pha
++.signature:
++    lda #0
++    pha
++    jsr compile_return_type
++    sta expression_type
++    pla
++    jsr call_arguments
++    jmp finish_reserved_call
+--- a/src/typedabi.asm
++++ b/src/typedabi.asm
+@@ -33,7 +33,22 @@
+     lsr
+     beq .bad
+     cmp #typed_result_limit
+-    bcs .bad
++!if public_pointer {
++    bcc .result
++    cmp #pointer_result_byte
++    beq .pointer
++    cmp #pointer_result_word
++    bne .bad
++.pointer:
++    pha
++    lda magic+2
++    cmp #object_pointer_result
++    pla
++    bcc .bad
++.result:
++} else {
++    bcs .bad
++}
+     pha
+     txa
+     ldx #0
+@@ -181,6 +196,15 @@
+     beq .ordinary_extent
+     cmp .next_marker
+     bne .bad
++!if public_pointer {
++    lda magic+2
++    cmp #object_pointer_result
++    bcc +
++    bit .shape_seen
++    bpl .bad
++    bmi .return_table
+++
++}
+     lda .shape_seen
+     beq .bad
+     bne .return_table
+--- a/src/typedlink.asm
++++ b/src/typedlink.asm
+@@ -91,7 +91,14 @@
+     bne .mismatch
+ !if public_array_wire {
+     cpx #$50
+-    bcs .shape
++    !if public_pointer {
++        bcc +
++        cpx #$70
++        bcc .shape
+++
++    } else {
++        bcs .shape
++    }
+ }
+     clc
+ .gate:
+--- a/src/typedpublish.asm
++++ b/src/typedpublish.asm
+@@ -25,6 +25,10 @@
+ !if public_array_wire {
+     cpx #$50
+     bcc +
++!if public_pointer {
++    cpx #$70
++    bcs +
++}
+     pha
+     txa
+     pha
+--- a/src/typedshapes.asm
++++ b/src/typedshapes.asm
+@@ -21,7 +21,7 @@
+     sta ptr+1
+     ldy #0
+     lda (ptr),y
+-    cmp #2
++    cmp #2-public_pointer       ; a pointer-only table can have one word
+     bcc .shape_invalid
+     cmp #max_shape_words+1
+     bcs .shape_invalid
+@@ -57,8 +57,24 @@
+     sbc #4
+     jsr typed_signature_read
+     cpx #$50
++!if public_pointer {
++    bcc .descriptor
++    cpx #$70
++    bcc .shape
++.descriptor:
++    jsr typed_signature_check
++    bcs .shape_restore
++    cmp #pointer_result_byte
++    bcc .descriptor_ok
++    lda .shape_seen
++    ora #$80
++    sta .shape_seen
++.descriptor_ok:
++    clc
++} else {
+     bcs .shape
+     jsr typed_signature_check
++}
+     jmp .shape_restore
+ .shape:
+     sta .span_low
+--- a/src/typedsource.asm
++++ b/src/typedsource.asm
+@@ -159,101 +159,7 @@
+     rts
+ }
+ 
+-; Names have already been interned and reachability is final. Rewrite
+-; each temporary gate marker to the next canonical ordinal and append the
+-; checked descriptor before any aggregate initial data.
+-!zone append_candidate_trailers
+-append_candidate_trailers:
+-    lda magic+2
+-    cmp #object_typed_signature
+-    bcc .arrays
+-    sty .cursor+1
+-    lda #4
+-    sta .ordinal+1
+-    ldx #<(exports+8)
+-    lda m_exports
+-    jsr .records
+-    lda m_imports
+-    beq .finish
+-    pha
+-    jsr compact_symbol_start
+-    adc #9
+-    tax
+-    pla
+-    jsr .records
+-.finish:
+-    ldy .cursor+1
+-!if public_array_wire {
+-    lda magic+2
+-    cmp #object_public_array
+-    bcc +
+-    lda .ordinal+1
+-    lsr
+-    lsr
+-    sec
+-    sbc #1
+-    jsr put                     ; footer counts 16-bit descriptor words
+-+
+-}
+-    lda magic+2
+-.arrays:
+-    cmp #object_array_initial
+-    bcc .done
+-    jmp append_array_initial
+-.done:
+-    rts
+-.records:
+-    sta .left
+-.next:
+-    lda meta,x
+-    and #signature_type_mask
+-    bne .advance
+-    txa
+-    pha
+-    lda meta,x
+-!if public_array_wire {
+-    sta .marker+1
+-    lda #4
+-    sta .stride+1
+-    lda .marker+1
+-}
+-    jsr compile_gate_descriptor
+-    stx .high+1
+-.cursor:
+-    ldy #0
+-    jsr put
+-.high:
+-    lda #0
+-    jsr put
+-!if public_array_wire {
+-    cmp #$50
+-    bcc +
+-    lda #8
+-    sta .stride+1
+-.marker:
+-    lda #0
+-    jsr emit_public_array_lower
+-+
+-}
+-    sty .cursor+1
+-    pla
+-    tax
+-.ordinal:
+-    lda #4
+-    sta meta,x
+-    clc
+-.stride:
+-    adc #4
+-    sta .ordinal+1
+-.advance:
+-    txa
+-    clc
+-    adc #10
+-    tax
+-    dec .left
+-    bne .next
+-    rts
+-.left: !byte 0
++!if public_pointer = 0 { !source "src/emittrailers.asm" }
+ 
+ ; A frame handle is the address of the low byte in stack page one.
+ emit_frame_handle:

@@ -1,0 +1,69 @@
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -42,21 +42,21 @@
+     ldy #0
+     sty code_page
+     lda #>object
+-    sta put_byte+2
++    jsr indexed_emit_begin
+ .body:
+     ldx body_index
+     lda body_marks,x
+     bne +
+     jmp next_body
+-+   tya
+-    sta body_entries,x
+++   jsr indexed_emit_body_entry
++    nop
+     lda code_page
+     sta body_entry_pages,x
+     cpx m_exports
+     bcs .interface_done
+     ldx export_offset
+-    tya
+-    sta exports+9,x
++    jsr indexed_emit_export_entry
++    nop
+     lda exports+8,x
+     jsr use_call_signature
+     lda code_page
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -521,6 +521,6 @@
+ scanner_token_bytes = $34f-scanner_seed_reclaim
+ phase_token_budget = $21f4-scanner_seed_reclaim+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
+-asm_encoder_token_bytes = $568
++asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $20b
+ asm_owned_token_bytes = $1a4-11*hosted
+ asm_macro_token_bytes = $500-4*hosted
+@@ -2133,10 +2133,15 @@
+ !if indexed_parse_limit > app_high_ram { !error "indexed parser overlaps the high DLL window" }
+ 
+ ; The checked catalog loader shares the trailing standalone helper block.
+-catalog_native_link_ram = indexed_parse_limit
++catalog_native_link_ram = indexed_parse_ram+$164
+ catalog_native_entry = catalog_native_link_ram
+ catalog_native_bind_owner = catalog_native_entry+3
+-catalog_native_link_limit = app_high_ram
++catalog_native_link_limit = catalog_native_link_ram+$16c
++indexed_emit_ram = catalog_native_link_limit
++indexed_emit_begin = indexed_emit_ram
++indexed_emit_body_entry = indexed_emit_begin+3
++indexed_emit_export_entry = indexed_emit_begin+6
++indexed_emit_limit = app_high_ram
+ 
+ boot_manifest:
+ end_boot_manifest:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -613,7 +613,8 @@
+     deferred.extend(indexed_gateway)
+     if "indexed_parse_ram" in symbols:
+         target = symbols["indexed_parse_ram"]
+-        limit = symbols.get("catalog_native_link_limit", symbols["indexed_parse_limit"])
++        limit = symbols.get("indexed_emit_limit",
++                            symbols.get("catalog_native_link_limit", symbols["indexed_parse_limit"]))
+         if not indexed_parse_code or target + len(indexed_parse_code) > limit:
+             raise ValueError("Indexed Parse helper exceeds its standalone window")
+         deferred.append((target, indexed_parse_code))

@@ -1,0 +1,406 @@
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -80,6 +80,16 @@
+     jsr stage_array_gate_packet
+     jsr restore_library_helpers
+ } else {
++!if pointer_results {
++    ; The direct seed holds tokens until all CPU bootstrap blocks are installed.
++    ldx #boot_boolean_seed
++    jsr .expand_seed
++    ldx #phase_transfer_boolean_tool
++    lda #$90
++    jsr transfer_phase_data
++    ldx #boot_standalone_library
++    jsr .expand_seed
++} else {
+     lda #<load_stage
+     sta dma_c64
+     lda #>load_stage
+@@ -89,6 +99,7 @@
+     lda #$91
+     jsr dma
+     jsr unpack_staged_block
++}
+ }
+     jsr seed_parser_helpers
+ 
+@@ -101,6 +112,17 @@
+     pla
+     sta $01
+     rts
++!if pointer_results {
++.expand_seed:
++    lda #<load_stage
++    sta dma_c64
++    lda #>load_stage
++    sta dma_c64+1
++    jsr .descriptor
++    lda #$91
++    jsr dma
++    jmp unpack_staged_block
++}
+ .copy_pages:
+     sta ptr+1
+     sty aux+1
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1,5 +1,6 @@
+ !cpu 6510
+ !ifndef hosted { hosted = 0 }
++!ifndef pointer_results { pointer_results = 0 }
+ !ifndef public_array_wire { public_array_wire = 0 }
+ !if hosted & public_array_wire { !error "the experimental shape tool requires standalone backing" }
+ !source "src/usedlookup.asm"
+@@ -113,7 +114,12 @@
+     compare_tool_tail_reu = readyos_tail+phase_token_budget-compare_tool_tail_bytes
+     compare_tool_stage = cache_move_stage-compare_tool_head_bytes-compare_tool_tail_bytes
+ } else {
+-    boolean_tool_reu = $cd00
++    !if pointer_results {
++        ; Bank one below the assembler's macro-workspace backup.
++        boolean_tool_reu = $5400
++    } else {
++        boolean_tool_reu = $cd00
++    }
+ }
+ load_stage = $5000              ; aliases idle compiler scratch
+ string_concat_buffer = load_stage ; page stack used only during Run
+@@ -318,6 +324,9 @@
+ type_byte = 1
+ type_word = 2
+ type_procedure = 3
++; Private header descriptors carry pointee width above the word result bits.
++private_result_byte_pointer = type_byte*4+type_word
++private_result_word_pointer = type_word*4+type_word
+ boolean_type_flag = $80
+ type_boolean = boolean_type_flag|type_byte
+ constant_boolean = boolean_type_flag
+@@ -735,6 +744,7 @@
+ ; Transfer the cold Run tail before the permanent app-high image installs.
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
++!if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+ boot_load_limit = library_disk_limit+$400*public_array_wire
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+@@ -1562,7 +1572,6 @@
+     !if asm_macro_backup_reu+asm_macro_control_loan > asm_macro_library_reu { !error "macro workspace backup overlaps libraries" }
+     !if asm_macro_map_seed_reu+asm_macro_map_token_bytes > asm_macro_control_reu { !error "macro map overlaps control seed" }
+     !if public_array_wire {
+-        !if typed_registry_reu+typed_registry_bytes > boolean_tool_reu { !error "shape tool backing overlaps comparison stock" }
+         !if asm_macro_control_reu+asm_macro_control_token_bytes > typed_shape_registry_reu { !error "public array registry overlaps macro control" }
+         !if typed_shape_registry_reu+typed_registry_bytes > asm_layout_reu { !error "public array registry overlaps assembly Layout" }
+         !if typed_abi_backup_reu+typed_abi_end-typed_abi_ram > asm_macro_text_reu+asm_macro_text_bytes { !error "shape tool backup exceeds the inactive macro extent" }
+@@ -1630,9 +1639,16 @@
+         !source "src/stringcondition.asm"
+         !source "src/stringlookahead.asm"
+     }
++    !if pointer_results {
++        !source "src/privatepointerresult.asm"
++        !source "src/parseexport.asm"
++    }
+ }
+ end_boolean_tool:
+ boolean_tool_size = end_boolean_tool-seed_boolean_tool
++!if public_array_wire {
++    !if (typed_registry_reu < boolean_tool_reu+boolean_tool_size) & (boolean_tool_reu < typed_registry_reu+typed_registry_bytes) { !error "shape tool backing overlaps comparison stock" }
++}
+ !if hosted {
+ seed_compare_tool:
+ !pseudopc boolean_tool_ram+boolean_tool_size {
+@@ -1646,7 +1662,12 @@
+     !if compare_tool_backup_reu+compare_tool_size > asm_abi_ram-$1000 { !error "comparison loan overlaps the assembler ABI loan" }
+     !if boolean_tool_ram+boolean_tool_size+compare_tool_size > prepare_typed_run { !error "comparison loan overlaps typed Run" }
+ }
+-!if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
++!if pointer_results {
++    !if boolean_tool_ram+boolean_tool_size > prepare_typed_run { !error "compiler loan overlaps typed Run" }
++    !if boolean_tool_reu+boolean_tool_size > asm_macro_backup_reu { !error "compiler loan overlaps macro workspace backing" }
++} else {
++    !if boolean_tool_size > $200 { !error "Boolean tool exceeds the DLL reader loan" }
++}
+ !if hosted {
+     !if boolean_tool_reu+boolean_tool_size > host_banked_reu+host_banked_bytes { !error "Boolean tool exceeds the banked snapshot tail" }
+ } else {
+--- a/src/parseexit.asm
++++ b/src/parseexit.asm
+@@ -34,7 +34,11 @@
+     jsr add_statement
+     txa
+     pha
++!if pointer_results {
++    jsr parse_result_expression
++} else {
+     jsr parse_expression
++}
+     pla
+     tax
+     jsr finish_statement_terms
+--- /dev/null
++++ b/src/parseexport.asm
+@@ -0,0 +1,28 @@
++; Y is the next export record. Return X as its routine ID.
++add_export:
++!if pointer_results {
++    jsr require_public_result
++}
++    ldx m_exports
++    cpx #max_exports
++    bcc +
++    jmp limit
+++   lda #0
++    sta state_bodies,x
++    sta body_calls,x
++    jsr record_export_source
++    inc m_exports
++    inc body_count
++    ldx #0
++-   lda ident,x
++    sta exports,y
++    iny
++    inx
++    cpx #8
++    bne -
++    ldx m_exports
++    dex
++    jsr routine_signature
++    sta exports,y
++    rts
++
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -233,7 +233,11 @@
+     txa
+     pha
+     jsr expect_assignment
++!if pointer_results {
++    jsr parse_result_expression
++} else {
+     jsr parse_expression
++}
+     jmp .save
+ .boolean:
+     pha
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -311,7 +311,15 @@
+     jsr lookup_routine_local
+     bcc .kind
+     jsr lookup_unit_variable
++!if pointer_results {
++    bcc +
++    jsr lookup_private_pointer_result
++    bcc .suffix
+     bcs .nil
+++
++} else {
++    bcs .nil
++}
+     lda var_kinds,x
+ .kind:
+     and #var_array|var_pointer
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -202,30 +202,9 @@
+ .bad:
+     jmp syntax
+ 
+-; Y is the next export record. Return X as its routine ID.
+-add_export:
+-    ldx m_exports
+-    cpx #max_exports
+-    bcc +
+-    jmp limit
+-+   lda #0
+-    sta state_bodies,x
+-    sta body_calls,x
+-    jsr record_export_source
+-    inc m_exports
+-    inc body_count
+-    ldx #0
+--   lda ident,x
+-    sta exports,y
+-    iny
+-    inx
+-    cpx #8
+-    bne -
+-    ldx m_exports
+-    dex
+-    jsr routine_signature
+-    sta exports,y
+-    rts
++!if pointer_results = 0 {
++    !source "src/parseexport.asm"
++}
+ 
+ !zone parse_body
+ parse_body:
+@@ -296,7 +275,13 @@
+     sta body_start,x
+     stx active_body
+     lda declared_type
++!if pointer_results {
++    ldy header_descriptor+1
++    cpy #private_result_byte_pointer*16
++    bcs +
++}
+     and #(signature_type_mask|boolean_type_flag)
+++
+     sta body_type
+     lda statement_count
+     sta body_stmts,x
+@@ -551,6 +536,9 @@
+ 
+ !zone extern_decl
+ declare_external:
++!if pointer_results {
++    jsr require_public_result
++}
+     jsr lookup_named_declaration
+     bcc .duplicate
+     jsr lookup_variable
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -186,8 +186,13 @@
+     jmp parse_frame_pointer
+ +
+ parse_unit_pointer_value:
++!if pointer_results {
++    jmp parse_unit_pointer_or_call
++} else {
+     jsr lookup_unit_variable
+     bcs pointer_syntax
++}
++parse_resolved_unit_pointer:
+     tay
+     pla
+     sta value+1                 ; nonzero tags a symbolic address
+--- /dev/null
++++ b/src/privatepointerresult.asm
+@@ -0,0 +1,92 @@
++!zone declare_function_result
++declare_function_result:
++    jsr pointer_named_kind
++    cmp #var_pointer|type_byte
++    beq .pointer
++    cmp #var_pointer|type_word
++    beq .pointer
++    tax
++    and #var_array|var_pointer
++    bne .invalid
++    txa
++    rts
++.pointer:
++    ldx assembly_source
++    bne .invalid
++    inc header_typed
++    and #signature_type_mask
++    asl
++    asl
++    ora #type_word
++    rts
++.invalid:
++    jmp syntax_at_name
++
++require_public_result:
++    lda header_descriptor+1
++    cmp #private_result_byte_pointer*16
++    bcs .invalid
++    rts
++
++!zone parse_result_expression
++parse_result_expression:
++    lda expression_type
++    and #signature_arity_mask
++    beq .scalar
++    lsr
++    lsr
++    sta expression_type
++    jmp parse_pointer_term
++.scalar:
++    jmp parse_expression
++
++!zone lookup_private_pointer_result
++lookup_private_pointer_result:
++    jsr lookup_routine
++    bcs .miss
++    jsr compile_return_type
++    cmp #private_result_byte_pointer
++    beq .found
++    cmp #private_result_word_pointer
++    bne .miss
++.found:
++    clc
++    rts
++.miss:
++    sec
++    rts
++
++; The handle is still relative to this DLL. Use the ordinary typed call
++; and restore the surrounding pointer comparison after its actuals.
++!zone private_pointer_call
++parse_unit_pointer_or_call:
++    jsr lookup_unit_variable
++    bcs private_pointer_call
++    jmp parse_resolved_unit_pointer
++
++private_pointer_call:
++    pla                         ; the pending address-of marker
++    bne .invalid
++    jsr lookup_private_pointer_result
++    bcs .invalid
++    lsr
++    lsr
++    jsr match_pointer_type
++    asl
++    asl
++    ora #type_word
++    sta expression_type
++    lda pointer_comparison
++    pha
++    jsr named_call_term
++    tay
++    pla
++    sta pointer_comparison
++    lda expression_type
++    lsr
++    lsr
++    sta expression_type
++    tya
++    rts
++.invalid:
++    jmp pointer_syntax
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -5,7 +5,11 @@
+     lda declared_type
+     bne .signature
+     +punctuation ':'
++!if pointer_results {
++    jsr declare_function_result
++} else {
+     jsr scalar_kind
++}
+     sta declared_type
+ .signature:
+     lda declaration_arity
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -387,7 +387,15 @@
+                     )
+                 boolean_begin = symbols["seed_boolean_tool"] - origin
+                 boolean_end = symbols["end_boolean_tool"] - origin
+-                seeds += (raw[boolean_begin:boolean_end],)
++                boolean_tool = raw[boolean_begin:boolean_end]
++                if symbols.get("pointer_results"):
++                    target = symbols["boolean_tool_ram"]
++                    tokens = struct.pack("<H", target) + pack_block(boolean_tool)
++                    if unpack_stream_block(tokens, 2) != (boolean_tool, len(tokens)):
++                        raise ValueError("Packed compiler loan changes decoded bytes")
++                    seeds += (tokens,)
++                else:
++                    seeds += (boolean_tool,)
+                 if hosted:
+                     begin = symbols["seed_array_gates"] - origin
+                     end = symbols["end_array_gates"] - origin

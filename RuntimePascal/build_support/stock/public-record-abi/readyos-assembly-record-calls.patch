@@ -1,0 +1,398 @@
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -102,7 +102,7 @@
+     txa
+     ora #abi_checked_pointer
+     sta abi_source_reference
+-    and #$7f
++    txa
+     jmp abi_component_var_kind
+ 
+ !zone abi_capture_owned
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -148,8 +148,10 @@
+ 
+ ; Nil can fill a pointer slot of either width. Keep it distinct from
+ ; a scalar zero and from the two-word aggregate descriptors.
++abi_nominal_record = $c0
+ abi_nil_kind = $80
+-abi_checked_pointer = $80     ; tagged pointer signature is distinct from literal nil
++abi_checked_pointer = $a0     ; tagged pointer signature is distinct from literal nil
++!if (abi_nominal_record & signature_array) | (abi_nominal_record+15 >= (abi_checked_pointer|signature_pointer)) { !error "nominal kinds must be plain one-word references" }
+ abi_array_element = $08       ; slot flag, above the six physical parameter words
+ !if max_args*2 > abi_array_element { !error "borrowed element flag overlaps physical ABI slots" }
+ !zone abi_match_reference
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -4,10 +4,11 @@
+ abi_stage_typed_call:
+     lda abi_call_type
+     sta abi_call_typed
+-    jsr compile_gate_descriptor
+-    jsr abi_save_argument_kinds
++    jsr abi_stage_argument_kinds
+     txa
+     jsr compile_typed_result
++    cmp #typed_argument_limit        ; the signed registry uses nibble 12 for a record result
++    beq .bad
+     sta abi_call_type
+     rts
+ 
+@@ -47,10 +48,29 @@
+     jmp abi_call_error
+ .entry_depth: !byte 0
+ 
+-; Share descriptor traversal across frame layout and both call forms.
++; The nominal rows are copied out of the Pascal source aperture before
++; Assembly Emit. The roots follow nominal arguments in declaration order.
++; Only local or explicitly declared call targets have those rows here.
++!if max_args <> 3 { !error "the nominal root queue packs three argument positions" }
+ !zone abi_argument_kinds
+-abi_save_argument_kinds:
++abi_stage_argument_kinds:
++    pha
++    jsr compile_gate_descriptor
+     sta .kinds
++    pla
++    sta .marker+1
++    cmp #typed_body_marker
++    bcc .kinds_high
++    lda asm_record_rows,y
++    sta .roots
++    lda asm_record_rows+max_bodies+max_imports,y
++    and #15
++    asl
++    asl
++    asl
++    asl
++    sta .last_root
++.kinds_high:
+     txa
+     asl
+     asl
+@@ -71,7 +91,33 @@
+     sta .third
+     pla
+     and #15
+-    rts
++    cmp #typed_argument_limit
++    beq .record
++    cmp #0
++    rts
++.record:
++.marker:
++    lda #0
++    cmp #typed_body_marker
++    bcc abi_unresolved_record_call
++    lda .roots
++    pha
++    lsr
++    lsr
++    lsr
++    lsr
++    ; There are at most three nominal positions. Retaining a copy of
++    ; the third in the high nibble leaves the next low root intact.
++    ora .last_root
++    sta .roots
++    pla
++    and #15
++    ora #abi_nominal_record
++    rts
++abi_unresolved_record_call:
++    jmp abi_call_error
++.roots: !byte 0
++.last_root: !byte 0
+ .kinds: !byte 0
+ .third: !byte 0
+ 
+@@ -205,6 +251,8 @@
+     rts
+ 
+ abi_load_reference_word:
++    ; A nominal handle is a plain frame word. Its kind is below the
++    ; checked dereference range and its slot carries no selector flags.
+     ldx abi_source_reference
+     lda abi_reference_slot
+     bmi .owned
+--- a/src/asmtypedframe.asm
++++ b/src/asmtypedframe.asm
+@@ -13,8 +13,7 @@
+     lda body_argument_words,x
+     sta abi_arg_count
+     tya
+-    jsr compile_header_descriptor
+-    jsr abi_save_argument_kinds
++    jsr abi_stage_argument_kinds
+     txa
+     jsr compile_typed_result
+     sta abi_return_kind
+@@ -63,8 +62,8 @@
+ abi_typed_word_slot:
+     ; Carry marks an opaque record handle for scalar-only callers.
+     ldy abi_typed_kinds,x
+-    cpy #typed_argument_limit
+-    beq +
++    cpy #abi_nominal_record
++    bcs +
+     cpy #typed_argument_byte_pointer
+     bcc +
+ abi_bad_typed_argument:
+@@ -78,8 +77,6 @@
+     lda abi_typed_slots,x
+     sta abi_reference_slot
+     lda abi_typed_kinds,x
+-    cmp #typed_argument_limit
+-    beq abi_bad_typed_argument
+     cmp #typed_argument_byte_pointer
+     bcs +
+     ldx abi_reference_slot
+--- a/src/asmtypedload.asm
++++ b/src/asmtypedload.asm
+@@ -2,17 +2,21 @@
+ load_asm_typed:
+     ldx #phase_transfer_asm_typed
+ .fetch:
+-    lda #$91
+-    jsr transfer_phase_data
+ !if hosted {
++    jsr read_phase_data
+     tya
+     tax
+     cpx #phase_transfer_asm_typed_end
+     bcc .fetch
++    ldx #dispatch_asm_typed_schema
++    jsr read_dispatch_data
+     lda #<asm_typed_packed_ram
+     sta dma_c64
+     lda #>asm_typed_packed_ram
+     sta dma_c64+1
++} else {
++    lda #$91
++    jsr transfer_phase_data
+ }
+     ldx #>asm_typed_loan_end
+     jsr checksum_through_page
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -200,7 +200,6 @@
+     ldy #>high_run_end            ; includes the two app-high pairs
+     jsr park_execution_range
+     jmp .upper
+-overlay_window_ends: !byte >edit_packed_end,>run_dll_end,>run_dll_end,>window,>disk_packed_end
+ 
+ ; Preserve X, the module slot. The duplicate low-pool flag identifies
+ ; an old pair even if the replacement has already changed its size.
+--- a/src/linker.asm
++++ b/src/linker.asm
+@@ -87,6 +87,18 @@
+     !byte i*max_exports*3
+ }
+ slot_bits: !byte 1,2,4,8,16,32,64,128
++; Keep the phase DMA entry beside the shared descriptor table.
++!if host_resident_snapshot {
++read_phase_data:
++    lda #$91
++}
++!zone transfer_phase_data
++transfer_phase_data:
++    pha
++    lda #<phase_transfer_descriptors
++    ldy #>phase_transfer_descriptors
++    jmp transfer_selected_descriptor
++
+ gates:
+ !for i, 0, max_modules*max_exports-1 {
+     jmp inactive_gate
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -2,7 +2,7 @@
+ ; pages can hold an inactive overlay or staged parents, so save all bytes.
+ link_validator_ram = library_stage_window
+ link_validator_end = link_validator_ram+$600
+-link_validator_token_bytes = $400-8*hosted
++link_validator_token_bytes = $400-9*hosted
+ link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment-link_high_fragment-link_library_fragment
+ link_validator_packed_ram = link_validator_end-link_validator_token_bytes
+ compare_signature_right = next_operand
+@@ -44,28 +44,18 @@
+     lda #$90
+     ldx #phase_transfer_validator_backup
+     jsr transfer_phase_data
+-!if host_resident_snapshot {
+     ldx #phase_transfer_validator_fetch
+-    jsr read_phase_data
+-} else {
+-    ldx #phase_transfer_validator_fetch
+-    lda #$91
+-    jsr transfer_phase_data
++!if hosted {
++.next_fragment:
+ }
+-!if hosted {
+-    ldx #phase_transfer_link_fragments
+-.next_fragment:
+-    txa
+-    pha
+ !if host_resident_snapshot {
+     jsr read_phase_data
+ } else {
+     lda #$91
+     jsr transfer_phase_data
+ }
+-    pla
+-    clc
+-    adc #phase_transfer_stride
++!if hosted {
++    tya                          ; DMA returns the next descriptor offset
+     tax
+     cpx #phase_transfer_link_end
+     bcc .next_fragment
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -62,7 +62,7 @@
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $30a
++asm_typed_token_bytes = $33c
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -113,22 +113,26 @@
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+     host_high_stage = $5736
+-    host_high_token_bytes = $4d9
+-    link_high_fragment = $f1
++    host_high_token_bytes = $4da
++    link_high_fragment = $f0
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6a0
++    host_mid_token_bytes = $69e
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $683-public_array_callers
++    host_banked_token_bytes = $681-public_array_callers
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $106+public_array_callers
+-    host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+-    !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+-    asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
++    ; Keep the Boolean swap at the end of the banked snapshot. The
++    ; remainder of the typed assembler packet uses the schema seed tail.
++    boolean_tool_capacity = $77
++    host_banked_seed_bytes = host_banked_bytes-boolean_tool_capacity
++    asm_typed_banked_bytes = host_banked_seed_bytes-host_banked_token_bytes
++    !if asm_typed_banked_bytes <= 0 { !error "packed banked seed leaves no typed assembly fragment" }
++    asm_typed_schema_bytes = $2e
++    asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes-asm_typed_schema_bytes
+     ; The tail carries the typed Parse suffix and the last Run fragment.
+     host_library_token_bytes = $4f0
+ }
+@@ -450,12 +454,13 @@
+ buffer_token_bytes = $b1
+ run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls-9
+ heap_data_page = cache_extension_page + cache_extension_pages
+-; Reserve the checked runtime codec in the app tail. Keep the DLL
+-; cache indices and Far state at their existing addresses.
++; Reserve the checked runtime codec in the app tail. The typed ABI
++; and typed Assembly fragments follow it inside the same sealed seed.
+ schema_seed_pages = 8
+ heap_pages = 16-schema_seed_pages
+ schema_seed_reu = readyos_tail+(heap_data_page+heap_pages)*$100
+-schema_typed_tail_offset = schema_seed_pages*$100-typed_abi_extension_bytes-2
++schema_typed_tail_offset = schema_seed_pages*$100-typed_abi_extension_bytes-asm_typed_schema_bytes-2
++asm_typed_schema_reu = schema_seed_reu+schema_typed_tail_offset+typed_abi_extension_bytes
+ heap_slots = 8
+ far_var_data_page = heap_data_page+heap_pages+schema_seed_pages
+ reu_bytes = (far_var_data_page+1)*$100
+@@ -587,7 +592,7 @@
+ }
+ asm_encoder_reu = (disk_seed_reu-asm_encoder_token_bytes) & $ffff
+ !if public_array_wire {
+-    typed_abi_extension_bytes = $d4
++    typed_abi_extension_bytes = $b8
+     typed_abi_token_bytes = $2cc+typed_abi_extension_bytes
+     typed_abi_end = cache_move_stage+$300
+     !if hosted {
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -1,22 +1,7 @@
+ ; Only the lower initializer page overlaps the assembler Layout input.
+ asm_transfer_initializer:
+     ldx #phase_transfer_asm_initializer
+-    ; fall through to the shared DMA setup
+-
+-; Ctrl-L can stage a parent in the two CPU pages occupied by typed tools.
+-; Macro expansion has returned before this disk-only loan is acquired.
+-!zone transfer_phase_data
+-transfer_phase_data:
+-    pha
+-    lda #<phase_transfer_descriptors
+-    ldy #>phase_transfer_descriptors
+-    bne transfer_selected_descriptor
+-
+-!if host_resident_snapshot {
+-read_phase_data:
+-    lda #$91
+     bne transfer_phase_data
+-}
+ 
+ !zone read_dispatch_data
+ read_dispatch_data:
+@@ -80,3 +65,5 @@
+ 
+ dispatch_emit_finalize = *-dispatch_descriptors
+     !word emit_finalize_ram,emit_finalize_reu,emit_finalize_bytes
++dispatch_asm_typed_schema = *-dispatch_descriptors
++    !word asm_typed_loan_end-asm_typed_schema_bytes,asm_typed_schema_reu,asm_typed_schema_bytes
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -103,7 +103,7 @@
+     !word asm_typed_packed_ram+asm_typed_mid_bytes+asm_typed_banked_bytes, asm_typed_parse_reu
+     +phase_transfer_bank 1
+     !word asm_typed_parse_bytes
+-    !word asm_typed_loan_end-asm_typed_library_bytes, asm_typed_library_reu
++    !word asm_typed_loan_end-asm_typed_schema_bytes-asm_typed_library_bytes, asm_typed_library_reu
+     +phase_transfer_bank 1
+     !word asm_typed_library_bytes
+ } else {
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -402,6 +402,7 @@
+ !if public_array_native {
+     !source "src/phasetransfer.asm"
+     !source "src/sourcesetup.asm"
++overlay_window_ends: !byte >edit_packed_end,>run_dll_end,>run_dll_end,>window,>disk_packed_end
+ host_resident_begin:
+ }
+ !if pointer_postfix {
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -420,8 +420,10 @@
+                     mid_seed = mid_packet + asm_typed[:mid_end]
+                     banked_seed = banked_packet + asm_typed[mid_end:banked_end]
+                     parse_asm = asm_typed[banked_end:parse_end]
+-                    library_asm = asm_typed[parse_end:]
+-                    if len(library_asm) != symbols["asm_typed_library_bytes"]:
++                    library_end = parse_end + symbols["asm_typed_library_bytes"]
++                    library_asm = asm_typed[parse_end:library_end]
++                    schema_asm = asm_typed[library_end:]
++                    if len(schema_asm) != symbols["asm_typed_schema_bytes"]:
+                         raise ValueError("ReadyOS fragments do not cover the typed assembler packet")
+                 compare_head = compare_tail = b""
+                 if hosted:
+@@ -458,7 +460,7 @@
+                         suffix = typed_tail[typed_end:]
+                         if len(suffix) != symbols["typed_abi_extension_bytes"]:
+                             raise ValueError("Typed ABI suffix exceeds the record validator packet")
+-                        schema_packet = wire.ljust(extent, b"\0") + suffix
++                        schema_packet = wire.ljust(extent, b"\0") + suffix + schema_asm
+                         seed_file.extend(checked_header(schema_packet, symbols["schema_seed_pages"] * 256, 0))
+                         typed_tail = typed_tail[:typed_end]
+                     shadow_additions = [

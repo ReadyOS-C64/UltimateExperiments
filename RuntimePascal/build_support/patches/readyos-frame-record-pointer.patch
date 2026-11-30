@@ -1,0 +1,390 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -48,5 +48,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMP1,S"
++.name: !text "RPCMP2,S"
+ .end_name:
+--- a/src/conditionrecordwidth.asm
++++ b/src/conditionrecordwidth.asm
+@@ -1,19 +1,17 @@
+ aggregate_condition_width:
+     ldy var_kinds,x
+     cpy #var_record_pointer
+-    beq .record_pointer
++    beq record_pointer_condition_width
+     cpy #var_record_array|type_byte
+-    beq .record_array
+-    clc
+-    rts
+-.record_pointer:
++    bne .known
++    jmp record_array_condition_width
++record_pointer_condition_width:
+     jsr peek
+     cmp #'^'
+     beq .field
+     lda #type_word
++.known:
+     clc
+     rts
+ .field:
+     jmp read_record_pointer_field
+-.record_array:
+-    jmp record_array_condition_width
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -23,6 +23,7 @@
+ .variable:
+     jsr lookup_routine_local
+     bcs +
++record_local_width_hook:
+     and #boolean_type_flag|signature_type_mask
+     rts
+ +
+--- /dev/null
++++ b/src/localrecordpointer.asm
+@@ -0,0 +1,40 @@
++; The field-table bounds belong to the declaration, not the frame.
++store_local_record_shape:
++    sta routine_local_types,x
++    lda array_lower
++    sta routine_local_record_first,x
++    lda array_lower+1
++    sta routine_local_record_end,x
++    rts
++
++!zone record_local_operand
++record_local_operand:
++    cmp #var_record_pointer
++    bne .scalar
++    jsr mark_frame_pointer
++    jmp record_deref_read
++.scalar:
++    jsr encode_frame_pointer
++    jmp record_local_read_hook+3
++
++!zone record_local_store
++record_local_store:
++    cmp #var_record_pointer
++    bne .scalar
++    jsr mark_frame_pointer
++    jmp record_deref_store
++.scalar:
++    jsr encode_frame_pointer
++    jmp pointer_scalar_store
++
++!zone record_local_copy
++record_local_copy:
++    tya
++    cmp #var_record_pointer
++    bne .scalar
++    lda routine_local_record_first,x
++    jsr check_record_type_id
++    jmp stack_local_term
++.scalar:
++    and #signature_type_mask
++    jmp record_local_copy_hook+3
+--- /dev/null
++++ b/src/localrecordwidth.asm
+@@ -0,0 +1,10 @@
++!zone record_local_width
++record_local_width:
++    cmp #var_record_pointer
++    bne .scalar
++    jsr mark_frame_pointer
++    bne record_pointer_condition_width
++.scalar:
++    and #boolean_type_flag|signature_type_mask
++    clc
++    rts
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -672,6 +672,8 @@
+ ; Parse checks return flow after finishing local name lookup in the body.
+ routine_local_names = branch_mode
+ routine_local_types = routine_local_names+max_routine_locals*8
++routine_local_record_first = routine_local_types+max_routine_locals
++routine_local_record_end = routine_local_record_first+max_routine_locals
+ branch_end = declaration_names
+ branch_return_tag = $f0
+ extern_keys = parse_metadata_ram+$123 ; typed aliases follow the assembly verification code
+@@ -1625,7 +1627,7 @@
+ !if (high_run_end-app_high_ram) & $1ff { !error "high flow cache splits a Run pair" }
+ !if app_high_ram+app_high_size > app_high_end { !error "app high helpers overlap I/O" }
+ !if window+parser_size > branch_mode { !error "Parse overlaps return-flow links" }
+-!if (routine_local_types+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
++!if (routine_local_record_end+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
+ !if array_origin_hi+max_vars > body_local_initials { !error "arrays overlap local frame initializers" }
+ !if body_local_initials+max_bodies*2*max_routine_locals > parse_metadata_ram { !error "routine initializers overlap body metadata" }
+ !if body_local_counts+max_bodies > extended_ram { !error "frame sizes overlap first extended DLL pair" }
+@@ -1945,8 +1947,10 @@
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/conditionrecordwidth.asm"
++    !source "src/localrecordwidth.asm"
+     !source "src/recordpointerhooks.asm"
+     !source "src/recordpointerrow.asm"
++    !source "src/localrecordpointer.asm"
+ }
+ end_record_pointer_tool:
+ record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -27,6 +27,7 @@
+ .variable:
+     jsr lookup_routine_local
+     bcs .unit
++record_local_store_hook:
+     jsr encode_frame_pointer
+     bne .store
+ .unit:
+@@ -44,6 +45,7 @@
+     lda var_kinds,x
+     and #signature_type_mask
+ .store:
++pointer_scalar_store:
+     bit pointer_operation
+     bmi .mode
+     jsr match_pointer_type
+@@ -99,7 +101,9 @@
+ pointer_operand:
+     stx array_reference_id
+     pha
+-    +punctuation '^'
++    lda #'^'
++record_scalar_caret_hook:
++    jsr expect_char
+     pla
+     bne prepare_pointer_operand
+ implicit_pointer_operand:
+@@ -212,6 +216,7 @@
+     cmp #var_pointer
+     bcc .invalid
+     and #signature_type_mask
++mark_frame_pointer:
+     tay
+     txa
+     ora #pointer_frame_tag
+@@ -231,6 +236,7 @@
+     tya
+     and #var_pointer
+     beq .invalid
++record_local_copy_hook:
+     tya
+     and #signature_type_mask
+     jsr match_pointer_type
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -80,6 +80,12 @@
+     +record_patch record_row_shape_hook,$20,record_pointer_array_field
+     +record_patch record_row_match_hook,$20,match_record_array_pointer_type
+     +record_patch record_shape_hook,$20,store_record_pointer_shape
++    +record_patch record_local_shape_hook,$20,store_local_record_shape
++    +record_patch record_local_read_hook,$4c,record_local_operand
++    +record_patch record_local_store_hook,$4c,record_local_store
++    +record_patch record_local_width_hook,$4c,record_local_width
++    +record_patch record_local_copy_hook,$4c,record_local_copy
++    +record_patch record_scalar_caret_hook,$20,record_scalar_caret
+     !byte 0
+ .emit_hooks:
+     +record_patch record_emit_hook,$4c,emit_special_variable
+--- a/src/recordfields.asm
++++ b/src/recordfields.asm
+@@ -8,6 +8,7 @@
+     +punctuation '.'
+     jsr name
+     ldx array_reference_id
++resolve_unit_record_field:
+     lda array_origin_hi,x
+     sta array_lower+1
+     lda array_origin_lo,x
+--- a/src/recordpointeremit.asm
++++ b/src/recordpointeremit.asm
+@@ -9,7 +9,18 @@
+ !zone emit_record_projection
+ emit_record_projection:
+     lda term_low,x
++    bpl .unit
++    lda expression_stack
++    sta argument_stack
++    lda term_low,x
++    jsr load_parameter
++    jmp .offset_code
++.unit:
+     jsr load_variable_id
++.offset_code:
++    lda term_high,x
++    and #record_pointer_projection-1
++    sta .offset
+     txa
+     pha
+     ldx #0
+@@ -17,21 +28,15 @@
+     lda .prefix,x
+     jsr put
+     inx
+-    cpx #.offset-.prefix
++    cpx #.end-.prefix
+     bne .loop
+     pla
+     tax
+-    lda term_high,x
+-    and #record_pointer_projection-1
+-    jsr put
+-    lda #$90                   ; BCC past INX
+-    jsr put
+-    lda #1
+-    jsr put
+-    lda #$e8                   ; INX
+-    jmp put
++    rts
+ .prefix:
+     !byte $e0,1,$90,9          ; CPX #1 / BCC done
+     !byte $e0,3,$b0,5          ; CPX #3 / BCS done (carry clear for ADC)
+     !byte $69                  ; ADC #field offset
+ .offset:
++    !byte 0,$90,1,$e8         ; BCC done / INX
++.end:
+--- a/src/recordpointerhooks.asm
++++ b/src/recordpointerhooks.asm
+@@ -6,6 +6,7 @@
+     beq .record
+     jmp record_named_variable_kind
+ .record:
++record_deref_read:
+     lda #0
+     jmp parse_record_pointer_access
+ 
+@@ -16,6 +17,7 @@
+     beq .record
+     jmp record_store_hook+3
+ .record:
++record_deref_store:
+     lda pointer_operation
+     jsr parse_record_pointer_access
+     jmp record_save_term
+@@ -25,12 +27,21 @@
+     txa
+     pha
+     ldx destination
+-    cpx #max_vars
+-    bcs .ready
++    bmi .frame
+     lda var_kinds,x
+     cmp #var_record_pointer
+     bne .ready
+     jsr set_record_pointer_target
++    bne .ready
++.frame:
++    txa
++    and #max_routine_locals-1
++    tax
++    lda routine_local_types,x
++    cmp #var_record_pointer
++    bne .ready
++    lda routine_local_record_first,x
++    jsr set_record_type_id
+ .ready:
+     pla
+     tax
+@@ -40,13 +51,14 @@
+ !zone record_resolve_operand
+ record_resolve_operand:
+     sta value+1
++    pha
+     lda var_kinds,x
+     cmp #var_record_pointer
+     bne .ordinary
+-    lda value+1
++    pla
+     jmp copy_record_pointer
+ .ordinary:
+-    lda value+1
++    pla
+     jmp record_resolve_hook+3
+ 
+ !zone record_address_operand
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -50,7 +50,6 @@
+ 
+ copy_record_pointer:
+     bne bad_record_pointer
+-    sta value+1
+     jsr check_record_pointer_type
+     stx value
+     lda #term_variable
+@@ -71,7 +70,21 @@
+ read_record_pointer_field:
+     stx array_reference_id
+     +punctuation '^'
+-    jmp record_field_from_id
++    +punctuation '.'
++    jsr name
++    ldx array_reference_id
++    cpx #pointer_frame_tag
++    bcs .frame
++    jmp resolve_unit_record_field
++.frame:
++    txa
++    and #max_routine_locals-1
++    tax
++    lda routine_local_record_end,x
++    sta array_lower+1
++    lda routine_local_record_first,x
++    tax
++    jmp resolve_record_field
+ 
+ !zone parse_record_pointer_access
+ parse_record_pointer_access:
+@@ -94,14 +107,14 @@
+     ora .mode+1
+     jmp prepare_pointer_operand
+ 
++; Scalar reads and writes clear the projection before reaching the gate.
++record_scalar_caret:
++    ldy #0
++    sty record_offset
++    jmp expect_char
++
+ !zone append_pointer_handle
+ append_pointer_handle:
+-    cmp #max_vars
+-    bcs .plain
+-    tax
+-    ldy var_kinds,x
+-    cpy #var_record_pointer
+-    bne .plain
+     ldy record_offset
+     beq .plain
+     sta value
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -91,6 +91,7 @@
+     rts
+ .pointer:
+     tya
++record_local_read_hook:
+     jsr encode_frame_pointer
+     jsr require_operand_type
+     jmp pointer_operand
+@@ -180,7 +181,7 @@
+     +punctuation ':'
+     jsr pointer_named_kind
+     tay
+-    and #var_array|var_string
++    and #var_array
+     bne .bad_name
+     tya
+     sta local_group_type
+@@ -203,6 +204,7 @@
+     ldx local_group_first
+ .commit:
+     lda local_group_type
++record_local_shape_hook:
+     sta routine_local_types,x
+     txa
+     asl

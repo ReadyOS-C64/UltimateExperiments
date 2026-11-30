@@ -6,3 +6,12 @@
 main img[src*="supereditor/screenshots/"]{image-rendering:pixelated;border:1px solid var(--line);width:min(100%,768px);background:#000}
 
 .tiny21-video { display: block; width: min(100%, 720px); height: auto; aspect-ratio: 16 / 9; border: 0; }
+
+@media(max-width:650px){
+ .runtime-pascal-layout{display:flex;flex-direction:column;gap:1rem}
+ .runtime-pascal-layout aside{order:1;align-self:stretch;margin-bottom:0}
+}
+@media print{.runtime-pascal-layout{display:block}}
+
+.pascal-code .hljs-keyword,.pascal-code .hljs-type{color:var(--accent);font-weight:650}
+.pascal-code .hljs-comment{color:var(--muted);font-style:italic}

@@ -1,0 +1,166 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -13,6 +13,8 @@
+ !ifndef public_pointer_use { public_pointer_use = 0 }
+ !ifndef public_pointer_var_calls { public_pointer_var_calls = 0 }
+ !ifndef intern_typed_imports { intern_typed_imports = 0 }
++!ifndef bare_pointer_calls { bare_pointer_calls = 0 }
++!if bare_pointer_calls & (intern_typed_imports = 0) { !error "bare pointer calls use the combined compiler overlays" }
+ !if intern_typed_imports & (public_pointer_var_calls = 0) { !error "typed import interning uses the combined compiler overlays" }
+ !if public_pointer_var_calls & (public_pointer_use = 0) { !error "unqualified var calls require borrowed pointer results" }
+ !if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+@@ -386,7 +388,7 @@
+ heap_code_pages = 2
+ heap_token_bytes = $159
+ buffer_token_bytes = $b1+2*hosted
+-run_support_token_bytes = $118-2*hosted
++run_support_token_bytes = $118-2*hosted-2*bare_pointer_calls
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -437,7 +439,7 @@
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+ scanner_token_bytes = $34f-7*public_pointer_var_calls
+-phase_token_budget = $21f4-scanner_token_bytes-asm_opcode_token_bytes
++phase_token_budget = $21f4+2*bare_pointer_calls-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-13*hosted
+@@ -1293,6 +1295,7 @@
+     sta export_source_hi,x
+     rts
+ 
++    !if bare_pointer_calls { !source "src/pointerparameterlookup.asm" }
+ }
+ end_compiler_high:
+ compiler_high_size = end_compiler_high-seed_compiler_high
+@@ -1372,6 +1375,7 @@
+     !source "src/arrayoperand.asm"
+     !source "src/recordindex.asm"
+     !source "src/localfor.asm"
++    !if bare_pointer_calls { !source "src/pointerroutinescope.asm" }
+ }
+ end_parse_helpers:
+ ; These destinations overlap the launch image. Decode them after the
+@@ -1790,6 +1794,7 @@
+ seed_imported_routine_tool:
+         !pseudopc imported_routine_tool_ram {
+             !source "src/lookupimported.asm"
++            !if bare_pointer_calls { !source "src/stringparamheader.asm" }
+         }
+ end_imported_routine_tool:
+         !if imported_routine_tool_ram+end_imported_routine_tool-seed_imported_routine_tool > library_disk_limit { !error "import lookup exceeds the DLL reader tail" }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -281,7 +281,11 @@
+     cmp #'@'
+     beq .capture
+     jsr name
++!if bare_pointer_calls {
++    jsr lookup_pointer_parameter
++} else {
+     jsr lookup_parameter
++}
+     bcs .owned
+     jsr pointer_parameter_type
+     bcc +
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -175,7 +175,11 @@
+ +   tya
+     pha
+     jsr name
++!if bare_pointer_calls {
++    jsr lookup_pointer_parameter
++} else {
+     jsr lookup_parameter
++}
+     bcs .owned
+     pla
+     jmp borrowed_comparison_operand
+--- /dev/null
++++ b/src/pointerparameterlookup.asm
+@@ -0,0 +1,9 @@
++; Parentheses select a callable name even when a parameter shares it.
++!zone lookup_pointer_parameter
++lookup_pointer_parameter:
++    jsr peek
++    cmp #'('
++    beq .call
++    jmp lookup_parameter
++.call:
++    rts                         ; CMP leaves carry set
+--- /dev/null
++++ b/src/pointerroutinescope.asm
+@@ -0,0 +1,16 @@
++; A is the suffix after the name. The bare form is callable only after
++; checking the same value scopes used by an ordinary expression.
++; Carry is set when routine lookup can proceed.
++!zone pointer_routine_unshadowed
++pointer_routine_unshadowed:
++    cmp #'('
++    beq .done
++    jsr lookup_parameter
++    bcc .done
++    jsr lookup_routine_local
++    bcc .done
++    jsr lookup_unit_variable
++    bcc .done
++    jmp lookup_constant
++.done:
++    rts
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -6,17 +6,26 @@
+     jsr peek
+     cmp #'.'
+     beq .qualified
++!if bare_pointer_calls {
++    jsr pointer_routine_unshadowed
++    bcc .missing
++} else {
+     ; An unqualified bare name can belong to a local, parameter or state.
+     cmp #'('
+     bne .missing
++}
+     jsr lookup_routine
+     bcs .alias
+     ldx lookup_index
+     cpx m_exports
+     bcs .missing
+ .result:
++!if bare_pointer_calls {
++    jmp pointer_result_type
++} else {
+     jsr compile_return_type
+     jmp check_private_pointer_result
++}
+ .alias:
+ !if public_pointer_var_calls {
+     jsr lookup_imported_routine
+--- /dev/null
++++ b/src/stringparamheader.asm
+@@ -0,0 +1,6 @@
++string_parameter_header:
++    txa
++    and #$7f
++    tax
++    lda #$40
++    jmp array_parameter_words
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -74,12 +74,7 @@
+ .syntax:
+     jmp syntax_at_name
+ 
+-string_parameter_header:
+-    txa
+-    and #$7f
+-    tax
+-    lda #$40
+-    jmp array_parameter_words
++!if bare_pointer_calls = 0 { !source "src/stringparamheader.asm" }
+ 
+ !zone lookup_string_target
+ lookup_string_target:

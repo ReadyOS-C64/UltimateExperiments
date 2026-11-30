@@ -1,0 +1,60 @@
+--- a/src/booleanconstants.asm
++++ b/src/booleanconstants.asm
+@@ -35,13 +35,13 @@
+     jmp syntax
+ .inferred:
+-    jsr try_boolean_constant
+-    bcc .boolean
+-    lda #type_word
+-    sta literal_type
++    jmp parse_inferred_constant
++    !fill 7,0
+ .numeric:
++parse_numeric_constant:
+     jsr parse_scalar_value
+     lda #0
+     beq .save
+ .boolean:
++save_boolean_constant:
+     sta value
+     lda #0
+--- a/src/stringselect.asm
++++ b/src/stringselect.asm
+@@ -11,5 +11,5 @@
+     jsr read_whole_string_name
+     bcs .return
+-    jmp save_string_operand_shape
++    jmp finish_string_operand
+ .return:
+     rts
+@@ -28,5 +28,5 @@
+     cmp #'('
+     beq .rewind
+-    jsr lookup_string_target
++    jsr lookup_string_operand
+     bcc .return
+ .rewind:
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -47,5 +47,6 @@
+     bcs .byte
+     stx array_reference_id
+-    jsr record_term_source
++    jmp resolve_length_name
++mutable_length_name:
+     ldy #16*8                      ; Array.ReadXB
+     jsr reserve_array_key
+--- a/src/parselookup.asm
++++ b/src/parselookup.asm
+@@ -16,8 +16,7 @@
+     bcs .unknown
+-    lda declaration_types,x
+-    asl
+-    beq .unknown
+-    ror
++    jsr read_named_type_kind
++    bcs .unknown
++    !fill 2,$ea
+     jsr read_alias_shape
+     tay
+     ldx #0

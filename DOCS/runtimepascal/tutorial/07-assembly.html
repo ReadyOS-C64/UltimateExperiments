@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>7. Write a native Assembly DLL · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 7. Write a native Assembly DLL"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#replace-an-assembly-provider-with-pascal">Replace an Assembly provider with Pascal</a></li><li><a href="#read-the-register-and-stack-contract">Read the register and stack contract</a></li><li><a href="#call-pascal-with-a-named-word-and-an-immediate">Call Pascal with a named word and an immediate</a></li><li><a href="#prepare-register-arguments-without-losing-them">Prepare register arguments without losing them</a></li><li><a href="#access-owned-or-borrowed-state">Access owned or borrowed state</a></li><li><a href="#exercises-and-checks">Exercises and checks</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="07-assembly.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="7-write-a-native-assembly-dll">7. Write a native Assembly DLL</h1>
+<p><a href="06-state.html">Previous chapter</a> · <a href="README.html">Workshop map</a> · <a href="08-assembly-tools.html">Next chapter</a></p>
+<p>Your C64 assembles a whole unit with the same public interface grammar as a Pascal DLL. It publishes machine code in the same library. Begin with eight lines of straightforward NMOS 6502 code, then call Pascal using the checked ABI helpers.</p>
+<h2 id="replace-an-assembly-provider-with-pascal">Replace an Assembly provider with Pascal</h2>
+<p>Build <a href="../examples/native.pas">NATIVE.PAS</a>. It declares an Assembly unit and uses a Pascal-style export declaration. The implementation of that export is 6502 code terminated by <code>.endroutine</code>.</p>
+<pre><code class="language-asm">assembly unit Native;
+interface
+function Value: byte;
+implementation
+
+function Value: byte;
+    lda #$29
+    clc
+    adc #1
+.endroutine
+
+end.
+</code></pre>
+<p>F3 returns <code>$2A</code>. The low byte in A is the result. <code>.endroutine</code> emits a return for fallthrough. Choose F2 and build <a href="../examples/asmuse.pas">ASMUSE.PAS</a>, which calls <code>Native.Value()</code> from Pascal and adds one. Expect <code>$2B</code>.</p>
+<p>Change <code>#$29</code> in <code>NATIVE.PAS</code> to <code>#$2A</code> and publish the changed provider. F8 back to the existing <code>AsmUse</code> and expect <code>$2C</code>. Now build <a href="../examples/natpas.pas">NATPAS.PAS</a>. Its declaration is <code>unit Native;</code>; it supplies the same public byte function through Pascal and returns <code>$2D</code>. The already-compiled <code>AsmUse</code> returns <code>$2E</code>. Rebuild the original unmodified <code>NATIVE.PAS</code> to bring the caller back to <code>$2B</code>.</p>
+<p>The runtime binds compiled calls to a common export identity and signature. The source front end can change while the public names, order and types stay compatible. Use Pascal interface declarations in Assembly with the same care you would in a Pascal provider.</p>
+<h2 id="read-the-register-and-stack-contract">Read the register and stack contract</h2>
+<p>Both languages use the native 6510 stack and normal <code>JSR</code>/<code>RTS</code>. Word arguments are pushed left to right, low byte then high byte. At entry to a routine taking two words, before it adds a frame or pushes any temporaries, the layout is as follows.</p>
+<pre><code class="language-text">SP + 6    first argument low
+SP + 5    first argument high
+SP + 4    second argument low
+SP + 3    second argument high
+SP + 2    return address high
+SP + 1    return address low
+SP        next free stack position
+</code></pre>
+<p>These offsets wrap within the hardware stack page. A word result returns with low byte in A and high byte in X. A byte or Boolean result uses A alone. Boolean values at the ABI boundary are 0 or 1. Y and arithmetic flags are volatile, X is volatile for a byte result, and decimal mode must be clear at ABI boundaries. The caller removes its arguments and preserves the result registers during cleanup. A procedure has no value result.</p>
+<p>Use <code>.loadarg</code> in a new routine to avoid hard-coded stack offsets. It knows the declared argument position, what&#39;s already prepared for an outgoing call, and the temporary depth above the frame. Assemble <code>pha</code> and <code>pla</code> in balanced pairs and keep the same depth at each control-flow join. If you use <code>TXS</code> or an opaque stack change, later stack helpers require a matching <code>.depth N</code> assertion. That assertion describes your stack layout to the assembler. It does not move the stack pointer for you.</p>
+<h2 id="call-pascal-with-a-named-word-and-an-immediate">Call Pascal with a named word and an immediate</h2>
+<p>Start with a clean session and build <a href="../examples/abimath.pas">ABIMATH.PAS</a>, <a href="../examples/asmcall.pas">ASMCALL.PAS</a>, and <a href="../examples/abicall.pas">ABICALL.PAS</a>. This version of <code>Math</code> exports a word addition and an <code>Idle</code> procedure. Keep it with this exercise when putting files onto a disk. Another sample defines a different DLL with the same <code>Math</code> unit name.</p>
+<pre><code class="language-text">Pascal Caller.Value ──► Assembly Bridge.Value ──► Bridge.Forward
+                                                           │
+                                                           ▼
+                                                     Pascal Math.Add
+</code></pre>
+<p>Inside <code>Bridge.Value</code>, <code>.local Saved: word = $fedc</code> reserves a stack local and initializes it on entry. The next two lines call a private routine declared later and return its word.</p>
+<pre><code class="language-asm">    .call Forward, Saved, #$0110
+    .return
+</code></pre>
+<p><code>Forward</code> takes words <code>a</code> and <code>b</code>, then calls the alias <code>Sum</code> of <code>Math.Add</code> with those two named arguments. Run <code>Bridge</code> directly for <code>$FFEC</code>, then run <code>Caller</code> for <code>$FFED</code> after its own addition. The assembler emits the stack setup, call and cleanup. It checks argument kinds against the resolved signatures during the build.</p>
+<p>Use <code>.return</code> to release a frame and return according to the declared result type. With helpers enabled, a routine that falls through to <code>.endroutine</code> gets an equivalent return. Raw <code>RTS</code> inside a framed routine is rejected. Local declarations go before the first label or instruction. The frame guard reports <code>$18</code> if there isn&#39;t enough 6510 stack for the call.</p>
+<h2 id="prepare-register-arguments-without-losing-them">Prepare register arguments without losing them</h2>
+<p><code>Bridge.Echo</code> illustrates how to call with a value already calculated in a register. Use Ctrl-F in the shell on <code>Bridge</code>, choose <code>Echo</code>, and supply <code>0004</code> and <code>0007</code>. The first prepared call invokes <code>Add(4, 7)</code>. The subsequent calls discard that result, invoke the procedure, then reconstruct the final arguments for <code>Forward(4, 1)</code>. Expect <code>$0005</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>What goes on the call&#39;s argument stack</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.prepare</code></td>
+<td>The word in A/X.</td>
+</tr>
+<tr>
+<td><code>.prepbyte</code></td>
+<td>The byte in A with a zero high byte.</td>
+</tr>
+<tr>
+<td><code>.prepbool</code></td>
+<td>A canonical Boolean from A.</td>
+</tr>
+<tr>
+<td><code>.prepref Name</code></td>
+<td>The named typed reference and its required descriptor words.</td>
+</tr>
+<tr>
+<td><code>.callprep Target</code></td>
+<td>Consumes the prepared arguments and checks the result of matching them to the callee&#39;s signature.</td>
+</tr>
+</tbody></table>
+<p>Complete a prepared sequence before reaching a branch, label, raw JSR, or return. Save or prepare a register value before running another helper that can clobber it. Build <a href="../examples/asmframe.pas">ASMFRAME.PAS</a> and use Ctrl-F to run <code>Mix</code> with <code>1111</code>, <code>2345</code>, <code>6789</code>. Expect <code>$2345</code> even though <code>Mix</code> pushes temporary stack bytes before loading its second named argument. <code>Last</code> returns the third argument, <code>$6789</code>. <code>Flag</code> writes <code>$80</code> to a Boolean local and returns canonical true.</p>
+<h2 id="access-owned-or-borrowed-state">Access owned or borrowed state</h2>
+<p>Build <a href="../examples/asmstate.pas">ASMSTATE.PAS</a>. Run for <code>$0101</code> and then select <code>RemoteV</code> with Ctrl-F for <code>$FE06</code>. The code increments both public near <code>Count</code> and private REU <code>Remote</code>; <code>.loadvar</code> and <code>.storevar</code> implement the storage choice using the same typed interface as Pascal. Build <a href="../examples/asmxvar.pas">ASMXVAR.PAS</a> after those first runs. It loads the near count through the public variable access, increments it by two, and stores via an explicit <code>external</code> alias. It returns <code>$0103</code>. Code release preserves both units and the owned count.</p>
+<p>For direct 6502 access to an assembly-owned near scalar, read <a href="../examples/asmnear.pas">ASMNEAR.PAS</a>. It uses <code>@Flag</code> and <code>@Count</code> as named near addresses. <code>DEC @Count+1</code> alters the high byte. Its first two runs return <code>$1134</code> and <code>$1034</code>. Use the typed helpers when the storage can live in REU or come from a public variable in another unit. The raw near operand is a storage address for 6502 instructions. The Pascal-style checked pointer value used in a typed call has separate capture and dereference operations.</p>
+<p>For checked sharing, build <a href="../examples/asmptr.pas">ASMPTR.PAS</a>, <a href="../examples/asmagg.pas">ASMAGG.PAS</a>, and <a href="../examples/refops.pas">REFOPS.PAS</a>. In <code>RefOps</code>, F3 returns <code>$1200</code> after mutating pointer targets and touching an array word across two pages. Choose <code>Letter</code> with Ctrl-F to return <code>$5A</code> after writing and reading a borrowed string character. <code>.loadref</code> and <code>.storeref</code> understand the typed reference. An open array indexes from zero and a string indexes from one, exactly as in the corresponding Pascal borrowed form.</p>
+<p>Read <a href="../examples/stackptr.pas">STACKPTR.PAS</a> when constructing a checked pointer in Assembly. After building <a href="../examples/ptrsink.pas">PTRSINK.PAS</a>, build <code>StackPtr</code> and run <code>Value</code> for <code>$1300</code>. It assigns a checked array element to a local pointer and passes the pointer to a Pascal export. It then records an owned pointer in <code>Handle</code>. <code>Fault</code> tries to set that handle from an out-of-range index and reports <code>$16</code>; <code>Read</code> still returns <code>$3456</code> from the last successful assignment. A suspended DLL can preserve an owned pointer into its own live storage. Passing a frame-borrowed reference around is limited to the lifetime of that frame.</p>
+<h2 id="exercises-and-checks">Exercises and checks</h2>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Expected check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Change <code>Native</code> to use <code>lda #$23</code> and <code>asl a</code>.</td>
+<td>The provider returns <code>$46</code> and an existing <code>AsmUse</code> returns <code>$47</code>.</td>
+</tr>
+<tr>
+<td>Change <code>Bridge.Value</code>&#39;s local initializer to <code>$00F0</code> and keep the next argument <code>#$0110</code>.</td>
+<td>The existing Pascal <code>Caller</code> returns <code>$0201</code> after the compatible replacement.</td>
+</tr>
+<tr>
+<td>In <code>Frames.Mix</code>, load argument <code>c</code> instead of <code>b</code> while keeping the frame and pushes.</td>
+<td>With <code>1111</code>, <code>2345</code>, <code>6789</code>, the selected export now returns <code>$6789</code>.</td>
+</tr>
+<tr>
+<td>Use <code>.loadarg</code> for both words in Echo before any <code>.prepare</code>.</td>
+<td>Both loads use A/X, so the later value overwrites the first. Keep the supplied example&#39;s load-then-prepare ordering.</td>
+</tr>
+<tr>
+<td>F6 after the successful Run of <code>StackPtr.Value</code>, then run its <code>Read</code> export.</td>
+<td>Restored code can still use the previously captured owned pointer for <code>$3456</code>.</td>
+</tr>
+</tbody></table>
+<p><a href="08-assembly-tools.html">Next chapter</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

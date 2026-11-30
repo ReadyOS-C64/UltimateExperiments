@@ -1,0 +1,17 @@
+; The Pascal worker survives both the Assembly worker and the Run loan.
+fixed_array_compiler_ram = $f000
+fixed_array_compiler_limit = $f500
+fixed_array_compiler_pages = 4
+fixed_array_actual_entry = fixed_array_compiler_ram
+fixed_array_import_entry = fixed_array_actual_entry+3
+fixed_array_emit_actual_entry = fixed_array_import_entry+3
+fixed_array_parse_write_entry = fixed_array_emit_actual_entry+3
+fixed_array_parse_assignment_entry = fixed_array_parse_write_entry+3
+fixed_array_emit_call_entry = fixed_array_parse_assignment_entry+3
+fixed_array_emit_write_entry = fixed_array_emit_call_entry+3
+fixed_array_origin_entry = fixed_array_emit_write_entry+3
+
+array_value_snapshot_entry = buffer_gate_image+run_support_size
+array_value_reserve_result_entry = array_value_snapshot_entry+11
+array_value_copy_result_entry = array_value_reserve_result_entry+11
+array_value_index_entry = array_value_copy_result_entry+11

@@ -1,0 +1,488 @@
+--- a/src/asmguard.asm
++++ b/src/asmguard.asm
+@@ -51,16 +51,7 @@
+ asm_seed_validate = 6
+ asm_seed_macro_control = 7
+ asm_seed_owned = 8
+-
+-verify_asm_owned_exchange:
+-    txa
+-    ora #asm_seed_owned
+-    tax
+-    jsr verify_asm_swapped_seed
+-    txa
+-    and #3                       ; recover the layout-local selector
+-    tax
+-    rts
++asm_seed_references = 9
+ 
+ verify_asm_swapped_seed:
+     jsr verify_asm_seed
+@@ -71,6 +62,6 @@
+ +   rts
+ 
+ ; Filled by pack_boot.py, then wrapped in the checked declaration transfer.
+-asm_seed_count = 11
++asm_seed_count = 10
+ asm_seed_sum_lo: !fill asm_seed_count,0
+ asm_seed_sum_hi: !fill asm_seed_count,0
+--- a/src/asmlayout.asm
++++ b/src/asmlayout.asm
+@@ -240,93 +240,4 @@
+ 
+ ; The source extension has already moved to REU for Emit. Protect the
+ ; Run pair before decoding another one of the assembler's tools there.
+-!zone load_asm_owned
+-abi_begin_record_address:
+-    txa
+-    pha
+-    ldx #2
+-    jsr .load
+-    pla
+-    tax
+-    jmp abi_record_index_address
+-
+-restore_asm_loans:
+-    bit asm_buffer_loan
+-    bpl .pointer
+-    ldx #2
+-    jsr .transfer
+-.pointer:
+-    bit asm_buffer_loan
+-    bvc .private
+-    ldx #1
+-    jsr .transfer
+-.private:
+-!if hosted {
+-    lda asm_buffer_loan
+-    lsr
+-    bcc .done
+-    lda #$91
+-    jmp transfer_asm_buffers
+-}
+-    rts
+-
+-load_asm_pointer:
+-    jsr load_asm_owned
+-    ldx #1
+-    bne .load
+-load_asm_owned:
+-    ldx #0
+-.load:
+-    lda .loaded,x
+-    bne .done
+-    cpx #0
+-    bne +
+-    lda #>asm_owned_ram
+-    ldy #>asm_owned_end
+-    jsr park_execution_range
+-+   jsr .transfer
+-    jsr verify_asm_owned_exchange
+-    cpx #0
+-    beq .decode
+-    lda .loan_flags-1,x
+-    ora asm_buffer_loan
+-    sta asm_buffer_loan
+-.done:
+-    rts
+-
+-.decode:
+-    ; Return the temporary input as soon as the owned tool is decoded.
+-    jsr unpack_staged_block
+-    lda #$92
+-    jmp dma
+-
+-.transfer:
+-    lda .source_hi,x
+-    clc
+-    adc host_reu_page
+-    jsr source_reu_setup
+-    lda .source_lo,x
+-    sta dma_reu
+-    lda .target_hi,x
+-    sta dma_c64+1
+-!if hosted {
+-    lda host_reu_bank
+-} else {
+-    lda #1
+-}
+-    sta dma_reu+2
+-    lda .length_lo,x
+-    sta dma_len
+-    lda .length_hi,x
+-    sta dma_len+1
+-    inc .loaded,x
+-    lda #$92
+-    jmp dma
+-.loaded: !byte 0,0,0
+-.source_lo: !byte <asm_owned_reu,<asm_pointer_reu,<asm_record_reu
+-.source_hi: !byte >asm_owned_reu,>asm_pointer_reu,>asm_record_reu
+-.target_hi: !byte >asm_owned_packed_ram,>asm_pointer_ram,>asm_record_ram
+-.loan_flags: !byte $40,$80
+-.length_lo: !byte <asm_owned_token_bytes,<asm_pointer_size,<asm_record_size
+-.length_hi: !byte >asm_owned_token_bytes,>asm_pointer_size,>asm_record_size
+-
++!source "src/asmreference-overlay.asm"
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -204,16 +204,6 @@
+     lda array_base_by_var,x
+     jmp abi_push_literal_word
+ 
+-abi_push_owned_bound:
+-    jsr abi_owned_slot
+-    ldy array_span_hi,x
+-    lda abi_source_reference
+-    cmp #signature_array|signature_string
+-    bne +
+-    ldy #string_reference_bound
+-+   lda array_span_by_var,x
+-    jmp abi_push_literal_word
+-
+ abi_owned_slot:
+     lda abi_reference_slot
+     and #max_vars-1
+@@ -227,7 +217,7 @@
+     stx .owner
+     jsr asm_space
+     cmp #'.'
+-    bne .bad
++    bne .whole
+     jsr asm_step
+     jsr abi_read_name
+     jsr abi_call_match_name
+@@ -239,9 +229,23 @@
+     jsr find_record_field
+     bcs .bad
+     lda record_names,x
+-    sta .field
++    pha
++    cmp #$80
++    lda #signature_pointer
++    bcc .capture
++    ora #signature_pointer_word
++    bne .capture
++.whole:
++    jsr load_asm_references
++    lda #0
++    pha
++    lda .owner
++    ora #abi_nominal_owned
++.capture:
++    tay
++    ldx .owner
++    pla
+     and #$7f
+-    ldx .owner
+     clc
+     adc array_base_by_var,x
+     sta abi_owned_address_lo
+@@ -252,15 +256,11 @@
+     txa
+     ora #$40
+     tax
+-    lda #signature_pointer
+-    bit .field
+-    bpl +
+-    ora #signature_pointer_word
+-+   ldy #1
++    tya
++    ldy #1
+     jmp abi_record_owned
+ .bad:
+     jmp abi_bad_owned
+ .owner: !byte 0
+-.field: !byte 0
+ abi_owned_address_lo: !byte 0
+ abi_owned_address_hi: !byte 0
+--- a/src/asmrecord.asm
++++ b/src/asmrecord.asm
+@@ -111,3 +111,28 @@
+ .field_shape = .stride+1
+ .base = .field_shape+1
+ .mode = .base+1
++
++; Compare the owned variable's declared shape with the nominal formal.
++; Aliases share their first field. Separately declared layouts occupy
++; different field rows even if their fields have the same names.
++!zone abi_match_owned_record
++abi_match_owned_record:
++    and #max_vars-1
++    tay
++    lda array_origin_lo,y
++    sta .origin+1
++    lda abi_call_reference
++    sec
++    sbc #abi_nominal_record
++    cmp #max_named_declarations
++    bcs .bad
++    asl
++    asl
++    tay
++.origin:
++    lda #0
++    cmp declaration_shapes,y
++    rts
++.bad:
++    lda #1
++    rts
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -1,10 +1,9 @@
+ ; The final borrowed argument has a packed kind. A pointer consumes
+ ; one stack word, and an open array or string has shape and bound words.
+ abi_reference_words:
+-    ldy #0
+-    cmp #0
++    tay
+     beq .done
+-    iny
++    ldy #1
+     and #signature_array
+     beq .done
+     iny
+@@ -89,15 +88,13 @@
+     jsr abi_add_word_depth
+     lda abi_source_reference_words
+     cmp #2
+-    bne +
+-    jmp abi_push_reference_bound
+-+   rts
++    beq abi_push_reference_bound
++    rts
+ 
+ abi_push_reference_bound:
+     lda abi_reference_slot
+-    bpl +
+-    jmp abi_push_owned_bound
+-+   clc
++    bmi abi_push_owned_bound
++    clc
+     adc #1
+     jsr abi_load_word
+     jsr abi_push_register_word
+@@ -145,23 +142,23 @@
+ abi_source_reference_words: !byte 0
+ abi_reference_slot: !byte 0
+ 
+-
+ ; Nil can fill a pointer slot of either width. Keep it distinct from
+ ; a scalar zero and from the two-word aggregate descriptors.
+ abi_nominal_record = $c0
++abi_nominal_owned = $d0       ; low nibble identifies a unit record variable
++!if max_vars > 16 { !error "owned nominal tags require a nibble-sized variable index" }
+ abi_nil_kind = $80
+ abi_checked_pointer = $a0     ; tagged pointer signature is distinct from literal nil
+ !if (abi_nominal_record & signature_array) | (abi_nominal_record+15 >= (abi_checked_pointer|signature_pointer)) { !error "nominal kinds must be plain one-word references" }
+ abi_array_element = $08       ; slot flag, above the six physical parameter words
+ !if max_args*2 > abi_array_element { !error "borrowed element flag overlaps physical ABI slots" }
+-!zone abi_match_reference
+-abi_match_reference:
+-    cmp #abi_nil_kind
+-    bne .typed
+-    lda abi_call_reference
+-    and #signature_array|signature_pointer
+-    cmp #signature_pointer
+-    rts
+-.typed:
+-    cmp abi_call_reference
+-    rts
++abi_push_owned_bound:
++    jsr abi_owned_slot
++    ldy array_span_hi,x
++    lda abi_source_reference
++    cmp #signature_array|signature_string
++    bne +
++    ldy #string_reference_bound
+++   lda array_span_by_var,x
++    jmp abi_push_literal_word
++
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -1,7 +1,7 @@
+ ; Cold-only code. Once seeding is done, the phase windows can overwrite
+ ; this routine and its input bytes.
+-boot_typed_seed = 13
+-boot_typed_parse_seed = 15+hosted
++boot_typed_seed = 12
++boot_typed_parse_seed = 14+hosted
+ boot_standalone_library = boot_typed_parse_seed+2
+ boot_extra_seed = boot_typed_parse_seed+3
+ !if hosted {
+@@ -201,7 +201,7 @@
+     lda boot_seed_length_hi,x
+     sta dma_len+1
+     rts
+-.reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_pointer_reu,<asm_record_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<typed_abi_reu
++.reu_lo: !byte 0,<phase_token_budget,<asm_encoder_reu,<asm_layout_reu,<asm_abi_reu,<asm_owned_reu,<asm_reference_reu,<asm_header_reu,<asm_macro_reu,<asm_macro_map_seed_reu,<asm_validate_reu,<asm_macro_control_reu,<typed_abi_reu
+ !if hosted {
+     !byte <host_high_seed_reu,<host_library_seed_reu
+ } else {
+@@ -222,7 +222,7 @@
+     !byte <boolean_tool_reu
+ }
+     !byte <tail_seed_reu
+-.reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
++.reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_reference_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+ !if hosted {
+     !byte >host_high_seed_reu,>host_library_seed_reu
+ } else {
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -519,8 +519,7 @@
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+ asm_owned_token_bytes = $1b1-12*hosted
+ asm_macro_token_bytes = $508-8*hosted
+-asm_record_seed_capacity = $dd
+-asm_pointer_seed_capacity = $fa
++asm_reference_token_bytes = $1ba
+ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ !if <declaration_names { !error "assembly header checksum must end at a page boundary" }
+ asm_macro_control_pages = 8
+@@ -537,15 +536,13 @@
+     ; Precog stashes CPU $1000 at its app bank's offset zero.
+     disk_seed_reu = (disk_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_owned_reu = disk_seed_reu+disk_seed_capacity
+-    asm_record_snapshot_ram = module_ram
+-    asm_pointer_snapshot_ram = asm_record_snapshot_ram+asm_record_seed_capacity
++    asm_reference_snapshot_ram = module_ram
+     asm_header_snapshot_ram = parse_helpers_end
+-    asm_macro_snapshot_ram = asm_pointer_snapshot_ram+asm_pointer_seed_capacity
++    asm_macro_snapshot_ram = asm_reference_snapshot_ram+asm_reference_token_bytes
+     asm_validate_snapshot_ram = $6700
+     asm_macro_control_snapshot_ram = source+source_pages*$100
+     asm_macro_map_snapshot_ram = asm_macro_control_snapshot_ram+asm_macro_control_pages*$100
+-    asm_record_reu = (asm_record_snapshot_ram-$1000-readyos_tail) & $ffff
+-    asm_pointer_reu = (asm_pointer_snapshot_ram-$1000-readyos_tail) & $ffff
++    asm_reference_reu = (asm_reference_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_header_reu = (asm_header_snapshot_ram-$1000-readyos_tail) & $ffff
+     asm_macro_reu = (asm_macro_snapshot_ram-$1000-readyos_tail) & $ffff
+     !if asm_macro_snapshot_ram+asm_macro_token_bytes+link_macro_fragment > asm_validate_snapshot_ram { !error "Link seed fragments overlap assembler validation" }
+@@ -577,9 +574,8 @@
+         disk_seed_capacity = boolean_tool_reu-disk_seed_reu
+     }
+     asm_owned_reu = $f400
+-    asm_pointer_reu = $bd00
++    asm_reference_reu = $bd00
+     asm_validate_reu = $bf00
+-    asm_record_reu = $be00
+     asm_header_reu = $a000
+     asm_macro_reu = asm_header_reu+asm_header_token_bytes
+     asm_macro_control_reu = $a800
+@@ -590,6 +586,7 @@
+     asm_layout_reu = $b000         ; standalone bank one, below Edit and archives
+     asm_abi_reu = asm_layout_reu+asm_layout_token_bytes
+ }
++asm_reference_backup_reu = asm_macro_library_reu
+ asm_encoder_reu = (disk_seed_reu-asm_encoder_token_bytes) & $ffff
+ !if public_array_wire {
+     typed_abi_extension_bytes = $b8
+@@ -1048,6 +1045,7 @@
+ asm_abi_end = term_archive_ram
+ !if public_array_callers {
+     !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_abi_end-$1000 { !error "macro libraries exceed the inactive ABI loan" }
++    !if asm_reference_backup_reu+buffer_bytes > asm_abi_backup_tail_reu { !error "reference backup overlaps the ABI tail backup" }
+ }
+ asm_abi_packed_ram = asm_abi_end-asm_abi_token_bytes
+ asm_owned_ram = statement_kind
+@@ -1063,7 +1061,7 @@
+ parse_state_ref_ram = emitter_imports-parse_state_ref_bytes
+ record_init_helpers_ram = parse_lookup_ram+$100
+ asm_pointer_ram = buffer_ram
+-asm_record_ram = buffer_ram+$100
++asm_reference_packed_ram = asm_abi_ram-asm_reference_token_bytes
+ asm_record_scratch = body_local_initials
+ asm_macro_map_end = body_local_initials+$20
+ boot_high_stage = extended_ram
+@@ -1342,15 +1340,16 @@
+ }
+ end_asm_pointer:
+ asm_pointer_size = end_asm_pointer-seed_asm_pointer
+-!if asm_pointer_size > asm_pointer_seed_capacity { !error "pointer tool exceeds its seed capacity" }
++
+ !if asm_owned_token_bytes > buffer_bytes { !error "owned-reference staging exceeds the buffer window" }
++asm_record_ram = asm_pointer_ram+asm_pointer_size
+ seed_asm_record:
+ !pseudopc asm_record_ram {
+     !source "src/asmrecord.asm"
+ }
+ end_asm_record:
+ asm_record_size = end_asm_record-seed_asm_record
+-!if asm_record_size > asm_record_seed_capacity { !error "record addressing overlay exceeds its seed capacity" }
++!if asm_record_ram+asm_record_size > asm_abi_ram { !error "reference tool overlaps the decoded ABI" }
+ 
+ seed_asm_macro:
+ !pseudopc asm_macro_ram {
+@@ -1902,14 +1901,12 @@
+ !if (<body_archive_reu) | (body_archive_reu+body_archive_bank0_slots*body_archive_stride > $10000) { !error "routine archives cross the compiler REU bank" }
+ !if hosted = 0 {
+     !if (<body_archive_bank1_reu) | (body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride > $10000) { !error "routine archives cross standalone bank one" }
+-    !if asm_abi_reu+asm_abi_token_bytes > asm_pointer_reu { !error "assembly ABI and pointer seeds overlap" }
++    !if asm_abi_reu+asm_abi_token_bytes > asm_reference_reu { !error "assembly ABI overlaps the reference seed" }
+     !if asm_owned_reu < body_archive_bank1_reu+(max_bodies-body_archive_bank0_slots)*body_archive_stride { !error "owned reference seed overlaps routine archives" }
+     !if asm_owned_reu+asm_owned_token_bytes > standalone_library_reu { !error "owned reference seed overlaps the packed library" }
+-    !if asm_record_reu+asm_record_seed_capacity > asm_validate_reu { !error "record and validator seeds overlap" }
++    !if asm_reference_reu+asm_reference_token_bytes > asm_validate_reu { !error "reference and validator seeds overlap" }
+     !if asm_validate_reu+asm_validate_token_bytes > asm_encoder_reu { !error "validator seed overlaps the encoder" }
+     !if disk_seed_reu+disk_seed_capacity > asm_initializer_reu { !error "Disk seed overlaps initializer backing" }
+-    !if asm_pointer_reu+asm_pointer_size > asm_record_reu { !error "pointer seed overlaps record addressing" }
+-    !if asm_record_reu+asm_record_size > asm_initializer_reu { !error "record seed overlaps initializer scratch" }
+     !if asm_initializer_reu+$100 > edit_arena_reu { !error "initializer scratch overlaps the Edit arena" }
+ }
+ !if source_pages*$100 > body_archive_bank0_slots*body_archive_stride { !error "editor text transfer exceeds the routine archive" }
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -29,10 +29,10 @@
+     }
+ }
+ .pages:
+-    !byte >asm_abi_snapshot_ram,>asm_record_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram,>array_gate_ram,>provider_ram
++    !byte >asm_abi_snapshot_ram,>asm_reference_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram,>array_gate_ram,>provider_ram
+ .lengths:
+     !byte >(reloc_work-asm_abi_snapshot_ram)
+-    !byte >(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
++    !byte >(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_reference_snapshot_ram)
+     !byte >(library_disk_limit-library_disk_ram),>host_mid_bytes,>host_banked_bytes,1,3
+ !if .lengths-.pages <> dma_transfer_registers { !error "suspend pages differ from the returned register count" }
+ !if *-.lengths <> .lengths-.pages { !error "suspend page counts do not match their extents" }
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -47,7 +47,6 @@
+     layout_end = symbols["end_asm_layout"] - start
+     abi_end = symbols["end_asm_abi"] - start
+     owned_end = symbols["end_asm_owned"] - start
+-    pointer_end = symbols["end_asm_pointer"] - start
+     record_end = symbols["end_asm_record"] - start
+     macro_end = symbols["end_asm_macro"] - start
+     macro_map_end = symbols["end_asm_macro_map"] - start
+@@ -151,8 +150,10 @@
+                         fixed=True)
+     owned, _ = pack_phase("asm_owned", [(symbols["asm_owned_ram"], data[abi_end:owned_end])],
+                           fixed=True)
+-    pointer = data[owned_end:pointer_end]
+-    record = data[pointer_end:record_end]
++    references, _ = pack_phase("asm_reference", [
++        (symbols["asm_pointer_ram"], data[owned_end:record_end]),
++    ], fixed=True)
++
+     macro, _ = pack_phase("asm_macro", [(symbols["asm_macro_ram"], data[record_end:macro_end])],
+                            fixed=True)
+     macro_map, _ = pack_phase("asm_macro_map", [(symbols["asm_macro_map_ram"], data[macro_end:macro_map_end])],
+@@ -172,7 +173,7 @@
+     typed = typed[:typed_head] + bytes(symbols["typed_registry_bytes"])
+     guard = bytearray(data[guard_start:guard_end])
+     tools = (opcode, assembly, layout, abi, macro, macro_map, validation,
+-             control, owned, pointer, record)
++             control, owned, references)
+     sums = [rolling_sum(tool, -len(tool) & 255) for tool in tools]
+     if len(sums) != symbols["asm_seed_count"]:
+         raise ValueError("Assembly tool verification table does not match its descriptors")
+@@ -192,7 +193,7 @@
+             + help_text + data[help_end:])
+     if budget + len(tail) != symbols["main_seed_size"]:
+         raise ValueError("Packed overlays do not match the REU seed layout")
+-    seeds = (phases, tail, assembly + disk, layout, abi, owned, pointer, record,
++    seeds = (phases, tail, assembly + disk, layout, abi, owned, references,
+              header + link_fragments.get("header", b""),
+              macro + link_fragments.get("macro", b""),
+              macro_map,

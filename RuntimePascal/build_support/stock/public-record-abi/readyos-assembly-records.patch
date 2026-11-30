@@ -1,0 +1,864 @@
+--- a/src/asmencode.asm
++++ b/src/asmencode.asm
+@@ -88,6 +88,11 @@
+     jmp .start_pass
+ .publish:
+     jsr asm_check_local_calls
++    lda record_tool_bank
++    beq +
++    jmp continue_with_record_tool
+++
++finalize_plain_assembly:
+     jsr asm_finish_relocations
+     jsr select_control_object
+     jsr finalize_candidate
+@@ -420,13 +425,9 @@
+     jmp .indirect
+ +
+     cmp #'+'
+-    bne +
+-    jmp .positive
+-+
++    beq .positive
+     cmp #'-'
+-    bne +
+-    jmp .negative
+-+
++    beq .negative
+     ldx asm_first_mode
+     cpx #12
+     bne +
+@@ -479,45 +480,6 @@
+     lda #2
+     sta asm_mode
+     rts
+-.short:
+-    sta asm_mode
+-    lda asm_number_high
+-    ora asm_fixup
+-    beq .done
+-    jmp asm_syntax
+-.indirect:
+-    jsr asm_step
+-    jsr asm_expression
+-    jsr asm_space
+-    cmp #','
+-    bne .after_index
+-    jsr asm_step
+-    jsr asm_register
+-    cmp #1
+-    bne .bad
+-    jsr .close
+-    lda #10
+-    bne .short
+-.after_index:
+-    jsr .close
+-    jsr asm_space
+-    cmp #','
+-    beq .after_y
+-    lda #9
+-    sta asm_mode
+-    rts
+-.after_y:
+-    jsr asm_step
+-    jsr asm_register
+-    cmp #2
+-    bne .bad
+-    lda #11
+-    bne .short
+-.close:
+-    jsr asm_space
+-    cmp #')'
+-    bne .bad
+-    jmp asm_step
+ .positive:
+     jsr .displacement
+     lda asm_number_low
+@@ -542,8 +504,47 @@
+     lda asm_value_is_label
+     bne .bad
+     rts
++.short:
++    sta asm_mode
++    lda asm_number_high
++    ora asm_fixup
++    beq .done
++    jmp asm_syntax
+ .bad:
+     jmp asm_syntax
++.indirect:
++    jsr asm_step
++    jsr asm_expression
++    jsr asm_space
++    cmp #','
++    bne .after_index
++    jsr asm_step
++    jsr asm_register
++    cmp #1
++    bne .bad
++    jsr .close
++    lda #10
++    bne .short
++.after_index:
++    jsr .close
++    jsr asm_space
++    cmp #','
++    beq .after_y
++    lda #9
++    sta asm_mode
++    rts
++.after_y:
++    jsr asm_step
++    jsr asm_register
++    cmp #2
++    bne .bad
++    lda #11
++    bne .short
++.close:
++    jsr asm_space
++    cmp #')'
++    bne .bad
++    jmp asm_step
+ 
+ asm_register:
+     jsr asm_space
+--- a/src/asmexpression.asm
++++ b/src/asmexpression.asm
+@@ -43,10 +43,10 @@
+     cmp #1
+     beq .bad
+     tax
+-    and #1
+-    eor #1
+-    and asm_fixup
+-    sta asm_fixup
++    lsr
++    bcc +
++    lda #0
+++   sta asm_fixup
+     lda .left
+     sec
+     sbc asm_number_low
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPX,S"
++.name: !text "RPCMPY,S"
+ .end_name:
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -32,9 +32,8 @@
+     lda #$90
+     jsr dma
+ .scatter:
+-    jsr nested_record_gate
+-    lda #$90
+-    jsr dma
++    ldx #parse_gate_save-parse_record_dma
++    jsr transfer_parse_record_pages
+     ; Scatter the decoded image's final page to the gate loan before
+     ; restoring the source reader.
+     lda #>record_parse_packet_ram
+@@ -46,22 +45,9 @@
+     sta nested_record_tail_ram,x
+     inx
+     bne .gate
+-    lda #>(nested_record_backup_reu+$200)
+-    ldx #>array_upper_ram
+-    ldy #1
+-    jsr nested_record_select
+-    lda #$91
+-    jsr dma
+-    ; The original source reader is back. Reuse its temporary
+-    ; backup page for the extra code page's previous CPU contents.
+-    lda #>record_selector_backup_reu
+-    jsr record_selector_transfer
+-    lda #$90
+-    jsr dma
+-    lda #>record_selector_cache_reu
+-    jsr record_selector_transfer
+-    lda #$91
+-    jsr dma
++    ; Restore the long-source reader, then lend its backup page to the selector.
++    ldx #parse_selector_open-parse_record_dma
++    jsr transfer_parse_record_pages
+     jsr select_implicit_record_backup
+     lda #$90
+     jsr dma
+@@ -90,33 +76,12 @@
+     jsr select_implicit_record_backup
+     lda #$91
+     jsr dma
+-    ; The bankless comparison overlay may have used the warm copy.
+-    ; The selector has no mutable bytes, so cache it again.
+-    lda #>record_selector_cache_reu
+-    jsr record_selector_transfer
+-    lda #$90
+-    jsr dma
+-    lda #>record_selector_backup_reu
+-    jsr record_selector_transfer
+-    lda #$91
+-    jsr dma
+-    lda #>nested_record_backup_reu
+-    ldx #>nested_record_ram
+-    ldy #2
+-    jsr nested_record_select
+-    lda #$91
+-    jsr dma
+-    jsr nested_record_gate
+-    lda #$91
+-    jsr dma
++    ; Comparison can replace the selector cache during Parse.
++    ldx #parse_selector_close-parse_record_dma
++    jsr transfer_parse_record_pages
+     pla
+     plp
+     rts
+-
+-record_selector_transfer:
+-    ldx #>record_selector_stock_ram
+-    ldy #1
+-    bne nested_record_select
+ 
+ select_implicit_record_backup:
+     lda #>record_implicit_backup_reu
+@@ -133,12 +98,6 @@
+ select_implicit_record_tool:
+     ldx #>record_implicit_ram
+     ldy #record_implicit_pages
+-    bne nested_record_select
+-
+-nested_record_gate:
+-    lda #>nested_record_gate_backup_reu
+-    ldx #>nested_record_tail_ram
+-    ldy #1
+     bne nested_record_select
+ 
+ nested_record_packet:
+@@ -175,7 +134,7 @@
+     sec
+ .finish:
+     jmp close_record_stock
+-.name: !text "RPNEST1,S"
++.name: !text "RPNEST2,S"
+ .end_name:
+ 
+ ; Native Emit and the launcher may reuse the macro-map pages. Check
+@@ -202,18 +161,49 @@
+ 
+ 
+ swap_parameter_stock:
+-    ldx #>record_parameter_main_ram
+-    lda #>record_parameter_cache_reu
+-    ldy #record_parameter_main_pages
+-    jsr nested_record_select
+-    lda #$92
+-    jsr dma
+-    ldx #>record_parameter_ram
+-    lda #>record_qualifier_gateway_reu
+-    ldy #1
+-    jsr nested_record_select
+-    lda #$92
+-    jmp dma
++    ldx #parse_parameter_exchange-parse_record_dma
++transfer_parse_record_pages:
++    lda parse_record_dma,x
++    beq .done
++    pha
++    lda parse_record_dma+1,x
++    ldy parse_record_dma+2,x
++    jsr prepare_snapshot_pages
++    pla
++    sta dma_c64+1
++    lda parse_record_dma+3,x
++    jsr dma
++    inx
++    inx
++    inx
++    inx
++    bne transfer_parse_record_pages
++.done:
++    rts
++
++!macro record_page_transfer .cpu,.reu,.pages,.command {
++    !byte >.cpu,>.reu,.pages,.command
++}
++parse_record_dma:
++parse_parameter_exchange:
++    +record_page_transfer record_parameter_main_ram,record_parameter_cache_reu,record_parameter_main_pages,$92
++    +record_page_transfer record_parameter_ram,record_qualifier_gateway_reu,1,$92
++    !byte 0
++parse_gate_save:
++    +record_page_transfer nested_record_tail_ram,nested_record_gate_backup_reu,1,$90
++    !byte 0
++parse_selector_open:
++    +record_page_transfer array_upper_ram,nested_record_backup_reu+$200,1,$91
++    +record_page_transfer record_selector_stock_ram,record_selector_backup_reu,1,$90
++    +record_page_transfer record_selector_stock_ram,record_selector_cache_reu,1,$91
++    !byte 0
++parse_selector_close:
++    +record_page_transfer record_selector_stock_ram,record_selector_cache_reu,1,$90
++    +record_page_transfer record_selector_stock_ram,record_selector_backup_reu,1,$91
++    +record_page_transfer nested_record_ram,nested_record_backup_reu,2,$91
++    +record_page_transfer nested_record_tail_ram,nested_record_gate_backup_reu,1,$91
++    !byte 0
++!if *-parse_record_dma > $ff { !error "Parse transfer table crosses its byte index" }
+ 
+ ; The raw packets share a staging loan but have separate warm caches.
+ ; Validate each page in its file order before it can become code.
+@@ -274,6 +264,9 @@
+     lda .warm
+     bne .advance
+     jsr .stage
++    lda dma_reu+2
++    cmp #$ff
++    beq .advance
+     lda #$90
+     jsr dma
+ .advance:
+@@ -281,8 +274,8 @@
+     lda .row
+     cmp #.end-.pages
+     bcc .next
+-    clc
+-    rts
++    ; The final checked page holds the packed Parse-only frame arguments.
++    jmp unpack_staged_block
+ .bad:
+     sec
+     rts
+@@ -291,7 +284,14 @@
+     lda .cache,x
+     ldy .pages,x
+     ldx #>nested_record_ram
+-    jmp nested_record_select
++    jsr nested_record_select
++    ldx .row
++    cpx #.frame_row-.pages
++    bne +
++    ; Only the build with a compiler bank retains this page.
++    lda parser_helpers_bank
++    sta dma_reu+2
+++   rts
+ 
+ .warm: !byte 0
+ .row: !byte 0
+@@ -301,11 +301,14 @@
+     !byte record_copy_packet_pages
+     !byte record_parameter_head_pages,record_parameter_main_pages-record_parameter_head_pages
+     !byte 1,1,record_implicit_pages
++.frame_row:
++    !byte 1
+ .end:
+ .cache:
+     !byte >record_copy_cache_reu
+     !byte >record_parameter_cache_reu,>(record_parameter_cache_reu+record_parameter_head_pages*$100)
+     !byte >record_qualifier_gateway_reu,>record_selector_cache_reu,>record_implicit_cache_reu
+-record_checked_page_count = record_copy_packet_pages+record_parameter_main_pages+2+record_implicit_pages
++    !byte >record_frame_arg_cache_reu
++record_checked_page_count = record_copy_packet_pages+record_parameter_main_pages+3+record_implicit_pages
+ record_pages_sum: !fill record_checked_page_count,0
+ record_pages_rolling: !fill record_checked_page_count,0
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -62,7 +62,7 @@
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $307
++asm_typed_token_bytes = $30a
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -510,9 +510,9 @@
+ scanner_token_bytes = $362-7*public_pointer_var_calls
+ emit_tail_bytes = 55
+ phase_token_budget = $21f3+2*bare_pointer_calls+13-scanner_token_bytes-asm_opcode_token_bytes
+-asm_encoder_token_bytes = $56a
++asm_encoder_token_bytes = $56d
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+-asm_owned_token_bytes = $1b1-13*hosted
++asm_owned_token_bytes = $1b1-12*hosted
+ asm_macro_token_bytes = $508-8*hosted
+ asm_record_seed_capacity = $dd
+ asm_pointer_seed_capacity = $fa
+@@ -522,7 +522,7 @@
+ asm_macro_control_token_bytes = $620
+ ; The hosted decoder needs a short input margin beyond the decoded macro tool.
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40-$36*public_array_callers
+-asm_abi_token_bytes = $954+$11*hosted+intern_typed_imports
++asm_abi_token_bytes = $954+$f*hosted+intern_typed_imports
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -626,7 +626,7 @@
+ record_pointer_tool_reu = $a500
+ owned_record_stock_reu = $9c00 ; relocated archives vacated this owned-bank extent
+ record_pointer_disk_stage = comparison_disk_stage+$440
+-record_pointer_disk_bytes = $da
++record_pointer_disk_bytes = $ff
+ record_pointer_stock_bytes = record_pointer_disk_bytes
+ owned_local_record_reu = owned_record_stock_reu+record_pointer_stock_bytes
+ record_pointer_tool_ram = $b000
+@@ -657,6 +657,11 @@
+ record_implicit_backup_reu = nested_record_cache_reu
+ !if record_implicit_pages >= nested_record_pages { !error "implicit Record backup exceeds the drained cache" }
+ record_parameter_cache_reu = asm_macro_library_reu
++; Frame arguments are needed only during Parse, before the source and
++; parameter overlays are returned. Bankless loads them with the nested file.
++readyos_assembly_signatures = 1
++record_frame_arg_cache_reu = $4600
++!if record_frame_arg_cache_reu < compiler_cache_end | record_frame_arg_cache_reu+$100 > cache_overflow_reu { !error "frame argument stock crosses cached compiler phases or DLL overflow" }
+ record_copy_packet_pages = 2
+ record_child_address_stock = 1
+ record_parameter_stock = 1
+@@ -852,6 +857,9 @@
+ asm_body_end_lo = asm_body_begin_hi+max_bodies
+ asm_body_end_hi = asm_body_end_lo+max_bodies
+ asm_parameters = term_low     ; owns the obsolete term lanes after declarations
++asm_record_rows = asm_parameters+max_bodies*max_args*8
++asm_record_row_bytes = 2*(max_bodies+max_imports)
++asm_saved_schema_bound = asm_record_rows+asm_record_row_bytes
+ ; The emitter reuses parser-only alias and constant storage.
+ body_return = externs
+ body_return_page = body_return+max_bodies
+@@ -1022,6 +1030,7 @@
+ asm_macro_map_ram = $5c40
+ asm_macro_map_packed_ram = emitter_imports
+ asm_source_page = $5500
++!if asm_saved_schema_bound >= asm_source_page { !error "native record state crosses the Assembly source cache" }
+ asm_opcode_packed_ram = compiler_key_ram-asm_opcode_token_bytes
+ asm_layout_ram = module_ram
+ asm_layout_workspace = asm_layout_ram+$300
+@@ -2159,6 +2168,7 @@
+ ; The first compressed block is staged for REU before RAM installation.
+ ; These entries are fixed by the separate record compiler seed.
+ compile_with_record_tool = record_pointer_tool_ram
++continue_with_record_tool = compile_with_record_tool+4
+ install_comparison_stock = record_stock_install_ram
+ 
+ ; The packed input is returned before the source arena is mapped for Parse.
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -13,8 +13,6 @@
+     beq .qualified
+     jmp lookup_named_declaration
+ .qualified:
+-    lda assembly_source
+-    bne .unknown
+     jsr qualified_tail
+     jsr invoke_record_qualifier
+     bcc .found
+--- a/src/recordcompilation.asm
++++ b/src/recordcompilation.asm
+@@ -2,6 +2,16 @@
+ ; complete instructions again before changing phase or returning an error.
+ !zone record_compilation
+ compile_with_record_tool:
++    lda #0
++    beq record_workspace_enter
++    !fill continue_with_record_tool-*,0
++record_assembly_continue:
++    lda asm_record_defer
++    bne +
++    jmp finalize_plain_assembly
+++   jsr restore_asm_buffers
++record_workspace_enter:
++    sta asm_record_defer
+     lda #$90
+     jsr transfer_record_workspace
+     jsr swap_record_packed_tool
+@@ -9,18 +19,22 @@
+     sta dma_c64
+     lda #>local_record_stock_ram
+     sta dma_c64+1
+-    lda #3
++    lda #2
+     jsr unpack_staged
+     jsr swap_record_packed_tool
+     jmp compile_record_phases
+ nested_record_cached: !byte 0
++asm_record_defer: !byte 0
+ 
+ ; These returns execute outside the decoded workspace being restored.
+ finish_record_asm_parse:
+     jsr return_record_workspace
+-    jmp emit_after_record_loan
++    jsr emit_with_released_record_work
++    jmp swap_record_pointer_tool
+ finish_record_pascal_build:
+     jsr return_record_workspace
++    bit asm_record_defer
++    bmi record_workspace_returned
+     jmp swap_record_pointer_tool
+ 
+ ; The native expanded source starts after this workspace is returned.
+@@ -31,15 +45,23 @@
+     jsr transfer_record_workspace
+     pla
+     plp
++record_workspace_returned:
+     rts
+ 
+ !zone transfer_record_workspace
+ transfer_record_workspace:
++    ldx #<record_workspace_descriptors
++    ldy #>record_workspace_descriptors
++transfer_record_pages:
++    stx .table_low+1
++    sty .table_high+1
+     sta .command+1
+     ldx #0
+ .next:
+-    lda #<.descriptors
+-    ldy #>.descriptors
++.table_low:
++    lda #0
++.table_high:
++    ldy #0
+     jsr prepare_selected_descriptor
+     lda host_reu_bank
+     sta dma_reu+2
+@@ -48,15 +70,15 @@
+     jsr dma
+     tya
+     tax
+-    cpx #.end-.descriptors
++    cpx #4*6
+     bcc .next
+     rts
+-.descriptors:
++record_workspace_descriptors:
+     !word local_record_tool_ram,record_workspace_reu,record_workspace_head
+     !word local_record_tool_ram+record_workspace_head,record_workspace_tail_reu,record_workspace_tail_capacity
+     !word local_record_array_ram,local_record_array_backup_reu,local_record_array_bytes
+     !word local_record_frame_ram,local_record_frame_backup_reu,local_record_frame_bytes
+-.end:
++    !if *-record_workspace_descriptors <> 4*6 { !error "invalid Record workspace descriptor count" }
+ 
+ ; These transfers finish before the banked compiler or Run gates can
+ ; execute again. DMA leaves the CPU stage byte-for-byte as it was.
+--- a/src/recorddispatch.asm
++++ b/src/recorddispatch.asm
+@@ -11,6 +11,7 @@
+ 
+ emit_after_record_loan:
+     jsr swap_record_pointer_tool
++emit_with_released_record_work = *
+ .emit:
+     lda #phase_emit
+     jsr overlay_call
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -2,6 +2,8 @@
+ ; handing off or releasing the decoded tools.
+ !zone compile_record_phases
+ compile_record_phases:
++    lda asm_record_defer
++    bmi .pascal
+     jsr acquire_nested_record_tool
+     bcc .parse
+     lda #err_source_io
+@@ -22,8 +24,7 @@
+     bcs .release
+     lda assembly_source
+     beq .pascal
+-    lsr nested_record_cached
+-    jmp finish_record_asm_parse
++    jmp prepare_assembly_records
+ .pascal:
+     jsr prepare_schema_publisher
+     bcs .release
+@@ -48,6 +49,7 @@
+ .release:
+     jmp finish_record_pascal_build
+ 
++!zone swap_record_emit_hooks
+ swap_record_emit_hooks:
+     lda #<record_emit_hooks
+     ldy #>record_emit_hooks
+@@ -112,3 +114,4 @@
+ 
+ record_qualifier_loaded: !byte 0
+ qualified_declaration_open: !byte 0
++
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -23,8 +23,6 @@
+     jmp by_value_parameter_kind
+ +
+ record_parameter_canonical:
+-    lda assembly_source
+-    bne bad_record_parameter
+     ldx #0
+ .next:
+     lda declaration_types,x
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -58,12 +58,27 @@
+ 
+ schema_emit_with_hooks:
+     jsr swap_schema_hooks
++    bit asm_record_defer
++    bmi .native
+     jsr window
++    jmp .restore
++.native:
++    jsr schema_finalize_asm
++.restore:
+     php
+     pha
+     jsr swap_schema_hooks
+     pla
+     plp
++    rts
++
++schema_finalize_asm:
++    tsx
++    stx emit_sp
++    jsr asm_finish_relocations
++    jsr select_schema_object
++    jsr finalize_candidate
++    clc
+     rts
+ 
+ swap_schema_hooks:
+@@ -91,10 +106,9 @@
+     ldx #object_record_signature
+     bne .set
+ .unsigned:
++    ldx schema_has_public_records
++    beq .set
+     ldx #object_record_annex
+-    lda schema_has_public_records
+-    bne .set
+-    ldx #0
+ .set:
+     stx schema_annex_version
+     pla
+@@ -186,14 +200,18 @@
+     jsr finalize_record_signature_offsets
+     bcs .limit
+ .patched:
++    bcc .restore_start
++.limit:
++    sec
++.restore_start:
+     ldx #schema_zp_bytes-1
+ .restore:
+     lda schema_saved_zp,x
+     sta record_schema_zp,x
+     dex
+     bpl .restore
++    bcs .overflow
+     lda .cursor+1
+-    clc
+     adc schema_annex_size
+     tay
+     lda code_page
+@@ -206,13 +224,7 @@
+     lda schema_annex_size+1
+     jsr put
+     jmp append_array_initial
+-.limit:
+-    ldx #schema_zp_bytes-1
+-.restore_error:
+-    lda schema_saved_zp,x
+-    sta record_schema_zp,x
+-    dex
+-    bpl .restore_error
++.overflow:
+     jmp emit_limit
+ 
+ !zone snapshot_schema_rows
+@@ -280,6 +292,16 @@
+ 
+ !zone stage_schema_payload
+ stage_schema_payload:
++    bit asm_record_defer
++    bpl .projection
++    ldx #asm_record_row_bytes-1
++-   lda asm_record_rows,x
++    sta body_record_low,x
++    dex
++    bpl -
++    lda asm_saved_schema_bound
++    sta schema_public_bound
++.projection:
+     ; Move the packed emitter before using the same bytes as working tables.
+     ldx #borrowed_projection_size-1
+ .copy_projection:
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -5,20 +5,8 @@
+ ; The encoder and its staged bytes stay in the loan until Emit returns.
+ !zone prepare_schema_publisher
+ prepare_schema_publisher:
+-    lda implicit_frontier
+-    cmp #max_imports
+-    bne .signed
+-    ldx schema_public_bound
+-    ldy extern_count
+-    beq .scan
+-    ldx declaration_count
+-.scan:
+-    dex
+-    bmi .ordinary
+-    lda declaration_types,x
+-    cmp #var_record|type_byte
+-    bne .scan
+-.signed:
++    jsr needs_schema_publisher
++    bcc .ordinary
+     lda #$90
+     jsr transfer_schema_publisher
+     jsr load_schema_publisher
+@@ -37,6 +25,28 @@
+     inx
+     stx schema_public_bound
+ .ready:
++    clc
++    rts
++
++!zone needs_schema_publisher
++needs_schema_publisher:
++    lda implicit_frontier
++    cmp #max_imports
++    bne .signed
++    ldx schema_public_bound
++    ldy extern_count
++    beq .scan
++    ldx declaration_count
++.scan:
++    dex
++    bmi .ordinary
++    lda declaration_types,x
++    cmp #var_record|type_byte
++    bne .scan
++.signed:
++    sec
++    rts
++.ordinary:
+     clc
+     rts
+ 
+@@ -90,22 +100,9 @@
+ return_schema_publisher:
+     lda #$91
+ transfer_schema_publisher:
+-    sta .command+1
+-    ldx #0
+-.next:
+-    lda #<.descriptors
++    ldx #<.descriptors
+     ldy #>.descriptors
+-    jsr prepare_selected_descriptor
+-    lda host_reu_bank
+-    sta dma_reu+2
+-.command:
+-    lda #0
+-    jsr dma
+-    tya
+-    tax
+-    cpx #.end-.descriptors
+-    bcc .next
+-    rts
++    jmp transfer_record_pages
+ .descriptors:
+     !word schema_publisher_ram,asm_macro_backup_reu,$300
+     !word schema_publisher_ram+$300,nested_record_backup_reu,$300
+@@ -114,5 +111,24 @@
+     ; cache for the backup. A subsequent Build reloads the overwritten stock.
+     !word schema_publisher_ram+$700,nested_record_cache_reu,nested_record_pages*$100
+ .end:
++!if .end-.descriptors <> 4*6 { !error "invalid publisher descriptor count" }
+ !if schema_publisher_pages <> 10 { !error "publisher workspace map must cover the loan" }
+ !if asm_macro_backup_reu+$300 > record_workspace_tail_reu { !error "publisher backup crosses the live Record loan" }
++
++; The assembler may page its source through the Pascal signature lane.
++!zone prepare_assembly_records
++prepare_assembly_records:
++    lsr nested_record_cached
++    jsr needs_schema_publisher
++    bcc .emit
++    ror asm_record_defer
++    ldx #asm_record_row_bytes-1
++-   lda body_record_low,x
++    sta asm_record_rows,x
++    dex
++    bpl -
++    lda schema_public_bound
++    sta asm_saved_schema_bound
++.emit:
++    jmp finish_record_asm_parse
++
+--- a/src/stringoperands.asm
++++ b/src/stringoperands.asm
+@@ -33,7 +33,6 @@
+     sta array_initializer_cursor
+     ldy array_next+1
+     beq .literal
+-    lda array_next
+     eor #$ff                     ; upper page bytes after the header
+     cmp array_span
+     bcs .literal
+@@ -49,7 +48,7 @@
+ .limit:
+     jmp limit
+ 
+-!fill 4,0                    ; keep the fixed Run helper boundaries
++!fill 7,0                    ; keep the fixed Run helper boundaries
+ 
+ ; Consume a character or the closing apostrophe. A doubled apostrophe
+ ; is one character. The caller has consumed the opening apostrophe.
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -324,7 +324,7 @@
+                 or unpack_stream_block(packed_parse, 2) != (parse, len(packed_parse))):
+             raise ValueError("Packed bankless comparison parser exceeds its extent or changes decoded bytes")
+         size = symbols["comparison_disk_bytes"]
+-        record_tool, local_records, local_arrays, frame_arguments, installer, _ = record_stock
++        record_tool, local_records, local_arrays, installer, _ = record_stock
+         record_boundary = symbols["record_pointer_disk_stage"] - symbols["comparison_disk_stage"]
+         record_capacity = symbols["record_stock_bytes"]
+         packed_records = struct.pack("<H", symbols["local_record_tool_ram"]) + pack_block(local_records)
+@@ -333,10 +333,7 @@
+         packed_arrays = struct.pack("<H", symbols["local_record_array_ram"]) + pack_block(local_arrays)
+         if unpack_stream_block(packed_arrays, 2) != (local_arrays, len(packed_arrays)):
+             raise ValueError("Packed record array compiler changes decoded bytes")
+-        packed_arguments = struct.pack("<H", symbols["local_record_frame_ram"]) + pack_block(frame_arguments)
+-        if unpack_stream_block(packed_arguments, 2) != (frame_arguments, len(packed_arguments)):
+-            raise ValueError("Packed frame argument compiler changes decoded bytes")
+-        packed_records += packed_arrays + packed_arguments
++        packed_records += packed_arrays
+         record_entry_capacity = symbols["record_pointer_disk_bytes"]
+         if len(record_tool) > record_entry_capacity:
+             raise ValueError("Raw record entry exceeds its packet slice")
+@@ -797,8 +794,14 @@
+     implicit_capacity = symbols["record_implicit_pages"] * 256
+     if len(implicit) > implicit_capacity:
+         raise ValueError("Implicit Record parser exceeds its packet")
++    frame_arguments = struct.pack("<H", symbols["local_record_frame_ram"]) + pack_block(arguments)
++    if unpack_stream_block(frame_arguments, 2) != (arguments, len(frame_arguments)):
++        raise ValueError("Packed frame argument compiler changes decoded bytes")
++    if len(frame_arguments) > 256:
++        raise ValueError("Packed frame argument compiler exceeds its Parse page")
++    frame_arguments = frame_arguments.ljust(256, b"\0")
+     raw_pages = (paths + parameters + gateway + selectors.ljust(256, b"\0")
+-                 + implicit.ljust(implicit_capacity, b"\0"))
++                 + implicit.ljust(implicit_capacity, b"\0") + frame_arguments)
+     page_sums = [rolling_sum(raw_pages[page:page + 256]) for page in range(0, len(raw_pages), 256)]
+     if len(set(page_sums)) != len(page_sums):
+         raise ValueError("Record compiler page checks collide")
+@@ -817,7 +820,7 @@
+         if not 0 <= offset <= len(local) - len(checksum):
+             raise ValueError("Nested record checksum lies outside the compiler seed")
+         local[offset:offset + len(checksum)] = checksum
+-    return record, bytes(local), arrays, arguments, installer, raw_pages + nested
++    return record, bytes(local), arrays, installer, raw_pages + nested
+ 
+ 
+ def main():

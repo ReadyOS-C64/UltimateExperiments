@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Canonical objects and relocations · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Canonical objects and relocations"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="README.html">Architecture and ABI</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#traditional-seq-layout">Traditional SEQ layout</a></li><li><a href="#relocation-classes">Relocation classes</a></li><li><a href="#a-shipped-object-worked-example">A shipped object worked example</a></li><li><a href="#compact-disk-and-cache-representations">Compact disk and cache representations</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="objects.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="canonical-objects-and-relocations">Canonical objects and relocations</h1>
+<p>A canonical object records one unit&#39;s native payload, public entry offsets, required interfaces and fixups. It is the form stored in REU and written to disk. Activation copies it to CPU RAM and applies relocation to the copy. The canonical bytes retain image offsets and import identities, so a later activation can choose a different page without recompiling.</p>
+<p>There are three address spaces to keep distinct when inspecting a DLL.</p>
+<table>
+<thead>
+<tr>
+<th>Address space</th>
+<th>Example</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Payload offset</td>
+<td><code>$0034</code></td>
+<td>Byte within the canonical code/payload image</td>
+</tr>
+<tr>
+<td>Disk stream offset</td>
+<td><code>$0110</code></td>
+<td>Byte in the complete SEQ file</td>
+</tr>
+<tr>
+<td>Linked CPU address</td>
+<td><code>$6434</code></td>
+<td>Runtime address with payload based at <code>$6400</code></td>
+</tr>
+</tbody></table>
+<p>CPU staging and REU storage put metadata before the adjacent code pages. The traditional disk stream places the metadata between those two code pages. Use the right ordering for the buffer you are examining.</p>
+<h2 id="traditional-seq-layout">Traditional SEQ layout</h2>
+<p>Use Ctrl-O to save the selected canonical object. The Commodore file type is SEQ and there is no two-byte PRG load header. File sizes are 514 or 770 bytes including the checksum. Normal one-page payloads use an odd object version beginning with 7. The even partner has a second payload page and can encode <code>$100</code> through <code>$1FF</code> bytes. Version 6 is an older one-page exception.</p>
+<pre><code class="language-text">512-byte canonical extent              768-byte canonical extent
+┌─────────┬──────────┬────────┐        ┌─────────┬──────────┬─────────┬────────┐
+│ code 0  │ metadata │ s, r   │        │ code 0  │ metadata │ code 1  │ s, r   │
+│ 256 B   │ 256 B    │ 2 B    │        │ 256 B   │ 256 B    │ 256 B   │ 2 B    │
+└─────────┴──────────┴────────┘        └─────────┴──────────┴─────────┴────────┘
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Complete disk offset</th>
+<th align="right">Length</th>
+<th>Field</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>$000</code></td>
+<td align="right">256</td>
+<td>First payload page</td>
+</tr>
+<tr>
+<td><code>$100</code></td>
+<td align="right">2</td>
+<td>ASCII <code>RP</code></td>
+</tr>
+<tr>
+<td><code>$102</code></td>
+<td align="right">1</td>
+<td>Format version</td>
+</tr>
+<tr>
+<td><code>$103</code></td>
+<td align="right">1</td>
+<td>Payload length low byte</td>
+</tr>
+<tr>
+<td><code>$104</code></td>
+<td align="right">1</td>
+<td>Relocation count</td>
+</tr>
+<tr>
+<td><code>$105</code></td>
+<td align="right">1</td>
+<td>Import count</td>
+</tr>
+<tr>
+<td><code>$106</code></td>
+<td align="right">8</td>
+<td>Unit name, lowercase ASCII padded with zeroes</td>
+</tr>
+<tr>
+<td><code>$10E</code></td>
+<td align="right">1</td>
+<td>Export count</td>
+</tr>
+<tr>
+<td><code>$10F</code></td>
+<td align="right">1</td>
+<td>High entry-offset bits by export ordinal in two-page layouts</td>
+</tr>
+<tr>
+<td><code>$110</code></td>
+<td align="right">40</td>
+<td>Four export rows. Each has an eight-byte name, signature byte, and entry offset low</td>
+</tr>
+<tr>
+<td><code>$138</code></td>
+<td align="right">Varies</td>
+<td>Imports, relocations, and version-specific metadata</td>
+</tr>
+<tr>
+<td><code>$200</code></td>
+<td align="right">256</td>
+<td>Second payload page in the paired even versions</td>
+</tr>
+<tr>
+<td><code>$200</code> or <code>$300</code></td>
+<td align="right">2</td>
+<td>Canonical rolling checksum</td>
+</tr>
+</tbody></table>
+<p>Payload length includes executable code and any image scratch, initialization or trailer used by the object. The canonical linker finds the executable boundary according to the image version. An exact <code>$100</code>-byte extended image has an all-zero second page in a complete SEQ file. Cached or linked placement can represent that omission implicitly.</p>
+<h3 id="metadata-families">Metadata families</h3>
+<p>Versions 6–16 use inline imports with eight bytes each for unit and symbol names, followed by one signature byte. In versions 6–12 the relocation table begins at <code>$1C0</code>. In versions 13–16 it follows the live inline imports.</p>
+<p>Versions 17 and later use an import dictionary. At <code>$138</code> a byte gives the number of unit names. Each is stored once in eight bytes. Each retained import is then ten bytes containing a zero-based unit index, an eight-byte export name, and a signature byte. The relocation stream follows those import rows. As an example, in the early packed family with no competing trailer, 10 imports using 3 unit names leave <code>floor((199 - 3 × 8 - 10 × 10) / 2) = 37</code> two-byte relocation records. The compiler also enforces each version&#39;s count limits.</p>
+<p>Later versions use additional metadata for typed descriptors and initializers. Compact typed scalar descriptors begin at versions 79 and 80. Later counted tables use a descriptor-data offset expressed as four times its one-based word index and can give an exact array shape or a Record schema instead of a single word. Versions 87 and 88 add typed pointer results to the counted format. Versions 117 and 118 use an extended descriptor for bounded string values. Versions 119 and 120 extend the scheme to fixed array values. Versions 123 and 124 carry the signed private ordinal guard. Treat the version as a capability and layout tag. The F1 emitter selects a family according to the features present in the emitted image and its page count. A scalar DLL built with the signed tool can still be version 7.</p>
+<h2 id="relocation-classes">Relocation classes</h2>
+<p>A record contains a low operand offset byte and a kind byte. Bit 6 of the kind records the high operand-offset bit when the object spans two code pages. The offset is for the operand or data being patched. JSR opcode inspection, where required, uses the preceding byte.</p>
+<table>
+<thead>
+<tr>
+<th>Kind with page bit removed</th>
+<th>What Link binds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>$00</code></td>
+<td>This image&#39;s scratch storage</td>
+</tr>
+<tr>
+<td><code>$01–$0D</code></td>
+<td>One-based named import. The linker resolves a gate or built-in entry</td>
+</tr>
+<tr>
+<td><code>$80</code> / <code>$84</code></td>
+<td>Local call / local absolute jump, using an image-relative target</td>
+</tr>
+<tr>
+<td><code>$81</code></td>
+<td>Absolute address of a near state operand</td>
+</tr>
+<tr>
+<td><code>$82</code> / <code>$83</code></td>
+<td>Far state read / write gateway and its slot-relative operand</td>
+</tr>
+<tr>
+<td><code>$88–$8A</code></td>
+<td>Native multiply, quotient and remainder helpers</td>
+</tr>
+<tr>
+<td><code>$8B</code></td>
+<td>Native stack guard</td>
+</tr>
+<tr>
+<td><code>$8C</code> / <code>$8D</code></td>
+<td>Absolute in-image address word / high-byte-only image page</td>
+</tr>
+<tr>
+<td><code>$90</code></td>
+<td>Private ordinal range guard in versions 123 and 124</td>
+</tr>
+</tbody></table>
+<p>Some earlier versions additionally have specialized increment records. Each accepted combination of kind, operand size, opcode and object family is checked. Named imports must describe an existing or transactionally loadable unit and matching interface. Image patches must stay inside their validated target and patch spans. Object activation restores canonical bytes before applying these patches, so relocation always starts with the original operands.</p>
+<p>For example, place the code on page <code>$64</code>. A local address word containing <code>$0134</code> becomes <code>$6534</code>. An immediate label low-byte expression retains <code>$34</code> at any page-aligned placement. Its high-byte expression changes from canonical <code>$01</code> to <code>$65</code> by the high-byte relocation. A local relative branch whose source and target move together retains its displacement. The assembly frontend computes signed branch range during layout and can widen an explicitly relaxable branch to an inverse branch over an absolute JMP. The JMP then uses a local relocation.</p>
+<p>An ordinal guard is a JSR with a zero canonical target followed by inclusive lower and upper bounds as two little-endian words. Link checks all six bytes from the start of the operand, validates the bound order and patches the JSR. The helper consumes the inline bounds, preserves the checked value for a valid call, and reports <code>$1A</code> for out-of-range input. This guard supports private ordinal storage and calls while public signatures stay within the signed DLL type matrix. <a href="calling.html">Calls, frames and type contracts</a></p>
+<h2 id="a-shipped-object-worked-example">A shipped object worked example</h2>
+<p>Read the existing <code>D.RPD</code> from the <a href="../../downloads/runtimepascal-module-session.d81">module-session disk</a>. This is the saved replacement from the demo, whose <code>Value</code> returns <code>$21</code>. The <code>,s</code> in the <code>c1541</code> filename selects the SEQ stream.</p>
+<pre><code class="language-sh">c1541 module-session.d81 -read d.rpd,s d.rpd
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Observed bytes</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Header <code>$100–$10F</code></td>
+<td><code>52 50 07 21 07 03 64 00 00 00 00 00 00 00 01 00</code></td>
+<td><code>RP</code>, v7, 33 payload bytes, 7 fixups, 3 imports, unit <code>d</code>, 1 export</td>
+</tr>
+<tr>
+<td>Export <code>$110–$119</code></td>
+<td><code>76 61 6C 75 65 00 00 00 01 00</code></td>
+<td><code>value</code>, byte result with zero arguments, entry offset zero</td>
+</tr>
+<tr>
+<td>Relocations <code>$1C0–$1CD</code></td>
+<td><code>01 01 05 02 08 00 0D 00 11 03 14 00 19 00</code></td>
+<td>Calls to imports 1, 2 and 3, interleaved with scratch operands</td>
+</tr>
+<tr>
+<td>Checksum after byte <code>$1FF</code></td>
+<td><code>79 98</code></td>
+<td>Rolling sums of the 512 canonical extent bytes</td>
+</tr>
+</tbody></table>
+<p>The import rows hold <code>c.value</code>, <code>b.value</code>, and <code>a.value</code> in that order. The first instruction is <code>20 00 00</code>, a JSR with a canonical zero operand. The record <code>01 01</code> replaces bytes <code>$01–$02</code> with the gate for the first import. A scratch record <code>08 00</code> binds the operand at <code>$08</code> to the location of the first scratch byte, at payload offset <code>$1F</code>. The executable ends in RTS at <code>$1E</code>. After the three calls it adds the literal two that distinguishes this replacement from <code>D.PAS</code>.</p>
+<p>For a complete SEQ file the checksum is computed over all canonical bytes in disk order, including padding.</p>
+<pre><code class="language-python">from pathlib import Path
+
+data = Path(&quot;d.rpd&quot;).read_bytes()
+assert len(data) in (514, 770) and data[256:258] == b&quot;RP&quot;
+s = r = 0
+for byte in data[:-2]:
+    s = (s + byte) &amp; 0xFF
+    r = (r + s) &amp; 0xFF
+assert data[-2:] == bytes((s, r))
+</code></pre>
+<p>The same values support exact-length disk checks and verified REU restore. The object loader also validates structure and expected interfaces before publication. A checksum alone expresses byte consistency.</p>
+<h2 id="compact-disk-and-cache-representations">Compact disk and cache representations</h2>
+<p>Ctrl-P writes a compact SEQ where the selected one-page object has a 1–128 byte payload and an all-zero tail. The bytes are metadata, <code>$FF</code> as the compact-stream marker, the code prefix, and the same two checksum bytes. The loader reconstructs the canonical checksum from the implied zero padding. A compact save of the 33-byte <code>D</code> object would use 292 bytes, saving 222 bytes.</p>
+<p>The REU cache chooses a representation independently of the disk stream. An eligible final code prefix fits a half page. An extended object can use its fixed metadata/code pages plus that half-page prefix from the overflow pool. A full extension owns a whole page there. Bankless ReadyOS has eight halves in four overflow pages. When the stored representation omits padding, staging makes the implied zero bytes available for validation and placement. The slot&#39;s stored checksum and layout metadata are checked before relocation.</p>
+<p>A saved object carries initializers, so first publication can create its declared static state. Working state, a linked image and live allocation handles belong to the current session. This separation is what lets the demo&#39;s source-free Ctrl-L rebuild the dependency graph while preserving the normal rules for a new session.</p>
+<p><a href="README.html">Architecture index</a> · <a href="library.html">Library and runtime state</a> · <a href="readyos.html">ReadyOS and diagnosis</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

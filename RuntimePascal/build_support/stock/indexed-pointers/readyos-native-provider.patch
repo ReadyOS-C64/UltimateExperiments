@@ -1,0 +1,64 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1234,5 +1234,4 @@
+ !source "src/lengthbyte.asm"
+ ; Assembly validation can overwrite the Pascal pointer-tool loan.
+-!source "src/emitfailure.asm"
+ !if (hosted & public_pointer_use) = 0 { !source "src/scannerload.asm" }
+ !if * > window { !error "resident code overlaps the overlay window" }
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -474,4 +474,5 @@
+ }
+ 
++!source "src/emitfailure.asm"
+ fail:
+     sta last_error
+--- a/src/readyos_cold.asm
++++ b/src/readyos_cold.asm
+@@ -81,2 +81,10 @@
+     rts
+ 
++
++reset_heap:
++    ldx #heap_first-heap_state-1
++    lda #0
++-   sta heap_state,x
++    dex
++    bpl -
++    rts
+--- a/src/emitfailure.asm
++++ b/src/emitfailure.asm
+@@ -4,3 +4,2 @@
+     ldx emit_sp
+     txs
+-    jmp fail
+--- a/src/providers.asm
++++ b/src/providers.asm
+@@ -251,12 +251,4 @@
+     lda #err_heap_handle
+     sec
+-    rts
+-
+-reset_heap:
+-    ldx #heap_first-heap_state-1
+-    lda #0
+--   sta heap_state,x
+-    dex
+-    bpl -
+     rts
+ 
+--- a/src/stringexpressionprobe.asm
++++ b/src/stringexpressionprobe.asm
+@@ -46,9 +46,7 @@
+     and #6
+     cmp #6
+-    beq .quoted_chain
+     lda #0
+-    rts
+-.quoted_chain:
+-    lda #1
++    adc #0
++    rts
+ .string_chain:
+     and #1

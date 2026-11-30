@@ -1,0 +1,99 @@
+--- a/src/validate.asm
++++ b/src/validate.asm
+@@ -50,6 +50,8 @@
+ +
+ ; The typed path supplies the checked end of executable bytes.
+ validate_code_end_overlay:
++    jsr check_link_catalog
++    bcs .bad
+     sec
+     sbc #3
+     sta last_rts
+@@ -83,6 +85,8 @@
+     ldx #0
+     stx next_operand+1
+     stx next_operand
++    jsr select_link_catalog_relocations
++    bcs .bad
+ .next:
+     cpx relocation_end
+     bne +
+@@ -114,10 +118,13 @@
+     bcc +
+     jmp .image_relocation
+ +   ; Legacy records all have an opcode before their operand.
++    lda operand_page
++    bne +
+     lda ptr
+-    ora operand_page
++    cmp link_catalog_begin
++    bcc .bad
+     beq .bad
+-    lda ptr+1
+++   lda ptr+1
+     sec
+     sbc #1
+     sta .read_opcode+2
+@@ -336,7 +343,10 @@
+     lda operand_page
+     bne +
+     lda ptr
+-    cmp #3
++    sec
++    sbc #3
++    bcc .late_bad
++    cmp link_catalog_begin
+     bcc .late_bad
+ +   jsr check_state_slot
+     bcs .late_bad
+@@ -404,10 +414,13 @@
+     lda magic+2
+     cmp #object_state_reference
+     bcc .late_bad
++    lda operand_page
++    bne +
+     lda ptr
+-    ora operand_page
++    cmp link_catalog_begin
++    bcc .late_bad
+     beq .late_bad
+-    lda #3
+++   lda #3
+     jsr reserve_operand
+     bcs .late_bad
+     jsr validate_reference_operands
+@@ -445,6 +458,8 @@
+ 
+ ; Carry clear if the target is before the final RTS.
+ check_target:
++    jsr check_link_catalog_target
++    bcs +
+     lda canonical_high
+     cmp last_rts+1
+     bne +
+@@ -468,7 +483,14 @@
+     rts
+ 
+ target_predecessor:
+-    lda canonical_low
++    lda canonical_high
++    bne +
++    lda canonical_low
++    cmp link_catalog_begin
++    bne +
++    lda #0
++    rts
+++   lda canonical_low
+     sec
+     sbc #1
+     sta ptr
+@@ -496,6 +518,9 @@
+     ldy image_page
+     beq +
+     lda m_entry_pages
++    ldy link_catalog_begin
++    beq +
++    and #$ff-pointer_catalog_marker
+ +   sta export_pages
+     lda #0
+     sta next_entry

@@ -1,0 +1,102 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -501,7 +501,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage+$70
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $288+hosted
++asm_opcode_token_bytes = $28a+hosted
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1b3
+@@ -878,10 +878,13 @@
+     ; snapshot offsets are free until the launcher saves the app again.
+     asm_macro_map_reu = array_upper_ram-$1000
+ } else {
+-    asm_macro_map_reu = $9000
++    ; Native Emit has returned Parse and does not use Pascal routine records.
++    asm_macro_map_reu = body_archive_reu
++    schema_publisher_reu = $9000 ; independent bank-one compiler stock
++    !if asm_macro_map_reu+asm_macro_text_bytes > body_archive_reu+body_archive_bank0_slots*body_archive_stride { !error "macro map exceeds idle Pascal routine archives" }
+     !if schema_import_meta_reu+$300 > $4000 { !error "qualifier candidate crosses the graph cache" }
+-    !if schema_tool_reu+schema_loan_pages*$100 > asm_macro_map_reu { !error "schema tool overlaps macro map" }
+-    !if asm_macro_text_reu+asm_macro_text_bytes > asm_macro_map_reu { !error "macro text overlaps the diagnostic map" }
++    !if schema_tool_reu+schema_loan_pages*$100 > schema_publisher_reu { !error "schema tool overlaps publisher stock" }
++    !if asm_macro_text_reu+asm_macro_text_bytes > schema_publisher_reu { !error "macro text overlaps publisher stock" }
+ }
+ asm_macro_control_ram = buffer_ram
+ asm_macro_control_packed_ram = asm_macro_control_ram+asm_macro_control_loan-asm_macro_control_token_bytes
+@@ -2003,7 +2006,6 @@
+ stage_assembly_publisher_loader = record_public_ram+$b4
+ setup_mapped_tail = record_public_ram+$e9
+ public_record_forward = setup_mapped_tail-1
+-schema_publisher_reu = asm_macro_map_reu
+ record_result_reu = schema_publisher_reu+schema_publisher_pages*$100
+ schema_publisher_stage_reu = record_result_reu+$100
+ record_external_select_reu = schema_publisher_stage_reu+$100
+@@ -2026,7 +2028,7 @@
+ record_result_condition_width = record_external_select_ram+6
+ parse_standalone_pointer_handle = record_external_select_ram+9
+ install_external_record_term = record_external_select_ram+12
+-!if record_implicit_reu+record_implicit_pages*$100 > asm_macro_map_reu+asm_macro_text_bytes { !error "automatic call stock crosses the macro map loan" }
++!if record_implicit_reu+record_implicit_pages*$100 > schema_publisher_reu+$1000 { !error "automatic call stock crosses its bank-one reservation" }
+ select_standalone_record_result = record_public_ram
+ check_standalone_record_borrow = record_public_ram+3
+ select_standalone_record_access = record_public_ram+6
+@@ -2085,7 +2087,7 @@
+ end_frame_array_var:
+ frame_array_var_size = end_frame_array_var-seed_frame_array_var
+ !if frame_array_var_size > $100 { !error "frame array access exceeds the Run staging page" }
+-!if frame_array_var_reu+frame_array_var_size > asm_macro_map_reu { !error "frame array access overlaps diagnostic backing" }
++!if frame_array_var_reu+frame_array_var_size > schema_publisher_reu { !error "frame array access overlaps publisher stock" }
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+ !if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "record compiler overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+--- a/src/asmexpression.asm
++++ b/src/asmexpression.asm
+@@ -139,13 +139,19 @@
+ ; A is the REU page and Y is the CPU page. The host snapshot's source
+ ; pages are idle until the app returns to the launcher.
+ macro_page_dma:
++!if hosted {
+     jsr source_reu_setup
+-!if hosted {
+     lda host_reu_bank
++    sta dma_reu+2
+ } else {
+-    lda #1
++    ; The source map lives in bank zero. All other macro pages are
++    ; below it and remain in bank one. source_reu_setup preserves carry.
++    cmp #>asm_macro_map_reu
++    jsr source_reu_setup
++    bcs +
++    inc dma_reu+2
+++
+ }
+-    sta dma_reu+2
+     sty dma_c64+1
+     inc dma_len+1
+     rts
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -29,7 +29,6 @@
+     lda assembly_source
+     beq .pascal
+     jsr .restore
+-    lsr record_stock_loaded        ; native macro expansion reclaims the qualified stock
+     jmp emit_with_schema_publisher
+ .pascal:
+     jsr emit_with_schema_publisher
+--- a/src/schemaparse.asm
++++ b/src/schemaparse.asm
+@@ -14,8 +14,8 @@
+     plp
+     rts
+ 
+-; Native Emit reclaims the publisher's normal REU backing for the
+-; macro source map. The staged entry uses the idle Pascal routine archive.
++; For Native Emit, keep the checked publisher backing intact and
++; park the live CPU pages in the other bank's idle Pascal archive.
+ acquire_schema_publisher:
+     lda assembly_source
+     beq swap_schema_publisher

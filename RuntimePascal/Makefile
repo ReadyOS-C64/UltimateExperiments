@@ -1,0 +1,65 @@
+ACME ?= acme
+PYTHON ?= python3
+READYOS_BASE ?=
+
+SOURCE := $(wildcard src/*.asm)
+CODECS := tools/pack_boot.py tools/bootstrap_codec.py tools/phase_codec.py
+STOCK := build_support/stock
+RELEASE_BUILDER := $(STOCK)/public-record-abi/implicit-assembly-handoff
+ORDINAL_STOCK := $(STOCK)/ordinal-types
+RELEASE_PATH := tests:tools:$(STOCK)/routine-local-strings:$(STOCK)/public-record-abi:$(STOCK)/indexed-pointers:$(STOCK)/saved-function-result:$(ORDINAL_STOCK):$(RELEASE_BUILDER)
+RELEASE_DIR := build/release
+RELEASE_FLAGS := --graph-stock --graph-cache --graph-qualify --transient-run-providers \
+	--indexed-run-checkout --indexed-native-binding --indexed-pointer-results --scalar-promotion \
+	--named-string-constants --frame-record-spans --assembly-record-value-forwarding --record-result-abi \
+	--string-value-run-loan --string-signature-preview --fixed-array-values --record-aggregate-stock \
+	--ordinal-parse-stock --ordinal-guard-abi --fixed-array-run-stock --public-record-values
+
+.PHONY: all clean combined combined-disk release release-standalone release-readyos test-codec test-release
+
+all: build/runtimepascal.prg build/runtimepascal-readyos.prg
+
+build/runtimepascal.prg: $(SOURCE) $(CODECS)
+	mkdir -p build
+	$(ACME) -f cbm --strict-segments -l build/runtimepascal.sym -o build/runtimepascal.raw.prg src/main.asm
+	$(PYTHON) tools/pack_boot.py build/runtimepascal.raw.prg build/runtimepascal.sym $@
+
+build/runtimepascal-readyos.prg: $(SOURCE) $(CODECS)
+	mkdir -p build
+	$(ACME) -Dhosted=1 -f cbm --strict-segments -l build/runtimepascal-readyos.sym -o build/runtimepascal-readyos.raw.prg src/main.asm
+	$(PYTHON) tools/pack_boot.py build/runtimepascal-readyos.raw.prg build/runtimepascal-readyos.sym $@
+
+combined:
+	ACME="$(ACME)" $(PYTHON) tools/build_combined.py
+
+combined-disk:
+	ACME="$(ACME)" $(PYTHON) tools/build_combined.py --disk $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+
+release-standalone: combined-disk
+	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(ORDINAL_STOCK)/ordinal_callable_qualifier_build.py \
+		--native-callable-parse $(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \
+		--standalone --indexed-boot-mount --indexed-parse-mount --indexed-catalog-mount --indexed-emit-mount \
+		--standalone-case-label-ranges --standalone-private-ordinals --standalone-private-record-values \
+		--standalone-saved-results --standalone-named-index "$(RELEASE_DIR)/standalone"
+
+release-readyos: combined-disk
+	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(ORDINAL_STOCK)/ordinal_callable_readyos_stock.py \
+		--native-callable-parse --qualifier-refill $(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \
+		--indexed-owned-mount --indexed-bankless-mount --indexed-bankless-build --indexed-readyos-catalog \
+		--indexed-readyos-emit --indexed-readyos-parse-cache --readyos-provider-prefix-return \
+		--readyos-case-label-ranges --readyos-saved-results --readyos-private-ordinals --readyos-bankless-named-index \
+		--readyos-private-record-values --readyos-macro-graph-spill "$(RELEASE_DIR)/readyos"
+
+release: release-standalone release-readyos
+	PYTHONPATH="$(RELEASE_PATH)" $(PYTHON) $(RELEASE_BUILDER)/pack_signed_disk.py --fixed-array-run-stock \
+		--record-aggregate-stock "$(RELEASE_DIR)/standalone" "$(RELEASE_DIR)/readyos" "$(RELEASE_DIR)/runtimepascal.d81"
+
+test-codec:
+	PYTHONPATH=tools $(PYTHON) tests/boot_codec.py
+
+test-release:
+	$(PYTHON) tests/editor_session_vice.py "$(RELEASE_DIR)"
+	$(PYTHON) tests/runtime_session_vice.py "$(RELEASE_DIR)"
+
+clean:
+	rm -rf build

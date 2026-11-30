@@ -1,0 +1,835 @@
+diff --git a/src/asmtypedload.asm b/src/asmtypedload.asm
+index a23632a..daa673b 100644
+--- a/src/asmtypedload.asm
++++ b/src/asmtypedload.asm
+@@ -1,8 +1,19 @@
+ ; Check and decode the typed assembly tool over inactive Pascal Emit.
+ load_asm_typed:
+     ldx #phase_transfer_asm_typed
++.fetch:
+     lda #$91
+     jsr transfer_phase_data
++!if hosted {
++    tya
++    tax
++    cpx #phase_transfer_asm_typed_end
++    bcc .fetch
++    lda #<asm_typed_packed_ram
++    sta dma_c64
++    lda #>asm_typed_packed_ram
++    sta dma_c64+1
++}
+     ldx #>asm_typed_loan_end
+     jsr checksum_through_page
+     beq +
+diff --git a/src/bootstrap.asm b/src/bootstrap.asm
+index 7d7b20c..b517913 100644
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -4,8 +4,14 @@ boot_typed_seed = 13
+ boot_typed_parse_seed = 15+hosted
+ boot_standalone_library = boot_typed_parse_seed+2
+ boot_extra_seed = boot_typed_parse_seed+3
+-boot_asm_typed_seed = boot_extra_seed+1
+-boot_direct_seeds = boot_asm_typed_seed+1
++!if hosted {
++    boot_mid_snapshot_seed = boot_extra_seed+1
++    boot_banked_snapshot_seed = boot_mid_snapshot_seed+1
++    boot_direct_seeds = boot_banked_snapshot_seed+1
++} else {
++    boot_asm_typed_seed = boot_extra_seed+1
++    boot_direct_seeds = boot_asm_typed_seed+1
++}
+ !zone seed_runtime
+ seed_runtime:
+     lda $01
+@@ -49,6 +55,11 @@ seed_runtime:
+     ldy #>record_init_helpers_ram
+     ldx #2
+     jsr .copy_pages
++!if hosted {
++    lda #>(boot_high_stage+host_banked_bytes)
++    ldy #>(compiler_high_ram+host_banked_bytes)
++    ldx #(library_disk_ram-compiler_high_ram-host_banked_bytes)/$100
++} else {
+     lda #>boot_mid_stage
+     ldy #>for_parser_ram
+     ldx #(array_upper_ram-for_parser_ram)/$100
+@@ -56,6 +67,7 @@ seed_runtime:
+     lda #>boot_high_stage
+     ldy #>compiler_high_ram
+     ldx #(library_disk_ram-compiler_high_ram)/$100
++}
+     jsr .copy_pages
+ !if hosted {
+     lda #>host_high_stage
+@@ -141,10 +153,11 @@ seed_runtime:
+     !byte <typed_parse_seed_reu
+ !if hosted {
+     !byte <typed_parse_middle_reu,<typed_parse_tail_reu,<(host_parse_reu-readyos_tail)
++    !byte <(host_mid_reu-readyos_tail),<(host_banked_reu-readyos_tail)
+ } else {
+-    !byte <run_support_tail_reu,<standalone_library_reu,<parse_state_ref_reu
++    !byte <run_support_tail_reu,<standalone_library_reu,<parse_state_ref_reu,<asm_typed_reu
+ }
+-    !byte <asm_typed_reu,<tail_seed_reu
++    !byte <tail_seed_reu
+ .reu_hi: !byte 0,>phase_token_budget,>asm_encoder_reu,>asm_layout_reu,>asm_abi_reu,>asm_owned_reu,>asm_pointer_reu,>asm_record_reu,>asm_header_reu,>asm_macro_reu,>asm_macro_map_seed_reu,>asm_validate_reu,>asm_macro_control_reu,>typed_abi_reu
+ !if hosted {
+     !byte >host_high_seed_reu,>host_library_seed_reu
+@@ -154,10 +167,11 @@ seed_runtime:
+     !byte >typed_parse_seed_reu
+ !if hosted {
+     !byte >typed_parse_middle_reu,>typed_parse_tail_reu,>(host_parse_reu-readyos_tail)
++    !byte >(host_mid_reu-readyos_tail),>(host_banked_reu-readyos_tail)
+ } else {
+-    !byte >run_support_tail_reu,>standalone_library_reu,>parse_state_ref_reu
++    !byte >run_support_tail_reu,>standalone_library_reu,>parse_state_ref_reu,>asm_typed_reu
+ }
+-    !byte >asm_typed_reu,>tail_seed_reu
++    !byte >tail_seed_reu
+ ; The final source points to the compressed CPU images.
+ boot_seed_source_lo: !fill boot_direct_seeds+1,0
+ boot_seed_source_hi: !fill boot_direct_seeds+1,0
+diff --git a/src/emitfailure.asm b/src/emitfailure.asm
+new file mode 100644
+index 0000000..49e3ea9
+--- /dev/null
++++ b/src/emitfailure.asm
+@@ -0,0 +1,6 @@
++emit_limit:
++    lda #err_limit
++abort_emit:
++    ldx emit_sp
++    txs
++    jmp fail
+diff --git a/src/linkvalidate.asm b/src/linkvalidate.asm
+index 73c068f..85e6217 100644
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -56,7 +56,7 @@ validate_code_end:
+     jsr transfer_phase_data
+     pla
+     clc
+-    adc #7
++    adc #phase_transfer_stride
+     tax
+     cpx #phase_transfer_link_end
+     bcc .next_fragment
+@@ -97,37 +97,37 @@ validate_code_end:
+ !source "src/phasetransferdata.asm"
+ phase_transfer_validator_backup = *-phase_transfer_descriptors
+     !word link_validator_ram, link_validator_backup_reu
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_validator_end-link_validator_ram
+ phase_transfer_validator_fetch = *-phase_transfer_descriptors
+     !word link_validator_packed_ram, link_validator_reu
+-    !byte link_validator_bank
++    +phase_transfer_bank link_validator_bank
+     !word link_validator_head_bytes
+ !if hosted {
+ phase_transfer_link_fragments = *-phase_transfer_descriptors
+     !word link_validator_packed_ram+link_validator_head_bytes
+     !word (asm_header_reu+readyos_tail+asm_header_token_bytes)&$ffff
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_header_fragment
+     !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment
+     !word (asm_macro_map_seed_reu+readyos_tail+asm_macro_map_token_bytes)&$ffff
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_map_fragment
+     !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment
+     !word (asm_validate_reu+readyos_tail+asm_validate_token_bytes)&$ffff
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_validate_fragment
+     !word link_validator_packed_ram+link_validator_head_bytes+link_header_fragment+link_map_fragment+link_validate_fragment
+     !word (asm_macro_reu+readyos_tail+asm_macro_token_bytes)&$ffff
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_macro_fragment
+     !word link_validator_end-link_library_fragment-link_high_fragment
+     !word (host_high_seed_reu+readyos_tail+host_high_token_bytes) & $ffff
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_high_fragment
+     !word link_validator_end-link_library_fragment
+     !word (host_library_seed_reu+readyos_tail) & $ffff
+-    !byte 1
++    +phase_transfer_bank 1
+     !word link_library_fragment
+ phase_transfer_link_end = *-phase_transfer_descriptors
+ }
+diff --git a/src/main.asm b/src/main.asm
+index f65e19d..ed339b1 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -35,6 +35,7 @@ array_upper_ram = $a800       ; second page of each private array arena
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
++asm_typed_token_bytes = $21c
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -43,10 +44,11 @@ compiler_high_ram = $b800     ; RAM under BASIC, visible only during a build
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
++    asm_typed_parse_bytes = $64
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+-    host_parse_token_bytes = parse_helpers_end-host_parse_packet_ram
++    host_parse_token_bytes = parse_helpers_end-host_parse_packet_ram-asm_typed_parse_bytes
+ }
+ parse_metadata_ram = $6500
+ library_disk_ram = $c000      ; visible RAM inside the ReadyOS app snapshot
+@@ -54,7 +56,6 @@ library_disk_ram = $c000      ; visible RAM inside the ReadyOS app snapshot
+ run_support_tail_bytes = $b4
+ library_disk_limit = $c600    ; start of the ReadyOS shim
+ !if hosted {
+-    host_library_token_bytes = $500
+     host_library_packet_ram = library_disk_ram+$100
+     host_library_seed_reu = (library_disk_ram-$1000-readyos_tail) & $ffff
+     link_library_fragment = $100
+@@ -70,11 +71,22 @@ app_high_ram = $ca00         ; app-managed RAM above the ReadyOS shim
+ app_high_end = $d000
+ high_run_end = $ce00          ; Parse reloads the part of high RAM borrowed by Run
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+-host_high_stage = $5700      ; candidate, call, and library scratch are idle on suspend
+ !if hosted {
++    ; Candidate, call and library scratch carry packed tools at suspend.
++    host_high_stage = $5720
+     host_high_token_bytes = $4b0
+-    link_high_fragment = $150
++    link_high_fragment = $130
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
++    host_mid_bytes = array_upper_ram-for_parser_ram
++    host_mid_token_bytes = $6b0
++    host_mid_reu = for_parser_ram-$1000
++    host_banked_bytes = $200
++    host_banked_token_bytes = $1b8
++    host_banked_reu = compiler_high_ram-$1000
++    asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
++    asm_typed_banked_bytes = host_banked_bytes-host_banked_token_bytes
++    asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
++    host_library_token_bytes = $500-asm_typed_library_bytes
+ }
+ load_stage = $5000              ; aliases idle compiler scratch
+ string_concat_buffer = load_stage ; page stack used only during Run
+@@ -295,8 +307,8 @@ array_arena_bytes = 2*max_modules*$100
+ cache_extension_page = cache_first_page + max_modules*2
+ heap_code_pages = 2
+ heap_token_bytes = $159
+-buffer_token_bytes = $b1
+-run_support_token_bytes = $118
++buffer_token_bytes = $b1+2*hosted
++run_support_token_bytes = $118-2*hosted
+ heap_data_page = cache_extension_page + cache_extension_pages
+ heap_pages = 16
+ heap_slots = 8
+@@ -359,7 +371,7 @@ asm_header_packed_ram = declaration_names-asm_header_token_bytes
+ asm_macro_control_pages = 8
+ asm_macro_control_token_bytes = $620
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40
+-asm_abi_token_bytes = $933-$21*hosted
++asm_abi_token_bytes = $933-hosted
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -616,7 +628,13 @@ asm_macro_packed_ram = emitter_imports-asm_macro_token_bytes
+ asm_macro_text = $a000
+ asm_macro_text_bytes = $1000
+ asm_macro_text_reu = $7000
+-asm_macro_map_reu = $9000
++!if hosted {
++    ; The live array arena is in CPU RAM during macro expansion. Its
++    ; snapshot offsets are free until the launcher saves the app again.
++    asm_macro_map_reu = array_upper_ram-$1000
++} else {
++    asm_macro_map_reu = $9000
++}
+ asm_macro_control_ram = buffer_ram
+ asm_macro_control_packed_ram = asm_macro_control_ram+asm_macro_control_loan-asm_macro_control_token_bytes
+ asm_macro_library = $c000
+@@ -624,7 +642,9 @@ asm_macro_library_pages = 3
+ asm_macro_library_count = 2
+ !if asm_macro_library < asm_macro_text+asm_macro_text_bytes { !error "virtual macro inputs overlap" }
+ !if hosted {
+-    !if asm_macro_library_reu < asm_macro_map_reu+asm_macro_text_bytes { !error "macro library overlaps the source map" }
++    !if asm_macro_map_reu < host_mid_reu+host_mid_bytes { !error "macro map overlaps saved mid-RAM tools" }
++    !if asm_macro_map_reu+asm_macro_text_bytes > host_banked_reu { !error "macro map overlaps saved banked tools" }
++    !if asm_macro_library_reu < host_banked_reu+host_banked_bytes { !error "macro library overlaps saved banked tools" }
+ } else {
+     !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_macro_text_reu { !error "macro libraries overlap expansion output" }
+ }
+@@ -657,7 +677,8 @@ asm_record_scratch = body_local_initials
+ asm_macro_map_end = body_local_initials+$20
+ boot_high_stage = extended_ram
+ ; The cold Run packet transfers before the overlapping library decodes.
+-boot_stage = library_disk_ram+$400
++; ReadyOS stages the cold Run tail in the last app page below its shim.
++boot_stage = library_disk_ram+($400+$100*hosted)
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -736,12 +757,9 @@ basic_end: !word 0
+ !source "src/typedsource.asm"
+ !source "src/typeddeclarations.asm"
+ ; Shared Emit helpers stay below the phase window.
+-emit_limit:
+-    lda #err_limit
+-abort_emit:
+-    ldx emit_sp
+-    txs
+-    jmp fail
++!if hosted = 0 {
++    !source "src/emitfailure.asm"
++}
+ 
+ fixup_id:
+     stx term_offset
+@@ -1130,9 +1148,9 @@ end_library_seed:
+ library_seed_size = end_library_seed-seed_library
+ !if library_disk_ram+library_seed_size > library_disk_limit { !error "library disk code overlaps ReadyOS shim" }
+ !if hosted {
+-    !if host_library_token_bytes+link_library_fragment <> library_disk_limit-library_disk_ram { !error "packed library seed must fill its snapshot" }
++    !if host_library_token_bytes+link_library_fragment+asm_typed_library_bytes <> library_disk_limit-library_disk_ram { !error "packed library seed must fill its snapshot" }
+     !if (library_disk_ram-$1000) < asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "packed library overlaps macro library scratch" }
+-    !if load_stage+host_library_token_bytes > meta { !error "packed library staging overlaps object metadata" }
++    !if load_stage+host_library_token_bytes+asm_typed_library_bytes > meta { !error "packed library staging overlaps object metadata" }
+ }
+ seed_compiler_high:
+ !pseudopc compiler_high_ram {
+@@ -1234,6 +1252,7 @@ seed_placement:
+     !source "src/sourcepaging.asm"
+ !if hosted {
+     !source "src/readyos_high.asm"
++    !source "src/emitfailure.asm"
+ }
+ }
+ end_placement:
+@@ -1364,13 +1383,14 @@ editor_arena_size = end_editor_arena-seed_editor_arena
+ app_high_size = end_app_high-seed_app_high
+ app_high_pages = (app_high_size+$ff)/$100
+ !if hosted {
+-    !if host_high_token_bytes+link_high_fragment > app_high_pages*$100 { !error "packed high and Link seeds exceed their snapshot" }
++    !if (host_high_stage&$ff)+host_high_token_bytes+link_high_fragment > app_high_pages*$100 { !error "packed high and Link seeds exceed their snapshot" }
++    !if (host_high_stage&$ff00)+app_high_pages*$100 > compiler_key_ram { !error "staged high helpers overlap the compiler key codec" }
++    !if load_stage+host_mid_bytes > compiler_key_ram { !error "mid-RAM staging overlaps the compiler key codec" }
+ }
+ !if high_run_end > choose_extension { !error "Run pairs overlap the resident extension allocator" }
+ !if high_run_end-app_high_ram > app_high_size { !error "flow cache extends past initialized code" }
+ !if (high_run_end-app_high_ram) & $1ff { !error "high flow cache splits a Run pair" }
+ !if app_high_ram+app_high_size > app_high_end { !error "app high helpers overlap I/O" }
+-!if host_high_stage+app_high_pages*$100 > compiler_key_ram { !error "staged high helpers overlap the compiler key codec" }
+ !if window+parser_size > branch_mode { !error "Parse overlaps return-flow links" }
+ !if (routine_local_types+max_routine_locals > branch_mode+max_statements) | (branch_mode+max_statements > argument_end) { !error "routine and branch scratch must fit before argument endpoints" }
+ !if array_origin_hi+max_vars > body_local_initials { !error "arrays overlap local frame initializers" }
+@@ -1380,6 +1400,7 @@ record_init_helpers_size = end_record_init_helpers-seed_record_init_helpers
+ parse_lookup_cache_size = $100+record_init_helpers_size
+ !if record_init_helpers_ram+record_init_helpers_size > extended_end { !error "declaration helpers exceed their borrowed page" }
+ !if compiler_key_ram+end_compiler_keys-seed_compiler_keys > initial_work { !error "compiler key code overlaps initializer storage" }
++
+ !if end_placement-seed_placement > $ff { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+@@ -1494,9 +1515,15 @@ seed_asm_typed:
+ ; Assembly never executes Pascal's expression and local-fixup code.
+ asm_typed_ram = window
+ asm_typed_loan_end = window+$300
+-asm_typed_token_bytes = $21c
+ asm_typed_packed_ram = asm_typed_loan_end-asm_typed_token_bytes
+-asm_typed_reu = $fd00
++!if hosted {
++    asm_typed_mid_reu = host_mid_reu+host_mid_token_bytes
++    asm_typed_banked_reu = host_banked_reu+host_banked_token_bytes
++    asm_typed_parse_reu = parse_helpers_end-$1000-asm_typed_parse_bytes
++    asm_typed_library_reu = library_disk_limit-$1000-asm_typed_library_bytes
++} else {
++    asm_typed_reu = $fd00
++}
+ !pseudopc asm_typed_ram {
+     !source "src/asmtypedframe.asm"
+     !source "src/asmtypedcall.asm"
+diff --git a/src/phasetransfer.asm b/src/phasetransfer.asm
+index 9e2000e..2da2544 100644
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -16,11 +16,15 @@ transfer_phase_data:
+     sta dma_c64,x
+     iny
+     inx
+-    cpx #7
+-    bcc .next
+ !if hosted {
++    cpx #4
++    bne +
+     lda host_reu_bank
+     sta dma_reu+2
++    inx
+++
+ }
++    cpx #7
++    bcc .next
+     pla
+     jmp dma
+diff --git a/src/phasetransferdata.asm b/src/phasetransferdata.asm
+index d99fdf6..0b30778 100644
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -1,7 +1,14 @@
++; Hosted descriptors all fetch from the snapshot bank selected by ReadyOS.
++phase_transfer_stride = 7-hosted
++!macro phase_transfer_bank .bank {
++!if hosted = 0 {
++    !byte .bank
++}
++}
+ phase_transfer_descriptors:
+ phase_transfer_typed_backup = *-phase_transfer_descriptors
+     !word typed_abi_ram, asm_macro_backup_reu
+-    !byte 1
++    +phase_transfer_bank 1
+     !word cache_move_stage-typed_abi_ram
+ phase_transfer_typed_tool = *-phase_transfer_descriptors
+     !word typed_abi_packed_ram
+@@ -10,11 +17,11 @@ phase_transfer_typed_tool = *-phase_transfer_descriptors
+ } else {
+     !word typed_abi_reu
+ }
+-    !byte 1
++    +phase_transfer_bank 1
+     !word typed_abi_token_bytes
+ phase_transfer_asm_initializer = *-phase_transfer_descriptors
+     !word array_initial_work, asm_initializer_reu
+-    !byte 1
++    +phase_transfer_bank 1
+     !word $100
+ 
+ phase_transfer_typed_parse = *-phase_transfer_descriptors
+@@ -24,26 +31,26 @@ phase_transfer_typed_parse = *-phase_transfer_descriptors
+ } else {
+     !word typed_parse_seed_reu
+ }
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_head_bytes
+ !if hosted {
+     !word typed_parse_packed_ram+typed_parse_head_bytes
+     !word (typed_parse_middle_reu+readyos_tail)&$ffff
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_middle_bytes
+     !word typed_parse_packed_ram+typed_parse_head_bytes+typed_parse_middle_bytes
+     !word (typed_parse_tail_reu+readyos_tail)&$ffff
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_tail_bytes
+ phase_transfer_typed_parse_shadow = *-phase_transfer_descriptors
+     !word typed_parse_shadow,(typed_parse_seed_reu+readyos_tail)&$ffff
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_head_bytes
+     !word typed_parse_middle_shadow,(typed_parse_middle_reu+readyos_tail)&$ffff
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_middle_bytes
+     !word typed_parse_tail_shadow,(typed_parse_tail_reu+readyos_tail)&$ffff
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_tail_bytes
+ }
+ 
+@@ -54,20 +61,36 @@ phase_transfer_parse_state_ref = *-phase_transfer_descriptors
+ } else {
+     !word parse_state_ref_reu
+ }
+-    !byte 0
++    +phase_transfer_bank 0
+     !word parse_state_ref_bytes
+ !if hosted {
+ phase_transfer_typed_parse_extra = *-phase_transfer_descriptors
+     !word typed_parse_packed_ram+typed_parse_head_bytes+typed_parse_middle_bytes+typed_parse_tail_bytes
+     !word host_parse_reu+host_parse_extra_offset
+-    !byte 0
++    +phase_transfer_bank 0
+     !word typed_parse_extra_bytes
+ }
+ 
+ phase_transfer_asm_typed = *-phase_transfer_descriptors
++!if hosted {
++    !word asm_typed_packed_ram, asm_typed_mid_reu
++    +phase_transfer_bank 1
++    !word asm_typed_mid_bytes
++    !word asm_typed_packed_ram+asm_typed_mid_bytes, asm_typed_banked_reu
++    +phase_transfer_bank 1
++    !word asm_typed_banked_bytes
++    !word asm_typed_packed_ram+asm_typed_mid_bytes+asm_typed_banked_bytes, asm_typed_parse_reu
++    +phase_transfer_bank 1
++    !word asm_typed_parse_bytes
++    !word asm_typed_loan_end-asm_typed_library_bytes, asm_typed_library_reu
++    +phase_transfer_bank 1
++    !word asm_typed_library_bytes
++} else {
+     !word asm_typed_packed_ram, asm_typed_reu
+-    !byte 1
++    +phase_transfer_bank 1
+     !word asm_typed_token_bytes
++}
++phase_transfer_asm_typed_end = *-phase_transfer_descriptors
+ 
+ phase_transfer_run_support = *-phase_transfer_descriptors
+     !word run_support_packed_ram
+@@ -76,7 +99,7 @@ phase_transfer_run_support = *-phase_transfer_descriptors
+ } else {
+     !word run_support_reu
+ }
+-    !byte 0
++    +phase_transfer_bank 0
+     !word run_support_head_bytes
+ phase_transfer_run_support_tail = *-phase_transfer_descriptors
+     !word run_support_packed_ram+run_support_head_bytes
+@@ -85,7 +108,7 @@ phase_transfer_run_support_tail = *-phase_transfer_descriptors
+ } else {
+     !word run_support_tail_reu
+ }
+-    !byte 0
++    +phase_transfer_bank 0
+     !word run_support_tail_bytes
+ 
+ phase_transfer_heap = *-phase_transfer_descriptors
+@@ -95,7 +118,7 @@ phase_transfer_heap = *-phase_transfer_descriptors
+ } else {
+     !word heap_seed_offset
+ }
+-    !byte 0
++    +phase_transfer_bank 0
+     !word heap_token_bytes
+ 
+ phase_transfer_buffer = *-phase_transfer_descriptors
+@@ -105,5 +128,5 @@ phase_transfer_buffer = *-phase_transfer_descriptors
+ } else {
+     !word buffer_seed_offset
+ }
+-    !byte 0
++    +phase_transfer_bank 0
+     !word buffer_token_bytes
+diff --git a/src/readyos.asm b/src/readyos.asm
+index ae29183..ab23be5 100644
+--- a/src/readyos.asm
++++ b/src/readyos.asm
+@@ -11,57 +11,55 @@ readyos_tail = $b600
+ !if readyos_tail+reu_bytes > $10000 { !error "workspace exceeds ReadyOS app tail" }
+ 
+ host_reu_claim:
+-    lda readyos_token
+-    beq .unavailable             ; token 0 is the launcher
+-    clc
+-    adc #<readyos_map
+-    sta dma_reu
+-    lda #>readyos_map
+-    adc #0
+-    sta dma_reu+1
+-    lda readyos_control
+-    sta dma_reu+2
+-    sta host_reu_bank            ; sentinel for missing/invalid DMA
+-    lda #<host_reu_bank
++    ldx readyos_token
++    beq .unavailable             ; token zero is the launcher
++    lda #<mapped_type
+     sta dma_c64
+-    lda #>host_reu_bank
++    lda #>mapped_type
+     sta dma_c64+1
+-    lda #0
+-    sta dma_len+1
+-    lda #1
+-    sta dma_len
+-    lda #$91
+-    jsr dma
+-    lda host_reu_bank
++    lda readyos_control
++    sta dma_reu+2
++    ldy #0
++    sty dma_len+1
++    iny
++    sty dma_len
++    txa
++    ldx #>readyos_map
++    jsr .read_record
+     cmp readyos_control
+     bcc .unavailable
+     beq .unavailable
+-    ; Confirm that this mapping references a snapshot bank, not a
+-    ; resource or another unallocated range.
++    pha
++    ldx #>readyos_types
++    jsr .read_record
++    tay
++    pla
++    cpy #readyos_app_state
++    bne .unavailable
++    sta host_reu_bank
++    lda #>readyos_tail
++    sta host_reu_page
+     clc
+-    adc #<readyos_types
++    rts
++.unavailable:
++    lda #err_reu
++    jmp fail
++
++; The token map and allocation-type table have the same low base byte.
++.read_record:
++    clc
++    adc #<readyos_map
+     sta dma_reu
+-    lda #>readyos_types
++    txa
+     adc #0
+     sta dma_reu+1
+-    lda #<mapped_type
+-    sta dma_c64
+-    lda #>mapped_type
+-    sta dma_c64+1
+     lda #0
+     sta mapped_type
+     lda #$91
+     jsr dma
+     lda mapped_type
+-    cmp #readyos_app_state
+-    bne .unavailable
+-    lda #>readyos_tail
+-    sta host_reu_page
+-    clc
+     rts
+-.unavailable:
+-    lda #err_reu
+-    jmp fail
++!if <readyos_map <> <readyos_types { !error "ReadyOS table offsets differ" }
+ 
+ host_source_drive:
+     ldx $c839
+diff --git a/src/readyos_high.asm b/src/readyos_high.asm
+index d90b727..610ab2f 100644
+--- a/src/readyos_high.asm
++++ b/src/readyos_high.asm
+@@ -5,30 +5,29 @@ suspend_host:
+     jsr park_library
+     jsr invalidate_run_providers
+     ; Repopulate the contiguous tool seeds before the host snapshots RAM.
+-    lda #>asm_abi_snapshot_ram
+-    ldy #>(host_high_stage+host_high_token_bytes+link_high_fragment+$ff-asm_abi_snapshot_ram)
+-    jsr stage_compiler_seeds
+-    lda #>asm_record_snapshot_ram
+-    ldy #>(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
+-    jsr stage_compiler_seeds
+     jsr stage_macro_control_seed
+     jsr stage_typed_parse_seed
+-    lda #>library_disk_ram
+-    ldy #>(library_disk_limit-library_disk_ram)
++    ldx #4
++.stage:
++    lda .pages,x
++    ldy .lengths,x
+     jsr stage_compiler_seeds
++    dex
++    bpl .stage
+     jmp host_leave
++.pages:
++    !byte >asm_abi_snapshot_ram,>asm_record_snapshot_ram,>library_disk_ram,>for_parser_ram,>compiler_high_ram
++.lengths:
++    !byte >(host_high_stage+host_high_token_bytes+link_high_fragment+$ff-asm_abi_snapshot_ram)
++    !byte >(asm_validate_snapshot_ram+asm_validate_token_bytes+link_validate_fragment-asm_record_snapshot_ram)
++    !byte >(library_disk_limit-library_disk_ram),>host_mid_bytes,>host_banked_bytes
+ 
+ ; After parking the library, its execution pages also carry tool seeds.
+ stage_compiler_seeds:
+     sta dma_c64+1
+     sec
+     sbc #$10
+-    jsr source_reu_setup
+-    lda host_reu_bank
+-    sta dma_reu+2
+-    sty dma_len+1
+-    lda #$91
+-    jmp dma
++    jmp fetch_snapshot_pages
+ 
+ ; Both cold boot and launcher resume have the packed seed in CPU scratch.
+ restore_high_helpers:
+diff --git a/src/readyos_library.asm b/src/readyos_library.asm
+index 16f6876..07acabf 100644
+--- a/src/readyos_library.asm
++++ b/src/readyos_library.asm
+@@ -1,18 +1,37 @@
+ ; The immutable short packets live in the ReadyOS snapshot. Restore
+ ; them through the candidate workspace after cold boot or launcher return.
++; Hide BASIC while restoring banked helper data with decoded backreferences.
+ restore_library_helpers:
++    lda $01
++    pha
++    and #$fe
++    sta $01
+     lda #((>host_library_packet_ram)-$10)
+     ldy #>(library_disk_limit-host_library_packet_ram)
+-    jsr .restore
++    jsr restore_snapshot_packet
+     lda #((>host_parse_packet_ram)-$10)
+     ldy #>(parse_helpers_end-host_parse_packet_ram)
+-.restore:
++    jsr restore_snapshot_packet
++    lda #>host_mid_reu
++    ldy #>host_mid_bytes
++    jsr restore_snapshot_packet
++    lda #>host_banked_reu
++    ldy #>host_banked_bytes
++    jsr restore_snapshot_packet
++    pla
++    sta $01
++    rts
++restore_snapshot_packet:
++    ldx #>load_stage
++    stx dma_c64+1
++    jsr fetch_snapshot_pages
++    jmp unpack_staged_block
++
++; A is the REU page. Y counts pages. The caller supplies the CPU page.
++fetch_snapshot_pages:
+     jsr source_reu_setup
+     lda host_reu_bank
+     sta dma_reu+2
+-    lda #>load_stage
+-    sta dma_c64+1
+     sty dma_len+1
+     lda #$91
+-    jsr dma
+-    jmp unpack_staged_block
++    jmp dma
+diff --git a/tests/native_asm_typed.py b/tests/native_asm_typed.py
+index b3e5758..460d4c3 100644
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -243,14 +243,46 @@ def pack_boot(raw, symbols):
+ 
+     def snapshot_packet(begin, end, destination, capacity, fragment=None):
+         code = raw[symbols[begin] - origin:symbols[end] - origin]
+-        wire = struct.pack("<H", symbols[destination]) + pack_block(code)
++        packet = snapshot_packet_data(code, symbols[destination], capacity, begin)
++        return packet + link_fragments.get(fragment, b"")
++
++    def snapshot_packet_data(code, target, capacity, name):
++        wire = struct.pack("<H", target) + pack_block(code)
+         size = symbols[capacity]
+         if len(wire) > size:
+-            raise ValueError(f"Packed {begin} needs {len(wire)} bytes, with {size} reserved")
++            raise ValueError(f"Packed {name} needs {len(wire)} bytes, with {size} reserved")
+         decoded, read_end = unpack_stream_block(wire, 2)
+         if decoded != code or read_end != len(wire):
+-            raise ValueError(f"Packed {begin} changes decoded bytes")
+-        return wire.ljust(size, b"\0") + link_fragments.get(fragment, b"")
++            raise ValueError(f"Packed {name} changes decoded bytes")
++        return wire.ljust(size, b"\0")
++
++    hosted = "host_mid_reu" in symbols
++    mid_seeds = set()
++    if hosted:
++        mid_ram = symbols["for_parser_ram"]
++        mid_size = symbols["host_mid_bytes"]
++        mid_image = bytearray(mid_size)
++        for begin, end, destination in (
++            ("seed_for_parser", "end_for_parser", "for_parser_ram"),
++            ("seed_array_reference", "end_array_reference", "array_reference_ram"),
++            ("seed_array_image", "end_array_image", "array_image_ram"),
++            ("seed_array_wide", "end_array_wide", "array_wide_ram"),
++        ):
++            mid_seeds.add(symbols[begin])
++            offset = symbols[destination] - mid_ram
++            code = raw[symbols[begin] - origin:symbols[end] - origin]
++            if not 0 <= offset <= offset + len(code) <= mid_size:
++                raise ValueError(f"{begin} leaves the banked mid-RAM snapshot")
++            mid_image[offset:offset + len(code)] = code
++        mid_packet = snapshot_packet_data(bytes(mid_image), mid_ram, "host_mid_token_bytes",
++                                          "ReadyOS mid-RAM helpers")
++        banked_size = symbols["host_banked_bytes"]
++        high_start = symbols["seed_compiler_high"] - origin
++        if banked_size >= symbols["compiler_high_size"]:
++            raise ValueError("The banked snapshot leaves no compiler-high tail for cold install")
++        banked_packet = snapshot_packet_data(raw[high_start:high_start + banked_size],
++                                             symbols["compiler_high_ram"],
++                                             "host_banked_token_bytes", "ReadyOS banked helpers")
+ 
+     cursor = stream
+     cpu_blocks = []
+@@ -274,7 +306,17 @@ def pack_boot(raw, symbols):
+                 if check_in_place(asm_typed_wire, asm_typed_stage, asm_typed_target) != asm_typed_code:
+                     raise ValueError("Typed assembly tool changes decoded bytes")
+                 asm_typed = checked_header(asm_typed_wire, symbols["asm_typed_token_bytes"],
+-                                          asm_typed_stage & 255)
++                                           asm_typed_stage & 255)
++                if hosted:
++                    mid_end = symbols["asm_typed_mid_bytes"]
++                    banked_end = mid_end + symbols["asm_typed_banked_bytes"]
++                    parse_end = banked_end + symbols["asm_typed_parse_bytes"]
++                    mid_seed = mid_packet + asm_typed[:mid_end]
++                    banked_seed = banked_packet + asm_typed[mid_end:banked_end]
++                    parse_asm = asm_typed[banked_end:parse_end]
++                    library_asm = asm_typed[parse_end:]
++                    if len(library_asm) != symbols["asm_typed_library_bytes"]:
++                        raise ValueError("ReadyOS fragments do not cover the typed assembler packet")
+                 seeds, placements, run_support_tail = pack_main_seed(data, start, symbols, raw[control_start:control_end],
+                                                    raw[typed_start:typed_end], link_fragments)
+                 if "host_high_seed_reu" in symbols:
+@@ -283,13 +325,13 @@ def pack_boot(raw, symbols):
+                                         "host_high_token_bytes", "high"),
+                         link_fragments["library"] +
+                         snapshot_packet("seed_library", "end_library_seed", "library_disk_ram",
+-                                        "host_library_token_bytes"),
++                                        "host_library_token_bytes") + library_asm,
+                     )
+                 else:
+                     seeds += (link_seed,)
+                 parse_begin = symbols["seed_typed_parse"] - origin
+-                parse_end = symbols["end_typed_parse"] - origin
+-                parse_code = raw[parse_begin:parse_end]
++                parse_stop = symbols["end_typed_parse"] - origin
++                parse_code = raw[parse_begin:parse_stop]
+                 parse_target = symbols["typed_parse_ram"]
+                 parse_input = symbols["typed_parse_packed_ram"]
+                 parse_wire = struct.pack("<H", parse_target) + pack_block(parse_code)
+@@ -313,15 +355,16 @@ def pack_boot(raw, symbols):
+                         raise ValueError("ReadyOS packed Parse snapshot prefix exceeds its two pages")
+                     packet = snapshot_packet("seed_parse_helpers", "end_parse_helpers",
+                                              "parse_helpers_ram", "host_parse_token_bytes")
+-                    seeds += (snapshot_prefix.ljust(offset, b"\0") + packet,)
++                    seeds += (snapshot_prefix.ljust(offset, b"\0") + packet + parse_asm,
++                              mid_seed, banked_seed)
+                 else:
+                     seeds += (
+                         run_support_tail,
+                         snapshot_packet("seed_library", "end_library_seed", "library_disk_ram",
+                                         "standalone_library_token_bytes"),
+                         reference_seed,
++                        asm_typed,
+                     )
+-                seeds += (asm_typed,)
+                 if len(seeds) != symbols["boot_direct_seeds"]:
+                     raise ValueError("Direct seed count differs from the bootstrap")
+                 for phase, (destination, offset, length) in placements.items():
+@@ -343,8 +386,11 @@ def pack_boot(raw, symbols):
+             continue                   # Both bootstrap paths install this packed seed.
+         if "host_parse_reu" in symbols and start == symbols["seed_parse_helpers"]:
+             continue
+-        if start == symbols.get("seed_app_high") and "host_high_seed_reu" in symbols:
++        if hosted and (start in mid_seeds or start == symbols["seed_app_high"]):
+             continue                   # Packed directly into the ReadyOS snapshot.
++        if hosted and start == symbols["seed_compiler_high"]:
++            target += banked_size
++            data = data[banked_size:]
+         end = target + len(data)
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))

@@ -1,0 +1,212 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPF,S"
++.name: !text "RPCMPG,S"
+ .end_name:
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -93,13 +93,42 @@
+     inx
+     cpx routine_local_count
+     bne .next
+-    +punctuation ';'
+-    jmp finish_local_group
++    jmp .maybe_initializer
+ .limit:
+     jmp limit
+ .elements: !byte 0
+ .size_bytes: !byte 0
+ .low_bias: !byte 0
++
++.maybe_initializer:
++    lda local_group_type
++    cmp #var_array|var_string|type_byte
++    bne .end
++    jsr peek
++    cmp #'='
++    bne .end
++    jsr prepare_frame_string_initializer
++.initialize:
++    txa
++    pha
++    ora #frame_string_slot
++    sta destination
++    lda #stmt_call
++    jsr add_statement
++    txa
++    pha
++    jsr parse_string_initializer_term
++    pla
++    tax
++    jsr finish_statement_terms
++    pla
++    tax
++    inx
++    cpx routine_local_count
++    bcc .initialize
++.end:
++    +punctuation ';'
++    jmp finish_local_group
+ 
+ !zone local_aggregate_operand
+ local_aggregate_operand:
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -577,7 +577,7 @@
+ comparison_disk_stage = window
+ comparison_disk_bytes = $1000
+ record_pointer_tool_reu = $a500
+-owned_record_stock_reu = $d560
++owned_record_stock_reu = $d550
+ record_pointer_disk_stage = comparison_disk_stage+comparison_stock_bytes
+ record_pointer_disk_bytes = $100
+ record_pointer_tool_ram = buffer_ram
+@@ -605,12 +605,12 @@
+ local_record_extra_bytes = $3c1
+ ; The Run comparison stock is now in the warm app-bank packet.
+ local_record_spare_reu = comparison_parse_reu
+-local_record_spare_bytes = $90
++local_record_spare_bytes = $b8
+ local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes+local_record_spare_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_record_stock_reu+record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_packed_disk_delta = >(local_record_stock_ram-local_record_stock_disk_stage)
+-record_stock_install_ram = local_record_stock_disk_stage+local_record_stock_bytes
++record_stock_install_ram = comparison_disk_stage+$440
+ comparison_keys_reu = $d400
+ host_provider_token_bytes = $29e
+ comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -498,3 +498,14 @@
+     sta statement_first,x
+     inc statement_count
+     rts
++
++finish_string_arguments:
++    lda #4
++    ldx current_term
++    jsr set_term_arity
++    lda #4*4+type_byte
++    sta actual_signature
++    jmp finish_reserved_call
++
++!if bare_pointer_calls = 0 { !source "src/stringparamheader.asm" }
++
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -40,4 +40,4 @@
+     !source "src/installcomparison.asm"
+ }
+ end_install_record_stock:
+-!if record_stock_install_ram+end_install_record_stock-seed_install_record_stock > comparison_disk_end-2 { !error "record installer overlaps packet checksum" }
++!if record_stock_install_ram+end_install_record_stock-seed_install_record_stock > record_pointer_disk_stage { !error "record installer overlaps compiler stock" }
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -446,7 +446,14 @@
+     !source "src/recorddispatch.asm"
+     !if public_array_callers & public_pointer_use {
+         ; These bytes back the packed public compiler after resident restore.
+-        !fill $10,0
++prepare_frame_string_initializer:
++    jsr bump
++    jsr parse_string_operand_literal
++    lda #array_string_copy
++    sta string_assignment_mode
++    ldx local_group_first
++    rts
++        !fill $10-(*-prepare_frame_string_initializer),0
+     }
+ host_resident_end:
+     !source "src/readyos_resident.asm"
+--- a/src/stringparse.asm
++++ b/src/stringparse.asm
+@@ -67,17 +67,9 @@
+     sta value+1
+     jsr array_literal_argument
+     jsr array_literal_argument
+-finish_string_arguments:
+-    lda #4
+-    ldx current_term
+-    jsr set_term_arity
+-    lda #4*4+type_byte
+-    sta actual_signature
+-    jmp finish_reserved_call
++    jmp finish_string_arguments
+ .byte:
+     jmp parse_length_byte
+-
+-!if bare_pointer_calls = 0 { !source "src/stringparamheader.asm" }
+ 
+ !zone lookup_string_target
+ lookup_string_target:
+@@ -142,7 +134,13 @@
+ +   rts
+ 
+ !zone parse_string_assignment_term
++parse_string_initializer_term:
++    sec
++    bcs .begin
+ parse_string_assignment_term:
++    clc
++.begin:
++    ror string_character_source
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -155,10 +153,13 @@
+     ldx #0
+     jmp save_term
+ .arguments:
++    bit string_character_source
++    bpl +
++    clc
++    bcc .source_ready
+++   lda #$ff
+     ldx destination
+-    lda #$ff
+-    cpx #max_vars
+-    bcs .capacity
++    bmi .capacity
+     lda array_span_by_var,x
+ .capacity:
+     sta array_span
+@@ -171,9 +172,8 @@
+     jmp .operand
+ .read:
+     jsr parse_string_assignment_source
+-    lda #0
+-    ror
+-    sta string_character_source
++.source_ready:
++    ror string_character_source
+     ldy #18*8                    ; Array.WriteXB
+     jsr reserve_array_key
+     tax
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -332,14 +332,16 @@
+         if len(record_tool) > record_entry_capacity:
+             raise ValueError("Raw record entry exceeds its packet slice")
+         record_image = record_tool.ljust(record_entry_capacity, b"\0") + packed_records
+-        if (parse_offset + len(packed_parse) > record_boundary
++        installer_offset = symbols["record_stock_install_ram"] - symbols["comparison_disk_stage"]
++        if (parse_offset + len(packed_parse) > installer_offset
++                or installer_offset + len(installer) > record_boundary
+                 or len(record_image) > record_capacity
+-                or record_boundary + record_capacity + len(installer) > size-2):
++                or record_boundary + record_capacity > size-2):
+             raise ValueError("Compiler tools leave their combined packet "
+                              f"(record stock {len(record_image)}/{record_capacity})")
+         stock = bytes(parse_offset) + packed_parse
+-        stock_image = bytearray(stock.ljust(record_boundary, b"\0")
+-                                + record_image.ljust(record_capacity, b"\0") + installer)
++        stock = stock.ljust(installer_offset, b"\0") + installer
++        stock_image = stock.ljust(record_boundary, b"\0") + record_image.ljust(record_capacity, b"\0")
+         comparison_file.extend(checked_header(stock_image, size, 0))
+     snapshot_seeds = set()
+ 

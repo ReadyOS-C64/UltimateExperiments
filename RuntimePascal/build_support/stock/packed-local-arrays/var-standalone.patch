@@ -1,0 +1,413 @@
+--- a/src/arraywide.asm
++++ b/src/arraywide.asm
+@@ -25,7 +25,7 @@
+     ldy #12
+     jsr read_word_arg
+     sta .last
+-    jmp classify_wide_bound
++    jmp classify_frame_array_bound
+ read_classified_wide_index:
+     cpx #2
+     bcs .range
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -121,6 +121,12 @@
+     lda #$90
+     ldx #phase_transfer_frame_strings
+     jsr transfer_phase_data
++!if hosted = 0 {
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_array_var
++    jsr transfer_phase_data
++}
+     ; Install the staged helper pages before the final record decode.
+     lda #>boot_upper_stage
+     ldy #>record_init_helpers_ram
+--- a/src/compilerunpack.asm
++++ b/src/compilerunpack.asm
+@@ -1,5 +1,5 @@
+ ; Put the token loop first to keep its branches on one page.
+-!source "src/unpack.asm"
++!if hosted { !source "src/unpack.asm" }
+ 
+ ; All packed phases use the compact decoder and the raw-cache handoff.
+ !zone compiler_unpack
+--- /dev/null
++++ b/src/framearrayvar.asm
+@@ -0,0 +1,71 @@
++; The shape holds the absolute stack offset of the low byte of item zero.
++; Packed frame words store their high byte one position below their low byte.
++!zone classify_frame_array_bound
++classify_frame_array_bound:
++    cpx #frame_array_bound
++    beq .array
++    cpx #frame_array_bound|array_element_bound
++    beq .array
++    jmp classify_wide_bound
++.array:
++    stx .kind
++    lda wide_array_mode
++    and #$3f
++    cmp #array_reference
++    bne .range
++    ldy wide_array_bound
++    lda wide_array_base
++    bit wide_array_mode
++    bvc .byte_span
++    cpy #max_packed_frame_bytes/2
++    bcs .range
++    tax
++    beq .range
++    dex
++    tya
++    asl
++    tay
++    iny
++    txa
++.byte_span:
++    cpy #max_packed_frame_bytes
++    bcs .range
++    jsr validate_frame_string_address
++    bcs .range
++    ldy #10
++    jsr read_word_arg
++    cpx #0
++    bne .range
++    cmp wide_array_bound
++    bcc .index
++    bne .range
++.index:
++    tay
++    lda wide_array_mode
++    asl
++    lda #0
++    ror
++    bit wide_array_mode
++    bvc +
++    ora #1
+++   sta wide_array_mode
++    lsr
++    tya
++    bcc +
++    asl
+++   clc
++    adc wide_array_base
++    ldy .kind
++    cpy #frame_array_bound
++    beq .access
++    bit wide_array_mode
++    bmi .range
++    ldy last_error
++    bne .range
++    ldx #frame_reference_tag
++    rts
++.access:
++    jmp access_frame_reference
++.range:
++    jmp wide_array_range_error
++.kind: !byte 0
+--- a/src/localarray.asm
++++ b/src/localarray.asm
+@@ -329,14 +329,33 @@
+ 
+ !zone parse_frame_string_actual
+ parse_frame_string_actual:
+-    cpy #signature_array|signature_string
+-    bne .bad
++    sty .expected
+     jsr lookup_routine_local
+     bcs .bad
+     cmp #var_array|var_string|type_byte
++    beq .string
++    cmp #var_array|type_byte
++    beq .byte
++    cmp #var_array|type_word
++    bne .bad
++    lda #packed_frame_word_array
++    ldy #signature_array|signature_array_word
++    bne .array
++.byte:
++    lda #packed_frame_byte_array
++    ldy #signature_array
++.array:
++    cpy .expected
++    bne .bad
++    ldy #frame_array_bound
++    jmp append_packed_shape
++.string:
++    ldy .expected
++    cpy #signature_array|signature_string
+     bne .bad
+     lda #0
+     ldy #frame_string_bound
+     jmp append_frame_string
+ .bad:
+     jmp syntax_at_name
++.expected: !byte 0
+--- a/src/localarrayemit.asm
++++ b/src/localarrayemit.asm
+@@ -48,10 +48,23 @@
+     beq emit_packed_frame_handle
+     cmp #array_reference|1
+     bcs .string
++    cmp #packed_frame_byte_array
++    bcs .array
+     lda term_low,x
+     jmp emit_frame_handle
+ .string:
+     and #$fe
++    bne .shape
++.array:
++    cmp #packed_frame_word_array
++    lda #array_reference
++    bcc +
++    ora #$40
+++   pha
++    lda #object_frame_array_var
++    jsr require_control_version
++    pla
++.shape:
+     pha
+     jsr packed_frame_offset
+     jsr emit_stack_address
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -255,6 +255,7 @@
+ signature_array_mask = signature_array|signature_array_word|signature_string
+ array_element_bound = $20       ; high-byte flag for a checked borrowed element
+ frame_string_bound = $89
++frame_array_bound = $8c
+ frame_array_swap_module = $8a
+ frame_array_swap_frame = $8b
+ frame_string_slot = $c0
+@@ -349,7 +350,8 @@
+ object_frame_string = object_packed_frame+2
+ object_frame_array_copy = object_frame_string+2
+ object_mixed_word_array_copy = object_frame_array_copy+2
+-object_typed_end = object_mixed_word_array_copy+2
++object_frame_array_var = object_mixed_word_array_copy+2
++object_typed_end = object_frame_array_var+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -677,6 +679,8 @@
+ routine_packed_bytes = routine_local_packed_count+max_routine_locals
+ packed_frame_reference = 3
+ packed_frame_length_term = 5
++packed_frame_byte_array = 7
++packed_frame_word_array = 9
+ branch_end = declaration_names
+ branch_return_tag = $f0
+ extern_keys = parse_metadata_ram+$123 ; typed aliases follow the assembly verification code
+@@ -932,7 +936,6 @@
+     !source "src/namedvariable.asm"
+     !source "src/pointervalue.asm"
+     !source "src/pointerassign.asm"
+-    !source "src/checksumseedloop.asm"
+     !source "src/arraywordcopy.asm"
+     !if * > $1000 { !error "standalone bootstrap and comparison code overlap the resident entry" }
+ }
+@@ -942,7 +945,6 @@
+ !source "src/resident.asm"
+ !source "src/compilerunpack.asm"
+ !if hosted = 0 {
+-    boot_resident_tail = *
+     ; These buffers are first used after the cold decoder finishes.
+ editor_find_length: !byte 0
+ editor_find_text: !fill 16,0
+@@ -1853,15 +1855,16 @@
+ !pseudopc cold_reclaim_ram {
+     !source "src/emitfailure.asm"
+ install_frame_run_tools:
+-    lda #$91
+     ldx #phase_transfer_frame_arena
++-   lda #$91
+     jsr transfer_phase_data
+-    lda #$91
+-    ldx #phase_transfer_frame_packed
+-    jsr transfer_phase_data
+-    lda #$91
+-    ldx #phase_transfer_frame_strings
+-    jmp transfer_phase_data
++    tya
++    tax
++    cpx #phase_transfer_frame_end
++    bcc -
++    rts
++
++    !source "src/checksumseedloop.asm"
+ 
+     !source "src/rewindname.asm"
+     !source "src/recordpointerparse.asm"
+@@ -1891,6 +1894,16 @@
+     !source "src/rowrecordcopy.asm"
+ }
+ end_local_record_tool:
++frame_array_var_ram = source_stage_extension
++frame_array_var_reu = asm_macro_text_reu+asm_macro_text_bytes
++seed_frame_array_var:
++!pseudopc frame_array_var_ram {
++    !source "src/framearrayvar.asm"
++}
++end_frame_array_var:
++frame_array_var_size = end_frame_array_var-seed_frame_array_var
++!if frame_array_var_size > $100 { !error "frame array access exceeds the Run staging page" }
++!if frame_array_var_reu+frame_array_var_size > asm_macro_map_reu { !error "frame array access overlaps diagnostic backing" }
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+ !if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "record compiler overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+@@ -1952,6 +1965,7 @@
+ !if hosted = 0 {
+ !word cold_reclaim_stage, seed_cold_reclaim, end_cold_reclaim-seed_cold_reclaim
+ !word local_record_tool_ram, seed_local_record_tool, local_record_tool_bytes
++!word frame_array_var_ram, seed_frame_array_var, frame_array_var_size
+ }
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -170,3 +170,10 @@
+     !word frame_string_pair_ram,frame_string_pair_reu
+     +phase_transfer_bank 0
+     !word frame_string_pair_bytes
++!if hosted = 0 {
++phase_transfer_frame_array_var = *-phase_transfer_descriptors
++    !word frame_array_var_ram,frame_array_var_reu
++    +phase_transfer_bank 1
++    !word frame_array_var_size
++phase_transfer_frame_end = *-phase_transfer_descriptors
++}
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -460,27 +460,6 @@
+     jmp dma_addresses
+ zero_byte: !byte 0
+ 
+-!if hosted { !source "src/linker.asm" }
+-!source "src/providers.asm"
+-!source "src/variables.asm"
+-!source "src/scan.asm"
+-!source "src/phasetransfer.asm"
+-!source "src/sourceswap.asm"
+-!source "src/pointers.asm"
+-!source "src/scanident.asm"
+-
+-!source "src/stateexports.asm"
+-!source "src/stringindex.asm"
+-!source "src/stringcompiler.asm"
+-!source "src/stringconcat.asm"
+-!source "src/stringreference.asm"
+-!source "src/updatesource.asm"
+-!source "src/branches.asm"
+-!source "src/relocations.asm"
+-!source "src/bodysummary.asm"
+-!source "src/importpack.asm"
+-!source "src/arithmetic.asm"
+-
+ fail:
+     sta last_error
+     sec
+@@ -525,3 +504,29 @@
+ overlay_offsets_hi: !byte 0,0,0,>tail_seed_reu,0,>shell_help_offset,>parse_scanner_offset
+ overlay_sizes_lo: !byte 0,0,0,<(end_runner-seed_runner),0,<shell_help_token_bytes,<scanner_token_bytes
+ overlay_sizes_hi: !byte 0,0,0,>(end_runner-seed_runner),0,>shell_help_token_bytes,>scanner_token_bytes
++
++!if hosted = 0 {
++    !source "src/unpack.asm"
++}
++!if hosted { !source "src/linker.asm" }
++!source "src/providers.asm"
++!source "src/variables.asm"
++!source "src/scan.asm"
++!source "src/phasetransfer.asm"
++!source "src/sourceswap.asm"
++!source "src/pointers.asm"
++!source "src/scanident.asm"
++
++!source "src/stateexports.asm"
++!source "src/stringindex.asm"
++; The cold reader and initial DMA parameters must remain in the raw prefix.
++!if hosted = 0 { boot_resident_tail = * }
++!source "src/stringcompiler.asm"
++!source "src/stringconcat.asm"
++!source "src/stringreference.asm"
++!source "src/updatesource.asm"
++!source "src/branches.asm"
++!source "src/relocations.asm"
++!source "src/bodysummary.asm"
++!source "src/importpack.asm"
++!source "src/arithmetic.asm"
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -141,8 +141,7 @@
+     jsr reset_source_buffer
+     ldx #<cleared
+     ldy #>cleared
+-    jsr say
+-    jmp shell_poll
++    bne .say_parked
+ reset_source_buffer:
+     lda #0
+     sta source
+@@ -158,9 +157,6 @@
+     sta source_diagnostic
+     sta source_paging_hint
+     rts
+-.park:
+-    jsr park_library
+-    jmp .park_message
+ .park_one:
+     jsr park_current
+     bcc +
+@@ -169,7 +165,8 @@
+     ldx #<parked_one
+     ldy #>parked_one
+     bne .say_parked
+-.park_message:
++.park:
++    jsr park_library
+     ldx #<parked
+     ldy #>parked
+ .say_parked:
+--- a/src/stringcompiler.asm
++++ b/src/stringcompiler.asm
+@@ -78,6 +78,7 @@
+ !zone append_frame_string
+ append_frame_string:
+     ora #array_reference|1
++append_packed_shape:
+     sta .shape+1
+     sty .bound+1
+     txa
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -241,7 +241,7 @@
+     def patch_word(field, index, value):
+         low = symbols[f"{field}_lo"] + index - origin
+         high = symbols[f"{field}_hi"] + index - origin
+-        if not (2 <= low < stream - origin and 2 <= high < stream - origin):
++        if not (2 <= low < resident_tail - origin and 2 <= high < resident_tail - origin):
+             raise ValueError(f"{field} table must be in the PRG prefix")
+         packed[low] = value & 0xff
+         packed[high] = value >> 8
+@@ -461,7 +461,7 @@
+         if not hosted and start == symbols.get("seed_array_reference"):
+             late_array.append((target, data))
+             continue
+-        if start == symbols.get("seed_local_record_tool"):
++        if start in (symbols.get("seed_local_record_tool"), symbols.get("seed_frame_array_var")):
+             continue
+         if start == symbols.get("seed_cold_reclaim"):
+             cold_reclaim.append((target, data))
+@@ -496,6 +496,10 @@
+     if resident_tail < stream:
+         deferred.append((resident_tail, raw[resident_tail - origin:stream - origin]))
+     deferred.extend(late_flow + [frame, packed_frame, frame_string_pair])
++    if "seed_frame_array_var" in symbols:
++        begin = symbols["seed_frame_array_var"] - origin
++        end = symbols["end_frame_array_var"] - origin
++        deferred.append((symbols["frame_array_var_ram"], raw[begin:end]))
+     for target, data in deferred:
+         block = struct.pack("<H", target) + pack_block(data)
+         if unpack_stream_block(block, 2) != (data, len(block)):

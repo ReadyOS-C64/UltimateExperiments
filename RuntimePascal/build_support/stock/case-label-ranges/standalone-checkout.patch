@@ -1,0 +1,71 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -23,8 +23,9 @@
+ !source "src/usedlookup.asm"
+ window_pages = $10
++standalone_case_ranges = 1
+ max_modules = 8
+ max_exports = 4
+ ; Immutable phase and provider seeds share one packed REU region.
+-cache_first_page = $25
++cache_first_page = $26
+ cache_extension_pages = 4
+ cache_extension_halves = 2*cache_extension_pages
+@@ -494,5 +495,5 @@
+ compiler_cache_end = lookup_cache_reu+$200
+ ; Align eight private pages so the slot number can select a page with OR.
+-cache_overflow_reu = (compiler_cache_end+$800) & $f800
++cache_overflow_reu = (compiler_cache_end+$7ff) & $f800
+ source_extension_reu = cache_overflow_reu+max_modules*$100
+ source_reu_end = source_extension_reu+source_extension_pages*$100
+@@ -529,5 +530,5 @@
+ scanner_seed_reclaim = $58*(1-hosted)
+ scanner_token_bytes = $34f-scanner_seed_reclaim
+-phase_token_budget = $21f4-scanner_seed_reclaim+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
++phase_token_budget = $220c-scanner_seed_reclaim+2*bare_pointer_calls+9+run_support_head_bytes-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $20b
+@@ -1099,4 +1100,5 @@
+     }
+     !source "src/qualifiedparse.asm"
++    !source "src/case-range-compare.asm"
+ }
+ end_parser:
+@@ -1244,4 +1246,5 @@
+     !source "src/booleanliteral.asm"
+     !source "src/recordshape.asm"
++    !source "src/caseintervals.asm"
+ }
+ end_parse_scanner:
+@@ -1257,7 +1260,8 @@
+ asm_encoder_size = end_asm_encoder-seed_asm_encoder
+ parse_scanner_offset = seed_parse_scanner-seed_editor-phase_seed_delta-asm_header_size-asm_guard_size-asm_validate_size-asm_encoder_size-asm_opcode_seed_delta-asm_layout_size-asm_abi_size-asm_owned_size-asm_pointer_size-asm_record_size-asm_macro_size-asm_macro_map_size
+-scanner_packed_end = call_names+$100 ; call records are still empty when Parse enters
+-scanner_packed_ram = scanner_packed_end-scanner_token_bytes
+-compiler_seed_delta = phase_seed_delta+asm_header_size+asm_guard_size+asm_validate_size+asm_encoder_size+asm_opcode_seed_delta+asm_layout_size+asm_abi_size+asm_owned_size+asm_pointer_size+asm_record_size+asm_macro_size+asm_macro_map_size+parse_scanner_size+parse_lookup_size-scanner_token_bytes
++scanner_stock_bytes = scanner_token_bytes+$70
++scanner_packed_end = call_names+$200 ; call records are still empty when Parse enters
++scanner_packed_ram = scanner_packed_end-scanner_stock_bytes
++compiler_seed_delta = phase_seed_delta+asm_header_size+asm_guard_size+asm_validate_size+asm_encoder_size+asm_opcode_seed_delta+asm_layout_size+asm_abi_size+asm_owned_size+asm_pointer_size+asm_record_size+asm_macro_size+asm_macro_map_size+parse_scanner_size+parse_lookup_size-scanner_stock_bytes
+ !if scanner_packed_ram < parse_scanner_ram { !error "packed scanner overlaps the candidate header" }
+ !if scanner_packed_end > compiler_key_ram { !error "packed scanner overlaps the key codec" }
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -507,6 +507,6 @@
+ overlay_offsets_lo: !byte 0,0,0,<tail_seed_reu,0,<shell_help_offset,<parse_scanner_offset
+ overlay_offsets_hi: !byte 0,0,0,>tail_seed_reu,0,>shell_help_offset,>parse_scanner_offset
+-overlay_sizes_lo: !byte 0,0,0,<(end_runner-seed_runner),0,<shell_help_token_bytes,<scanner_token_bytes
+-overlay_sizes_hi: !byte 0,0,0,>(end_runner-seed_runner),0,>shell_help_token_bytes,>scanner_token_bytes
++overlay_sizes_lo: !byte 0,0,0,<(end_runner-seed_runner),0,<shell_help_token_bytes,<scanner_stock_bytes
++overlay_sizes_hi: !byte 0,0,0,>(end_runner-seed_runner),0,>shell_help_token_bytes,>scanner_stock_bytes
+ 
+ !if hosted = 0 {
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -75,5 +75,5 @@
+         stream_size = sum(len(block) for _, _, block in encoded)
+         if fixed:
+-            capacity = symbols[f"{phase}_token_bytes"]
++            capacity = symbols["scanner_stock_bytes" if phase == "scanner" else f"{phase}_token_bytes"]
+             stage = symbols[f"{phase}_packed_ram"]
+         else:

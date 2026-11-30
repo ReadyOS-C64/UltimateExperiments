@@ -1,0 +1,620 @@
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -17,7 +17,9 @@
+     bcs .variable
+     jsr record_parameter_width
+-    bcc .known
++    bcs .word
++    rts
+ .word:
+     lda #type_word
+-    bne .known
++    clc
++    rts
+ .variable:
+@@ -36,5 +37,9 @@
+     bcc .variable_found
+     jsr lookup_constant
++    bcc +
++    jsr implicit_result_type
++    bcc .saved_result_width
+     bcs .call_width
+++
+     bpl .unknown
+     lda #type_boolean
+@@ -78,6 +84,8 @@
+     jmp compile_return_type
+ }
++.saved_result_width:
++    jsr saved_result_width
+ .known:
+     clc
+     rts
+ .unknown:
+--- a/src/emitflow.asm
++++ b/src/emitflow.asm
+@@ -21,4 +21,6 @@
+     cmp #stmt_result
+     beq .result
++    cmp #stmt_saved_result
++    beq .save_result
+     cmp #stmt_return
+     beq .exit
+@@ -64,9 +66,12 @@
+ .advance:
+     inc emit_stmt
+-    bne .next
++    jmp .next
+ .done:
+     rts
+ .exit:
+     jsr emit_selected_frame_return
++    jmp .advance
++.save_result:
++    jsr emit_saved_result_store
+     jmp .advance
+ .span:
+--- a/src/emitlocals.asm
++++ b/src/emitlocals.asm
+@@ -22,4 +22,6 @@
+     lda #$60
+     jsr put
++    jsr declared_local_bytes
++    beq .result
+     lda body_index
+     asl
+@@ -40,9 +42,11 @@
+     inx
+     dec argument_stack
+-    beq .done
++    beq .result
+     lda body_local_initials,x
+     cmp body_local_initials-1,x
+     bne .load
+     beq .push
++.result:
++    jmp emit_result_initializer
+ .done:
+     rts
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -3,4 +3,6 @@
+ !zone emit_overlay
+ emit_canonical:
++    jmp emit_with_saved_result
++emit_candidate_with_result:
+     tsx
+     stx emit_sp
+@@ -95,4 +97,5 @@
+     lda code_page
+     sta body_return_page,x
++    jsr emit_saved_result_load
+     jsr emit_selected_frame_return
+     bit term_paging
+@@ -737,30 +740,4 @@
+     rts
+ 
+-; A plus the temporary push count identifies the high byte of the word.
+-; The generated TAX wraps the index before any access to page one.
+-parameter_stack_offset:
+-    bmi .frame
+-    eor #$ff
+-    sec
+-    adc emit_arity
+-    asl
+-    adc #1
+-    adc argument_stack
+-    sta parameter_offset
+-    rts
+-
+-.frame:
+-    and #max_routine_locals-1
+-    eor #$ff
+-    sec
+-    adc emit_local_count
+-    asl
+-    sec
+-    sbc #1
+-    clc
+-    adc argument_stack
+-    sta parameter_offset
+-    rts
+-
+ math_stack_operand:
+     lda #$7d                     ; ADC or SBC $0100,X
+@@ -850,6 +827,5 @@
+ prepare_emit_frame:
+     ldx body_index
+-    lda body_local_counts,x
+-    sta emit_local_count
++    jsr prepare_result_frame
+     lda body_types,x
+     and #signature_type_mask
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -24,8 +24,9 @@
+ window_pages = $10
+ standalone_case_ranges = 1
++standalone_saved_results = 1
+ max_modules = 8
+ max_exports = 4
+ ; Immutable phase and provider seeds share one packed REU region.
+-cache_first_page = $26
++cache_first_page = $27
+ cache_extension_pages = 4
+ cache_extension_halves = 2*cache_extension_pages
+@@ -489,5 +490,5 @@
+ emit_cache_reu = parse_helpers_reu+parse_helpers_end-parse_helpers_ram
+ parse_cache_reu = emit_cache_reu+$1100
+-edit_cache_reu = parse_cache_reu+$1100
++edit_cache_reu = parse_cache_reu+$1000
+ disk_cache_reu = edit_cache_reu+$700
+ scanner_cache_reu = disk_cache_reu+$600
+@@ -780,4 +781,7 @@
+ stmt_call = 10
+ stmt_return = 11
++stmt_saved_result = stmt_return+1
++saved_result_frame = $80
++local_result_id = local_stack_tag|$10
+ stmt_boolean_atom = $20        ; implicit test of a Boolean operand
+ stmt_kind_mask = $1f
+@@ -1261,4 +1265,4 @@
+ asm_encoder_size = end_asm_encoder-seed_asm_encoder
+ parse_scanner_offset = seed_parse_scanner-seed_editor-phase_seed_delta-asm_header_size-asm_guard_size-asm_validate_size-asm_encoder_size-asm_opcode_seed_delta-asm_layout_size-asm_abi_size-asm_owned_size-asm_pointer_size-asm_record_size-asm_macro_size-asm_macro_map_size
+-scanner_stock_bytes = scanner_token_bytes+$70
++scanner_stock_bytes = scanner_token_bytes+$50
+ scanner_packed_end = call_names+$200 ; call records are still empty when Parse enters
+@@ -1425,4 +1429,53 @@
+ far_counter_reu = seed_far_counter-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
+ main_seed_size = end_provider_code-seed_editor-compiler_seed_delta-heap_seed_delta-buffer_seed_delta-run_support_delta-shell_help_delta
++saved_result_parse_reu = main_seed_size
++saved_result_stock_pages = schema_loan_pages+2
++saved_result_boot_ram = schema_signature_stage+saved_result_stock_pages*$100
++saved_result_boot_bytes = cache_first_page*$100-saved_result_parse_reu
++saved_result_emit_reu = asm_macro_map_seed_reu+asm_macro_map_token_bytes
++saved_result_emit_capacity = asm_macro_control_reu-saved_result_emit_reu
++saved_result_emit_boot_ram = saved_result_boot_ram+$200
++saved_result_parse_ram = $c800
++saved_result_emit_ram = indexed_parse_ram
++saved_result_swap = indexed_emit_ram+$10b
++saved_result_prepare_dma = saved_result_swap+8
++saved_result_dma_table = saved_result_swap+23
++saved_result_parse_limit = saved_result_swap
++saved_result_emit_limit = indexed_parse_limit
++implicit_result_type = saved_result_parse_ram+25
++mark_saved_result = saved_result_parse_ram+69
++parse_result_tail = saved_result_parse_ram+81
++saved_result_or_constant = saved_result_parse_ram+136
++unshadowed_exit = saved_result_parse_ram+215
++result_statement_start = saved_result_parse_ram
++parse_saved_pointer_result = saved_result_parse_ram+252
++prepare_saved_pointer = saved_result_parse_ram+189
++load_saved_result_operand = saved_result_parse_ram+166
++saved_result_record_ram = indexed_parse_ram+$107
++saved_result_record_limit = catalog_native_link_ram
++saved_result_width = saved_result_record_ram
++parse_saved_record_field = saved_result_record_ram+13
++parse_saved_record_lvalue = saved_result_record_ram+26
++probe_saved_pointer_equation = saved_result_record_ram+35
++match_saved_pointer_value = saved_result_record_ram+58
++find_saved_scalar_pointer = saved_result_parse_ram+320
++dispatch_saved_pointer_lvalue = saved_result_parse_ram+289
++find_saved_pointer_type = saved_result_parse_ram+334
++parse_saved_pointer_equation = saved_result_parse_ram+344
++prepare_result_frame = saved_result_emit_ram
++emit_saved_result_load = saved_result_emit_ram+3
++emit_saved_result_store = saved_result_emit_ram+6
++declared_local_bytes = saved_result_emit_ram+9
++emit_result_initializer = saved_result_emit_ram+12
++parameter_stack_offset = saved_result_emit_ram+15
++emit_result_slot = saved_result_emit_ram+18
++lookup_public_saved_pointer_type = saved_result_parse_ram+1
++append_saved_pointer_argument = parse_retained_scalar_argument+30
++lookup_bare_saved_pointer_type = saved_result_parse_ram+9
++parse_published_record_result_value = record_implicit_ram+$cd
++borrowed_record_comparison = saved_result_parse_ram+$18f
++parse_retained_scalar_argument = saved_result_parse_ram+417
++parse_retained_record_argument = saved_result_parse_ram+455
++saved_result_borrowed_operand = saved_result_emit_ram+153
+ heap_seed_offset = seed_heap_code-seed_editor-compiler_seed_delta
+ buffer_seed_offset = seed_buffer_code-seed_editor-compiler_seed_delta-heap_seed_delta
+@@ -1654,4 +1677,5 @@
+     !source "src/parseflow.asm"
+     !source "src/parseexit.asm"
++    !source "src/saved-result-phase-entries.asm"
+     !source "src/extensionplacement.asm"
+     !source "src/booleanconstants.asm"
+--- a/src/signatureboot.asm
++++ b/src/signatureboot.asm
+@@ -53,7 +53,7 @@
+     bne .status
+     inc .store+2
+     lda .store+2
+-    cmp #>(schema_tool_ram+(schema_loan_pages+schema_tail_pages)*$100)
++    cmp #>saved_result_boot_ram
+     beq .last
+ .status:
+     jsr $ffb7
+@@ -71,7 +71,9 @@
+     sta dma_c64
+     lda #>schema_signature_stage
+     sta dma_c64+1
+-    jsr unpack_staged_block
++    lda #3
++    jsr unpack_staged
++    jsr install_saved_result_stock
+     lda #>schema_tool_reu
+     jsr source_reu_setup
+     inc dma_reu+2
+@@ -125,3 +127,18 @@
+ .name_end:
+ .message:
+     !text 13,"BAD RPSLINK",13,0
++
++; The compiler descriptors already carry the physical REU banks and sizes.
++install_saved_result_stock:
++    ldx #0
++    jsr saved_result_prepare_dma
++    lda #>saved_result_boot_ram
++    sta dma_c64+1
++    lda #$90
++    jsr dma
++    ldx #7
++    jsr saved_result_prepare_dma
++    lda #>saved_result_emit_boot_ram
++    sta dma_c64+1
++    lda #$90
++    jmp dma
+--- a/src/parseexit.asm
++++ b/src/parseexit.asm
+@@ -1,24 +1,2 @@
+-; Exit is intrinsic when a visible routine or alias does not claim the name.
+-!zone unshadowed_exit
+-unshadowed_exit:
+-    ldx #4
+--   lda ident,x
+-    cmp .name,x
+-    bne .ordinary
+-    dex
+-    bpl -
+-    jsr lookup_routine
+-    bcc .ordinary
+-    jsr lookup_external
+-    bcc .ordinary
+-    jsr lookup_used_routine
+-    bcc .ordinary
+-    clc
+-    rts
+-.ordinary:
+-    sec
+-    rts
+-.name: !text "exit",0
+-
+ !zone parse_exit
+ parse_exit:
+@@ -35,6 +13,6 @@
+     txa
+     pha
+ !if pointer_results {
+-    jsr parse_result_expression
++    jsr parse_saved_pointer_result
+ } else {
+     jsr parse_expression
+@@ -61,5 +39,6 @@
+     rts
+ 
+-; An END without a trailing result assignment must be unreachable.
++; Traverse only paths still needing a result. Assignment or return
++; satisfies that path. A normal END must be unreachable for the others.
+ ; An unvisited statement has $ff in Emit's idle branch lane. A scheduled
+ ; statement links to the previous stack head, and retains that non-$ff
+@@ -90,4 +69,6 @@
+     lda statement_kind,x
+     cmp #stmt_return
++    beq .next
++    cmp #stmt_saved_result
+     beq .next
+     cmp #stmt_call
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -1,4 +1,3 @@
+ ; Flat statement records carry expression ranges and symbolic jump targets.
+-; Only the outer body may end with the function-result assignment.
+ 
+ ; A concatenation is a contiguous series of calls. Only its last call
+@@ -69,6 +68,8 @@
+     +try_kw key_end
+     bcc .check_exits
+-    jsr parse_statement
+-    cmp #stmt_result
++    lda statement_count
++    sta result_statement_start
++    jsr parse_statement
++    cmp #stmt_saved_result
+     beq .result
+     +try_kw key_end
+@@ -79,11 +80,8 @@
+     jmp verify_function_exit
+ .result:
+-    jsr peek
+-    cmp #';'
+-    bne +
+-    jsr bump
+-+   +kw key_end
++    jmp parse_result_tail
+ .closed:
+     rts
++parse_result_next = .function_next
+ 
+ !zone parse_statement
+@@ -217,20 +215,12 @@
+     beq .target
+ .result:
++    jsr implicit_result_type
++    bcc +
++    jmp syntax
+++   sta expression_type
+     lda nesting
+     beq +
+-.bad:
+-    jmp syntax
+-+
+-    lda body_type
+-    cmp #type_procedure
+-    beq .bad
+-    jsr lookup_routine
+-    bcs .bad
+-    lda lookup_index
+-    cmp active_body
+-    bne .bad
+-    lda body_type
+-    sta expression_type
+-    lda #stmt_result
++    jsr mark_saved_result
+++   lda #stmt_saved_result
+ .target:
+ local_record_assignment_target:
+@@ -245,6 +235,6 @@
+     pha
+     jsr expect_assignment
+ !if pointer_results {
+-    jsr parse_result_expression
++    jsr parse_saved_pointer_result
+ } else {
+     jsr parse_expression
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -43,12 +43,8 @@
+     jsr mark_frame_pointer
+     bne .record
+ .unit:
+-    jsr lookup_unit_variable
+-!if pointer_postfix {
+-    bcs .call_target
+-} else {
+-    bcs .invalid
+-}
++    jmp dispatch_saved_pointer_lvalue
++saved_pointer_unit_lvalue = *
+     lda var_kinds,x
+     cmp #var_record_pointer
+     bne +
+@@ -63,13 +59,16 @@
+     lda var_kinds,x
+     and #signature_type_mask
+ .store:
++pointer_operation = .operation
++pointer_scalar_store = *
+     bit .operation
+     bmi .mode
+     jsr match_pointer_type
+ .mode:
+     ora .operation
+     jsr pointer_operand
+ .save:
++saved_pointer_lvalue_finish = *
+     ldx #0
+     jmp save_term
+ .scalar_reference:
+@@ -84,6 +81,7 @@
+     jmp .save
+ !if pointer_postfix {
+ .call_target:
++saved_pointer_call_lvalue = *
+ !if public_pointer_var_calls {
+     jsr lookup_routine
+     bcc .declared
+@@ -231,9 +229,12 @@
+ }
+     eor #pointer_frame_tag|local_stack_tag
+ +
++.append_handle:
+     jsr append_pointer_handle
+     jmp single_term_argument
+ .borrowed_argument:
++    cmp #local_result_id
++    beq .append_handle
+     and #$7f
+     tax
+     lda #0
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -2,5 +2,5 @@
+ ; and defines each public routine. Arithmetic operates on same-type terms.
+ !zone parse_overlay
+-    jmp parse
++    jmp parse_with_saved_result
+ ; The final letter of each keyword carries bit 7.
+ keywords:
+@@ -849,8 +849,7 @@
+     jmp record_parameter_operand
+ .constant:
+-    jsr lookup_constant
+-    bcs .routine
+-    jmp expression_constant
++    jmp saved_result_or_constant
+ .routine:
++named_call_fallback:
+     jsr lookup_routine
+     bcs .external
+--- a/src/termarchive.asm
++++ b/src/termarchive.asm
+@@ -24,5 +24,5 @@
+ +
+     sta term_paging
+-    jmp parse
++    jmp parse_with_saved_result
+ .limit:
+     lda #err_limit
+--- a/src/recordparametergate.asm
++++ b/src/recordparametergate.asm
+@@ -50,7 +50,8 @@
+     sec
+     rts
+ .nil:
+-    jsr rewind_name
++    jsr probe_saved_pointer_equation
++    bcc .hit
+     +try_kw key_nil
+     bcs .miss
+     jsr lookup_constant
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -61,20 +61,10 @@
+     bne .owned
+-    bit pointer_comparison
+-    bpl .owned
+-    jsr lookup_public_pointer_result
+-    bcs .plain
+-    ldx pointer_comparison
+-    cpx #$81
+-    beq .mixed
+-    ldx #$82
+-    stx pointer_comparison
+-    jmp parse_borrowed_pointer_operand
++    jmp parse_saved_pointer_equation
+ .plain:
++saved_pointer_equation_default = *
+     lda #0
+ .owned:
+     pha
+     jsr check_owned_comparison
+     jmp parse_owned_pointer_value
+-.mixed:
+-    jmp pointer_syntax
+ 
+--- a/src/appendpointerhandle.asm
++++ b/src/appendpointerhandle.asm
+@@ -1,5 +1,11 @@
+ !zone append_pointer_handle
+ append_pointer_handle:
++    cmp #local_result_id
++    bne +
++    ldy record_offset
++    bne .projection
++    beq .plain
+++
+     cmp #local_stack_tag
+     bcs .frame
+     cmp #pointer_record_parameter_tag
+--- a/src/borrowingemit.asm
++++ b/src/borrowingemit.asm
+@@ -6,13 +6,13 @@
+     beq .ordinary
+-    lda term_low,x
+-    and #$f8
+-    cmp #pointer_record_parameter_tag
++    jsr saved_result_borrowed_operand
+     bne .ordinary
+     lda body_index
+     cmp m_exports
+     bcs .ordinary
+     lda expression_stack
+     sta argument_stack
+     lda term_low,x
++    bmi +
+     and #7
+++
+     jsr load_parameter
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -298,8 +298,6 @@
+ .owned:
+ !if public_pointer_use {
+-    jsr lookup_public_pointer_result
+-    bcs +
+-    jmp public_pointer_argument
+-+
++    jmp parse_retained_scalar_argument
++parse_owned_argument_fallback = *
+ }
+     jsr rewind_name
+--- a/src/recordactualresult.asm
++++ b/src/recordactualresult.asm
+@@ -26,6 +26,9 @@
+     jsr parse_pointer_term
+     dec public_record_forward
++.done:
+     rts
+ .unshadowed:
++    jsr parse_retained_record_argument
++    bcc .done
+     jsr lookup_routine_local
+     bcc .rewind
+--- a/src/recordpublicstandalone.asm
++++ b/src/recordpublicstandalone.asm
+@@ -13,5 +13,5 @@
+     cpy m_exports
+     bcs .allowed
+-    jmp pointer_syntax
++    jmp borrowed_record_comparison
+ .allowed:
+     jmp check_owned_comparison
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -2102,5 +2102,5 @@
+ tag_local_record_projection = record_public_ram+18
+ parse_record_call_by_row = record_public_ram+21
+-lookup_published_record_alias = record_implicit_ram+$1ea
++lookup_published_record_alias = record_implicit_ram+$1ed
+ record_result_row = record_external_select_ram+$f9
+ !if parse_source_arena+source_extension_pages*$100 > record_external_select_ram { !error "private result parser overlaps the source arena" }
+--- a/src/publicpointeruse.asm
++++ b/src/publicpointeruse.asm
+@@ -22,5 +22,10 @@
+ .result:
+ !if bare_pointer_calls {
++    jsr find_record_result_row
++    bcc .nominal
+     jmp pointer_result_type
++.nominal:
++    lda #pointer_result_record
++    rts
+ } else {
+     jsr compile_return_type
+--- a/src/recordimplicitseed.asm
++++ b/src/recordimplicitseed.asm
+@@ -54,7 +54,13 @@
+     lda current_term
+     pha
+-    txa
+-    pha
+     jsr reserve_term
++    jsr parse_published_record_result_value_impl
++    ldx #0
++    jmp save_term
++
++parse_published_record_result_value_impl:
++    !if parse_published_record_result_value <> * { !error "nominal result value entry moved" }
++    txa
++    pha
+     jsr record_result_identity
+     jsr check_record_type_id
+@@ -81,6 +87,5 @@
+     sta expression_type
+     tya
+-    ldx #0
+-    jmp save_term
++    rts
+ 
+ 

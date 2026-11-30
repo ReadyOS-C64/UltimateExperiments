@@ -1,0 +1,557 @@
+diff --git a/src/asmowned.asm b/src/asmowned.asm
+index 0931411..22a25c8 100644
+--- a/src/asmowned.asm
++++ b/src/asmowned.asm
+@@ -187,15 +187,7 @@ abi_element_handle:
+     lda #array_element_address
+     jsr abi_push_owned_mode
+     jsr abi_push_owned_bound
+-abi_push_address_index:
+-    jsr asm_step                  ; consume the opening bracket
+-    jsr abi_read_scalar_operand
+-    jsr asm_space
+-    cmp #']'
+-    beq +
+-    jmp abi_bad_owned
+-+   jsr asm_step
+-    jmp abi_call_capture          ; returns the private logical handle
++    jmp abi_push_address_index
+ 
+ abi_push_owned_mode:
+     sta .mode+1
+diff --git a/src/asmreference.asm b/src/asmreference.asm
+index 411cd4d..581823b 100644
+--- a/src/asmreference.asm
++++ b/src/asmreference.asm
+@@ -35,7 +35,12 @@ abi_read_reference:
+     pha
+     jsr asm_space
+     cmp #'^'
++    beq .dereference
++    cmp #'['
+     bne .plain
++    pla
++    jmp abi_borrowed_element_kind
++.dereference:
+     jsr load_asm_owned
+     pla
+     jmp abi_dereference_kind
+@@ -75,6 +80,7 @@ abi_read_reference:
+ 
+ abi_push_reference:
+     jsr abi_load_reference_word
++abi_push_loaded_reference:
+     jsr abi_push_register_word
+     jsr abi_add_word_depth
+     lda abi_source_reference_words
+@@ -111,21 +117,6 @@ abi_set_pointer:
+     jsr load_asm_pointer
+     jmp abi_assign_pointer
+ 
+-abi_local_scalar_kind:
+-    lda abi_local_types,x
+-    bpl +
+-    lda #0
+-+   eor #3
+-    rts
+-
+-abi_record_local_pointer:
+-    txa
+-    ora #$10
+-    tax
+-    tya
+-    ldy #1
+-    jmp abi_record_owned
+-
+ abi_find_unit_reference:
+     txa
+     pha
+@@ -155,6 +146,8 @@ abi_reference_slot: !byte 0
+ ; a scalar zero and from the two-word aggregate descriptors.
+ abi_nil_kind = $80
+ abi_checked_pointer = $80     ; tagged pointer signature is distinct from literal nil
++abi_array_element = $08       ; slot flag, above the six physical parameter words
++!if max_args*2 > abi_array_element { !error "borrowed element flag overlaps physical ABI slots" }
+ !zone abi_match_reference
+ abi_match_reference:
+     cmp #abi_nil_kind
+diff --git a/src/asmtypedcall.asm b/src/asmtypedcall.asm
+index b1fbbf8..fe2386b 100644
+--- a/src/asmtypedcall.asm
++++ b/src/asmtypedcall.asm
+@@ -179,7 +179,11 @@ abi_read_owned_reference:
+     jsr abi_local_scalar_kind
+     jmp abi_record_frame_local
+ .pointer:
+-    jmp abi_record_local_pointer
++    txa
++    ora #$10
++    tax
++    tya
++    bne .one
+ .nil:
+     ldx #$ff
+     lda #abi_nil_kind
+@@ -188,10 +192,19 @@ abi_read_owned_reference:
+     jmp abi_call_error
+ .load:
+     jmp abi_find_unit_reference
++abi_local_scalar_kind:
++    lda abi_local_types,x
++    bpl +
++    lda #0
+++   eor #3
++    rts
++
+ abi_load_reference_word:
+     ldx abi_source_reference
+     lda abi_reference_slot
+     bmi .owned
++    cmp #abi_array_element
++    bcs abi_borrowed_element_handle
+     cpx #abi_checked_pointer|signature_pointer
+     bcs .other
+     jmp abi_load_word
+@@ -224,3 +237,53 @@ abi_load_reference_word:
+     ora #1
+     jsr abi_push_literal_word
+     jmp abi_call_capture
++
++
++!zone abi_borrowed_element
++abi_borrowed_element_kind:
++    bit abi_reference_slot
++    bmi .done                    ; the owned tool already classified its selector
++    tax
++    and #$ff-signature_array_word
++    cmp #signature_array
++    bne .bad
++    lda #1
++    sta abi_source_reference_words
++    lda abi_reference_slot
++    ora #abi_array_element
++    sta abi_reference_slot
++    cpx #signature_array|signature_array_word
++    lda #typed_argument_var_byte
++    bcc +
++    lda #typed_argument_var_word
+++
++.done:
++    tay
++    rts
++.bad:
++    jmp abi_call_error
++
++abi_borrowed_element_handle:
++    and #abi_array_element-1
++    jsr abi_load_word
++    jsr abi_push_loaded_reference
++    lda abi_reference_slot
++    and #abi_array_element-1
++    clc
++    adc #1
++    jsr abi_load_word
++    lda #array_element_bound
++    ldy scratch_offset
++    jsr emit_reference_mask
++    sty scratch_offset
++    jsr abi_push_loaded_reference
++
++abi_push_address_index:
++    jsr asm_step                  ; consume the opening bracket
++    jsr abi_read_scalar_operand
++    jsr asm_space
++    cmp #']'
++    beq +
++    jmp abi_call_error
+++   jsr asm_step
++    jmp abi_call_capture          ; returns the private logical handle
+diff --git a/src/emitter.asm b/src/emitter.asm
+index 21d3046..534e513 100644
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -359,6 +359,161 @@ load_widened_operand:
+     lda #0
+     jmp put
+ 
++; Native assembly reuses the common lowering helpers after this prefix.
++; Keep the Pascal-only argument and parameter expression emitters before them.
++!zone emit_arguments
++emit_arguments:
++    ldx emit_term_index
++    lda term_attributes,x
++    and #term_arity_mask
++    sta emitted_args
++    bne .save
++    rts
++.save:
++    lda expr_end
++    pha
++    lda emit_type
++    pha
++    lda outer_stack
++    pha
++    lda expression_stack
++    pha
++    sta outer_stack              ; include any spill from the parent expression
++    lda emit_term_index
++    pha
++
++    inx
++    lda #0
++    sta .literal_live
++    lda emitted_args
++.next:
++    pha
++    lda term_flags,x
++    and #argument_byte
++    bne .byte_width
++    lda #type_word
++    bne .width
++.byte_width:
++    lda #type_byte               ; a byte expression takes the same ABI slot
++.width:
++    sta emit_type
++    lda argument_end,x
++    pha
++    sta expr_end
++    lda term_kind,x
++    bne .expression
++    txa
++    clc
++    adc #1
++    cmp expr_end
++    bne .expression
++    lda term_low,x
++    jsr .push_literal
++    lda emit_type
++    cmp #type_byte
++    beq .literal_zero
++    lda term_high,x
++    jmp .literal_high
++.literal_zero:
++    lda #0
++.literal_high:
++    jsr .push_literal
++    jmp .pushed
++.expression:
++    txa
++    jsr emit_expression
++    lda #0
++    sta .literal_live
++    lda #$48                     ; Push low, then high
++    jsr put
++    lda emit_type
++    cmp #type_byte
++    beq .zero_high
++    lda #$8a                     ; TXA brings the word's high byte into A
++    jsr put
++    jmp .push_high
++.zero_high:
++    lda #0
++    jsr .push_literal
++    jmp .pushed
++.push_high:
++    lda #$48
++    jsr put
++.pushed:
++    inc outer_stack
++    inc outer_stack
++    pla
++    tax
++    pla
++    sec
++    sbc #1
++    bne .next
++
++    pla
++    sta emit_term_index
++    tax
++    lda term_attributes,x
++    and #term_arity_mask
++    sta emitted_args
++    pla
++    sta expression_stack
++    pla
++    sta outer_stack
++    pla
++    sta emit_type
++    pla
++    sta expr_end
++    rts
++
++; Consecutive literal bytes can share a load across argument boundaries.
++; An expression can change A or emit another call, so it ends the run.
++.push_literal:
++    cmp .literal_value
++    bne .load_literal
++    bit .literal_live
++    bmi .push_byte
++.load_literal:
++    sta .literal_value
++    lda #$a9
++    jsr put
++    lda .literal_value
++    jsr put
++    lda #$ff
++    sta .literal_live
++.push_byte:
++    lda #$48
++    jmp put
++.literal_live: !byte 0
++.literal_value: !byte 0
++
++; Combine a parameter directly with A/X. Save A on the stack and X in Y before
++; obtaining the stack index. INX/DEX wrap low and high in the stack page.
++arithmetic_parameter:
++    lda outer_stack
++    clc
++    adc #1                       ; the initial PHA moves the parameter
++    sta argument_stack
++    lda term_low,x
++    jsr parameter_stack_offset
++    jsr save_low                  ; PHA / TXA
++    lda #$a8                     ; TAY
++    jsr put
++    jsr emit_stack_index
++    lda #$e8                     ; INX to low byte
++    jsr put
++    lda #$68                     ; PLA
++    jsr put
++    jsr emit_operand_carry
++    jsr math_stack_operand
++    lda #$48                     ; PHA: preserve low result
++    jsr put
++    lda #$ca                     ; DEX to high byte
++    jsr put
++    lda #$98                     ; TYA, preserving carry from the low byte
++    jsr put
++    jsr math_stack_operand
++    jmp finish_high
++
+ use_procedures:
+     lda #object_procedure
+     sta magic+2
+@@ -573,131 +728,6 @@ record_operand_kind:
+     ldx term_offset
+     rts
+ 
+-!zone emit_arguments
+-emit_arguments:
+-    ldx emit_term_index
+-    lda term_attributes,x
+-    and #term_arity_mask
+-    sta emitted_args
+-    bne .save
+-    rts
+-.save:
+-    lda expr_end
+-    pha
+-    lda emit_type
+-    pha
+-    lda outer_stack
+-    pha
+-    lda expression_stack
+-    pha
+-    sta outer_stack              ; include any spill from the parent expression
+-    lda emit_term_index
+-    pha
+-
+-    inx
+-    lda #0
+-    sta .literal_live
+-    lda emitted_args
+-.next:
+-    pha
+-    lda term_flags,x
+-    and #argument_byte
+-    bne .byte_width
+-    lda #type_word
+-    bne .width
+-.byte_width:
+-    lda #type_byte               ; a byte expression takes the same ABI slot
+-.width:
+-    sta emit_type
+-    lda argument_end,x
+-    pha
+-    sta expr_end
+-    lda term_kind,x
+-    bne .expression
+-    txa
+-    clc
+-    adc #1
+-    cmp expr_end
+-    bne .expression
+-    lda term_low,x
+-    jsr .push_literal
+-    lda emit_type
+-    cmp #type_byte
+-    beq .literal_zero
+-    lda term_high,x
+-    jmp .literal_high
+-.literal_zero:
+-    lda #0
+-.literal_high:
+-    jsr .push_literal
+-    jmp .pushed
+-.expression:
+-    txa
+-    jsr emit_expression
+-    lda #0
+-    sta .literal_live
+-    lda #$48                     ; Push low, then high
+-    jsr put
+-    lda emit_type
+-    cmp #type_byte
+-    beq .zero_high
+-    lda #$8a                     ; TXA brings the word's high byte into A
+-    jsr put
+-    jmp .push_high
+-.zero_high:
+-    lda #0
+-    jsr .push_literal
+-    jmp .pushed
+-.push_high:
+-    lda #$48
+-    jsr put
+-.pushed:
+-    inc outer_stack
+-    inc outer_stack
+-    pla
+-    tax
+-    pla
+-    sec
+-    sbc #1
+-    bne .next
+-
+-    pla
+-    sta emit_term_index
+-    tax
+-    lda term_attributes,x
+-    and #term_arity_mask
+-    sta emitted_args
+-    pla
+-    sta expression_stack
+-    pla
+-    sta outer_stack
+-    pla
+-    sta emit_type
+-    pla
+-    sta expr_end
+-    rts
+-
+-; Consecutive literal bytes can share a load across argument boundaries.
+-; An expression can change A or emit another call, so it ends the run.
+-.push_literal:
+-    cmp .literal_value
+-    bne .load_literal
+-    bit .literal_live
+-    bmi .push_byte
+-.load_literal:
+-    sta .literal_value
+-    lda #$a9
+-    jsr put
+-    lda .literal_value
+-    jsr put
+-    lda #$ff
+-    sta .literal_live
+-.push_byte:
+-    lda #$48
+-    jmp put
+-.literal_live: !byte 0
+-.literal_value: !byte 0
+-
+ ; A plus the temporary push count identifies the high byte of the word.
+ ; The generated TAX wraps the index before any access to page one.
+ parameter_stack_offset:
+@@ -724,34 +754,6 @@ parameter_stack_offset:
+     sta parameter_offset
+     rts
+ 
+-; Combine a parameter directly with A/X. Save A on the stack and X in Y before
+-; obtaining the stack index. INX/DEX wrap low and high in the stack page.
+-arithmetic_parameter:
+-    lda outer_stack
+-    clc
+-    adc #1                       ; the initial PHA moves the parameter
+-    sta argument_stack
+-    lda term_low,x
+-    jsr parameter_stack_offset
+-    jsr save_low                  ; PHA / TXA
+-    lda #$a8                     ; TAY
+-    jsr put
+-    jsr emit_stack_index
+-    lda #$e8                     ; INX to low byte
+-    jsr put
+-    lda #$68                     ; PLA
+-    jsr put
+-    jsr emit_operand_carry
+-    jsr math_stack_operand
+-    lda #$48                     ; PHA: preserve low result
+-    jsr put
+-    lda #$ca                     ; DEX to high byte
+-    jsr put
+-    lda #$98                     ; TYA, preserving carry from the low byte
+-    jsr put
+-    jsr math_stack_operand
+-    jmp finish_high
+-
+ math_stack_operand:
+     lda #$7d                     ; ADC or SBC $0100,X
+     ora operand_sign
+diff --git a/src/main.asm b/src/main.asm
+index 109ab4b..a191d46 100644
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -35,7 +35,7 @@ array_upper_ram = $a800       ; second page of each private array arena
+ parse_source_arena = array_upper_ram+$100
+ array_wide_ram = $a700        ; banked wide array access
+ array_image_ram = $a600       ; banked array initializer validation and copy
+-asm_typed_token_bytes = $284
++asm_typed_token_bytes = $2dc
+ for_parser_ram = $a000        ; banked parser helpers for counted loops
+ array_reference_ram = $a200   ; banked reference capture and typed call parsing
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+@@ -44,7 +44,7 @@ compiler_high_ram = $b800     ; RAM under BASIC, visible only during a build
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+-    asm_typed_parse_bytes = $64
++    asm_typed_parse_bytes = $67
+     host_parse_reu = parse_helpers_ram-$1000
+     host_parse_packet_ram = parse_helpers_ram+$200
+     host_parse_packet_offset = host_parse_packet_ram-parse_helpers_ram
+@@ -78,10 +78,10 @@ high_run_pairs = (high_run_end-app_high_ram)/$200
+     link_high_fragment = $10c
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $6b0
++    host_mid_token_bytes = $69f
+     host_mid_reu = for_parser_ram-$1000
+-    host_banked_bytes = $400
+-    host_banked_token_bytes = $350
++    host_banked_bytes = $500
++    host_banked_token_bytes = $40f
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+     asm_typed_banked_bytes = host_banked_bytes-host_banked_token_bytes
+@@ -1513,7 +1513,7 @@ end_link_validator:
+ seed_asm_typed:
+ ; Assembly never executes Pascal's expression and local-fixup code.
+ asm_typed_ram = window
+-asm_typed_loan_end = window+$300
++asm_typed_loan_end = window+$400
+ asm_typed_packed_ram = asm_typed_loan_end-asm_typed_token_bytes
+ !if hosted {
+     asm_typed_mid_reu = host_mid_reu+host_mid_token_bytes
+@@ -1522,6 +1522,7 @@ asm_typed_packed_ram = asm_typed_loan_end-asm_typed_token_bytes
+     asm_typed_library_reu = library_disk_limit-$1000-asm_typed_library_bytes
+ } else {
+     asm_typed_reu = $fd00
++    !if asm_typed_reu+asm_typed_token_bytes > $10000 { !error "typed assembly backing crosses its REU bank" }
+ }
+ !pseudopc asm_typed_ram {
+     !source "src/asmtypedframe.asm"
+diff --git a/tests/native_asm_open_element_package.py b/tests/native_asm_open_element_package.py
+new file mode 100644
+index 0000000..cdce418

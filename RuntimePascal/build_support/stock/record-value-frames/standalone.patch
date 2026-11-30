@@ -1,0 +1,97 @@
+--- a/src/rowrecordcopy.asm
++++ b/src/rowrecordcopy.asm
+@@ -52,13 +52,6 @@
+     lda copy_type
+     cmp copy_type+1
+     bne .bad
+-    lda copy_kind
+-    ora copy_kind+1
+-    bne .bulk
+-    jsr copy_frame_slots
+-    clc
+-    rts
+-.bulk:
+     jsr emit_record_assignment
+     lda #stmt_call
+     clc
+@@ -67,29 +60,6 @@
+     jmp syntax_at_name
+ 
+ !source "src/recordcopypath.asm"
+-
+-; Acyclic shapes make two matching frame endpoints disjoint or identical.
+-!zone copy_frame_slots
+-copy_frame_slots:
+-    lda copy_owner
+-    ora #local_word_tag
+-    sta copy_owner
+-.next:
+-    lda copy_owner
+-    jsr begin_generated_assignment
+-    txa
+-    pha
+-    lda copy_owner+1
+-    jsr append_variable_term
+-    pla
+-    tax
+-    jsr finish_statement_terms
+-    inc copy_owner
+-    inc copy_owner+1
+-    dec copy_bound
+-    bne .next
+-    lda #stmt_assign
+-    rts
+ 
+ !zone emit_record_assignment
+ emit_record_assignment:
+@@ -115,17 +85,7 @@
+     jsr reserve_term
+     jsr record_term_source
+     jsr .arguments
+-    lda copy_kind
+-    beq .frame
+-    lda copy_kind+1
+-    beq .frame
+-    lda #term_record_copy
+-    bne .save
+-.frame:
+-    lda #term_frame_record_copy
+-.save:
+-    ldx #0
+-    jmp save_term
++    !source "src/frame-span-term.asm"
+ .arguments:
+     ldy #18*8                   ; Array.WriteXB
+     jsr reserve_array_key
+@@ -162,6 +122,9 @@
+     jsr array_literal_argument
+     jmp .bound
+ .frame_base:
++    lda copy_kind
++    ora copy_kind+1
++    beq .raw_frame
+     lda copy_owner,x
+     tax
+     lda copy_side
+@@ -202,9 +165,10 @@
+     beq .unpack
+ .extent:
+     lda copy_bound,x
++    ldy #0
++.literal_bound:
+     sta value
+-    lda #0
+-    sta value+1
++    sty value+1
+     jmp array_literal_argument
+ .unpack:
+     ldx #0
+@@ -228,6 +192,8 @@
+     tax
+     jmp end_argument_at_x
+ 
++    !source "src/frame-span-operand.asm"
++
+ .address:
+     lda current_term
+     pha

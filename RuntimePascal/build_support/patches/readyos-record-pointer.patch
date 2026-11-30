@@ -1,0 +1,1232 @@
+--- a/src/arraydecl.asm
++++ b/src/arraydecl.asm
+@@ -94,7 +94,7 @@
+     jsr pointer_named_kind
+ .kind:
+     pha
+-    and #var_array
++    and #var_array|var_string
+     beq .saved
+     lda declaration_count
+     asl
+@@ -135,7 +135,7 @@
+ ; A is the kind, X the alias slot. A retains the kind on return.
+ read_alias_shape:
+     pha
+-    and #var_array
++    and #var_array|var_string
+     beq .read
+     txa
+     asl
+--- a/src/arrayoperand.asm
++++ b/src/arrayoperand.asm
+@@ -1,6 +1,7 @@
+ !zone named_variable_operand
+ named_variable_operand:
+     ldy var_kinds,x
++record_named_variable_kind:
+     cpy #var_record_array|type_byte
+     bne +
+     lda #0
+--- a/src/asmmacro.asm
++++ b/src/asmmacro.asm
+@@ -39,7 +39,8 @@
+     sta macro_output
+     sta macro_next_scope
+     sta macro_local_count
+-    sta asm_macro_map_end
++    ldx #asm_macro_map_page_start
++    stx asm_macro_map_end
+     lda #>asm_macro_map_reu
+     sta asm_macro_map_end+1
+     jsr macro_control_init
+@@ -290,6 +291,7 @@
+     beq +
+     jsr macro_flush
+ +   lda asm_macro_map_end
++    cmp #asm_macro_map_page_start
+     beq +
+     jsr macro_flush_map
+ +   lda #0
+@@ -299,10 +301,9 @@
+     bpl -
+     lda body_count
+     cmp m_exports
+-    beq +
++    beq macro_control_restore
+     jsr asm_build_body_graph
+     jmp macro_graph_finalize
+-+   jmp macro_control_restore
+ .definition: !byte 0
+ 
+ ; Return the immutable compiler tool before the shared DFS can abort.
+@@ -412,8 +413,7 @@
+     beq +
+     cmp #';'
+     bne macro_syntax
+-+   jmp macro_skip_line
+-
+++
+ !zone macro_skip_line
+ macro_skip_line:
+     jsr macro_read
+--- a/src/asmmacromap.asm
++++ b/src/asmmacromap.asm
+@@ -1,9 +1,9 @@
+-; An eight-byte entry holds expanded position, original line and the
+-; outer call site. Two bytes stay available for source-file identities.
++; A six-byte entry holds expanded position, original line and the
++; outer call site. Each page holds 42 records.
+ !zone macro_note_line
+ macro_note_line:
+     lda asm_macro_map_end+1
+-    cmp #>(asm_macro_map_reu+asm_macro_text_bytes)
++    cmp #>asm_macro_map_limit
+     bcc +
+     jmp macro_overflow
+ +   ldx asm_macro_map_end
+@@ -27,11 +27,13 @@
+ .next:
+     txa
+     clc
+-    adc #8
++    adc #6
+     sta asm_macro_map_end
+     bne .done
+     jsr macro_flush_map
+     inc asm_macro_map_end+1
++    lda #asm_macro_map_page_start
++    sta asm_macro_map_end
+ .done:
+     rts
+ 
+@@ -54,7 +56,7 @@
+     jsr macro_page_dma
+     lda #$91
+     jsr dma
+-    ldx #0
++    ldx #asm_macro_map_page_start
+ .next:
+     lda .page
+     cmp asm_macro_map_end+1
+@@ -77,7 +79,7 @@
+     sta source_error_offset+1
+     txa
+     clc
+-    adc #8
++    adc #6
+     tax
+     bne .next
+     inc .page
+--- a/src/cache.asm
++++ b/src/cache.asm
+@@ -101,25 +101,14 @@
+ dependency_closure:
+     cmp #0
+     beq .done
+-    cmp #$ff
+-    beq .done
+     sta reachable_deps
+ .scan:
+     sta pending_closure
+-    and #$0f
+-    bne .low
+-    lda pending_closure
++    ldx #$ff
++.first_slot:
++    inx
+     lsr
+-    lsr
+-    lsr
+-    lsr
+-    tay
+-    ldx .high_slots,y
+-    bne .expand
+-.low:
+-    tay
+-    ldx .low_slots,y
+-.expand:
++    bcc .first_slot
+     lda pending_closure
+     eor slot_bits,x
+     sta pending_closure
+@@ -139,10 +128,6 @@
+     lda reachable_deps
+ .done:
+     rts
+-
+-; Slot number of the lowest set bit in a nonzero nibble.
+-.low_slots:  !byte 0,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0
+-.high_slots: !byte 0,4,5,4,6,4,5,4,7,4,5,4,6,4,5,4
+ 
+ ; Release execution pages between runs. Directory entries, dependency masks,
+ ; cached code and current selection survive. Gate addresses never change.
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -1,5 +1,5 @@
+-; Read a fixed five-page tool packet through the launch device. This
+-; runs only after a bankless launcher resume, in otherwise idle scratch.
++; Read the checked comparison and record tools through the launch
++; device at cold start and after a bankless launcher resume.
+ !zone load_comparison_file
+ load_comparison_file:
+     lda #.end_name-.name
+@@ -16,11 +16,9 @@
+     bcs .close
+ .next:
+     jsr $ffcf
+-.index:
+-    ldx #0
+ .store:
+-    sta comparison_disk_stage,x
+-    inc .index+1
++    sta comparison_disk_stage
++    inc .store+1
+     bne +
+     inc .store+2
+ +   jsr $ffb7
+@@ -34,17 +32,18 @@
+     cmp #$40
+     bne .close
+     lda #>comparison_parse_reu
+-    ldy #>comparison_disk_bytes
++    ldy #>comparison_stock_bytes
+     jsr prepare_snapshot_pages
+     lda #>comparison_disk_stage
+     sta dma_c64+1
+     ldx #>comparison_disk_end
+     jsr checksum_through_page
+     bne .close
+-    lda #$90
+-    jsr dma
+-    lda host_reu_bank
+-    sta comparison_bank
++    ldx comparison_bank
++    beq +
++    stx dma_reu+2
+++   lda #$90
++    jsr install_comparison_stock
+ .close:
+     jsr $ffcc
+     lda #2
+--- a/src/compilecandidate.asm
++++ b/src/compilecandidate.asm
+@@ -1,14 +1,10 @@
+-; Parse and Emit borrow just the DLL reader prefix. Release it before
+-; publication, and return the original result on either failure path.
++; Parse and Emit share the DLL reader prefix. Return it before
++; publication and preserve the result of either compiler path.
+ !zone compile_loaded_candidate
+ compile_loaded_candidate:
+     jsr loan_compiler_tool
+     bcs restore_compiler_tool
+-    jsr parse_loaded
+-    bcs restore_compiler_tool
+-    lda #phase_emit
+-    jsr overlay_call
+-    jsr restore_asm_buffers
++    jsr compile_candidate_pair
+ restore_compiler_tool:
+     php
+     pha
+--- /dev/null
++++ b/src/conditionrecordwidth.asm
+@@ -0,0 +1,19 @@
++aggregate_condition_width:
++    ldy var_kinds,x
++    cpy #var_record_pointer
++    beq .record_pointer
++    cpy #var_record_array|type_byte
++    beq .record_array
++    clc
++    rts
++.record_pointer:
++    jsr peek
++    cmp #'^'
++    beq .field
++    lda #type_word
++    clc
++    rts
++.field:
++    jmp read_record_pointer_field
++.record_array:
++    jmp record_array_condition_width
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -33,6 +33,7 @@
+     bpl .unknown
+     lda #type_boolean
+     bne .known
++record_width_hook:
+ .variable_found:
+     ldy var_kinds,x
+     cpy #var_record_array|type_byte
+--- a/src/emitvars.asm
++++ b/src/emitvars.asm
+@@ -4,6 +4,7 @@
+ load_variable:
+     lda term_high,x
+     beq +
++record_emit_hook:
+     jmp emit_pointer_address
+ + 
+     lda term_low,x
+--- /dev/null
++++ b/src/installcomparison.asm
+@@ -0,0 +1,14 @@
++; Install the two disjoint parts of the validated launch-disk stock.
++; DMA preserves the C64-to-REU command in A for the second transfer.
++install_comparison_stock:
++    jsr dma
++    ldx #>record_pointer_tool_reu
++    stx dma_reu+1
++    ldx #>record_pointer_disk_bytes
++    stx dma_len+1
++    ldx #>record_pointer_disk_stage
++    stx dma_c64+1
++    ldx dma_reu+2
++    stx comparison_bank
++    stx record_tool_bank
++    jmp dma
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -206,6 +206,8 @@
+ var_pointer = $04
+ var_record = var_array|var_pointer
+ var_record_array = var_record|var_string
++var_record_pointer = var_pointer|var_string|type_word
++record_pointer_projection = $20
+ term_string_index = $40
+ term_string_copy = $20
+ term_string_compare = $10
+@@ -556,10 +558,16 @@
+ ; replace stale snapshot bytes until the launcher next suspends us.
+ comparison_parse_reu = $6b00
+ comparison_tool_reu = comparison_parse_reu+$300
++comparison_stock_bytes = $500
++comparison_disk_bytes = $800
++record_pointer_tool_reu = $a500
++record_pointer_disk_stage = comparison_disk_stage+comparison_stock_bytes
++record_pointer_disk_bytes = comparison_disk_bytes-comparison_stock_bytes
++record_pointer_tool_ram = buffer_ram
++record_pointer_tool_pages = 3
+ comparison_keys_reu = $d400
+ host_provider_token_bytes = $292
+ comparison_disk_stage = window
+-comparison_disk_bytes = $500
+ comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
+ comparison_file_ram = load_stage+host_provider_token_bytes
+ comparison_tool_ram = compiler_key_ram & $ff00
+@@ -570,6 +578,13 @@
+ body_archive_stride = $a00   ; ten aligned REU pages per routine
+ !if hosted {
+     body_archive_bank0_slots = max_bodies ; relative to the ReadyOS compiler bank
++    record_pointer_archive_slot = 5
++    record_pointer_archive_reu = $f000
++    record_pointer_previous_archive_reu = source_reu_end
++    !if record_pointer_previous_archive_reu+body_archive_stride > comparison_parse_reu { !error "moved archive overlaps comparison stock" }
++    !if body_archive_reu+record_pointer_archive_slot*body_archive_stride <> record_pointer_tool_reu+$100 { !error "record pointer stock uses the vacated archive slots" }
++    !if record_pointer_archive_reu < buffer_backing_reu+max_modules*buffer_bytes { !error "moved archive overlaps buffer backing" }
++    !if record_pointer_archive_reu+body_archive_stride > $10000 { !error "moved archive leaves the compiler bank" }
+     edit_arena_reu = body_archive_reu+max_bodies*body_archive_stride
+ } else {
+     body_archive_bank0_slots = 6
+@@ -776,6 +791,8 @@
+ } else {
+     asm_macro_map_reu = $9000
+ }
++asm_macro_map_page_start = 4
++asm_macro_map_limit = asm_macro_map_reu+$d00 ; 42 six-byte records per page
+ asm_macro_control_ram = buffer_ram
+ asm_macro_control_packed_ram = asm_macro_control_ram+asm_macro_control_loan-asm_macro_control_token_bytes
+ asm_macro_library = $c000
+@@ -791,7 +808,7 @@
+ } else {
+     !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > asm_macro_text_reu { !error "macro libraries overlap expansion output" }
+ }
+-asm_macro_map_ram = $5c47
++asm_macro_map_ram = $5c40
+ asm_macro_map_packed_ram = emitter_imports
+ asm_source_page = $5500
+ asm_opcode_packed_ram = compiler_key_ram-asm_opcode_token_bytes
+@@ -1018,6 +1035,7 @@
+ extra_parser_cache_descriptor = high_parser_cache_descriptor+1
+ comparison_parse_descriptor = flow_parser_cache_descriptor+1
+ comparison_keys_descriptor = comparison_parse_descriptor+1
++record_pointer_descriptor = comparison_keys_descriptor+1
+ flow_parser_cache_descriptor = extra_parser_cache_descriptor+1
+ end_parser_cache_descriptors = flow_parser_cache_descriptor+1
+ !if emit_packed_end > argument_end { !error "Emit input overlaps live argument endpoints" }
+@@ -1246,7 +1264,6 @@
+ !if source_stage_extension+source_extension_pages*$100 > source { !error "extended text staging overlaps the source buffer" }
+ !if source+source_pages*$100 > extended_ram { !error "source window overlaps fixed DLL execution pairs" }
+ !if (asm_abi_snapshot_ram < window) | (<asm_abi_ram) | (<asm_abi_end) { !error "assembler ABI backing or buffer loan crosses a protected range" }
+-!if source_reu_end > comparison_parse_reu { !error "parked source overlaps comparison stock" }
+ !if term_workspace_ram < extended_ram { !error "term workspace must occupy an upper DLL pair" }
+ !if term_attributes+max_terms > emitter_imports { !error "term lanes overlap unpacked imports" }
+ !if (array_initial_work < module_ram) | (array_initial_work+$100 > var_names) { !error "lower initializer must borrow a low DLL page outside the Parse workspace" }
+@@ -1536,7 +1553,7 @@
+     !source "src/booleanconstants.asm"
+     !source "src/conditionwidth.asm"
+     !source "src/checksumseedloop.asm"
+-    !source "src/finishlength.asm"
++    !source "src/installcomparison.asm"
+ }
+ end_app_high:
+ seed_term_archive:
+@@ -1579,11 +1596,12 @@
+ !if editor_arena_size > $ff { !error "editor arena seed exceeds one page" }
+ !if editor_arena_stage+$100 > term_archive_ram { !error "editor arena staging overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > comparison_parse_reu { !error "comparison stock overlaps macro libraries" }
+-!if comparison_parse_reu+comparison_disk_bytes > parse_flow_reu { !error "comparison stock overlaps owned compiler flow backing" }
+-!if comparison_parse_reu+comparison_disk_bytes > asm_macro_text_reu { !error "comparison stock overlaps macro text" }
++!if comparison_parse_reu+comparison_stock_bytes > parse_flow_reu { !error "comparison stock overlaps owned compiler flow backing" }
++!if comparison_parse_reu+comparison_stock_bytes > asm_macro_text_reu { !error "comparison stock overlaps macro text" }
++!if asm_macro_map_limit > record_pointer_tool_reu { !error "record pointer stock overlaps macro map" }
++!if record_pointer_tool_reu+record_pointer_disk_bytes > host_banked_reu { !error "record pointer stock overlaps banked snapshot" }
+ !if asm_initializer_reu+$100 > host_provider_reu { !error "initializer overlaps provider stock" }
+ !if host_provider_limit_reu > asm_macro_backup_reu { !error "provider packet overlaps macro backup" }
+-!if asm_abi_backup_reu+asm_abi_end-asm_abi_ram > comparison_parse_reu { !error "ABI backup overlaps comparison stock" }
+ !if comparison_disk_end > load_stage { !error "comparison file overlaps its reader" }
+ !if edit_arena_reu+array_arena_bytes > comparison_keys_reu { !error "Edit arena overlaps the owned key stock" }
+ !if comparison_keys_reu+comparison_tool_bytes > buffer_backing_reu { !error "owned key stock overlaps buffer backing" }
+@@ -1848,6 +1866,7 @@
+             }
+         }
+     }
++    !source "src/finishlength.asm"
+ }
+ end_public_array_compiler:
+ public_array_compiler_bytes = end_public_array_compiler-seed_public_array_compiler
+@@ -1920,6 +1939,22 @@
+ 
+ ; The packer writes the main REU seed as a prefix, then a compressed stream.
+ ; The first compressed block is staged for REU before RAM installation.
++seed_record_pointer_tool:
++!pseudopc record_pointer_tool_ram {
++    !source "src/recordcompilation.asm"
++    !source "src/recordpointerparse.asm"
++    !source "src/recordpointeremit.asm"
++    !source "src/conditionrecordwidth.asm"
++    !source "src/recordpointerhooks.asm"
++    !source "src/recordpointerrow.asm"
++}
++end_record_pointer_tool:
++record_pointer_tool_size = end_record_pointer_tool-seed_record_pointer_tool
++!if record_pointer_tool_size > record_pointer_disk_bytes-2 { !error "record stock overlaps packet checksum" }
++!if record_pointer_tool_size > record_pointer_tool_pages*$100 { !error "record pointer tool exceeds temporary buffer loan" }
++
++
++
+ boot_manifest:
+ !word boot_stream, seed_editor, end_provider_code-seed_editor
+ !word boot_stage, seed_runner, end_tail_seed-seed_runner
+@@ -1971,6 +2006,7 @@
+ }
+ }
+ }
++!word 0, seed_record_pointer_tool, record_pointer_tool_size
+ end_boot_manifest:
+ !if typed_parse_ram > typed_parse_packed_ram { !error "typed Parse packets overlap declaration rows" }
+ !if typed_parse_ram+end_typed_parse-seed_typed_parse > statement_workspace { !error "typed Parse tool exceeds its execution pair" }
+--- a/src/parseflow.asm
++++ b/src/parseflow.asm
+@@ -53,29 +53,22 @@
+     lda #loop_outside
+     sta loop_pending
+     +kw key_begin
+-    lda body_type
+-    cmp #type_procedure
+-    bne .function_next
+-.procedure_next:
+ parse_statement_sequence:
+     +try_kw key_end
+     bcc .closed
+     jsr parse_statement
++    cmp #stmt_result
++    beq .result
+     +try_kw key_end
+     bcc .closed
+     +punctuation ';'
+-    jmp .procedure_next
+-.function_next:
+-    +try_kw key_end
+-    bcc .check_exits
+-    jsr parse_statement
+-    cmp #stmt_result
+-    beq .result
+-    +try_kw key_end
+-    bcc .check_exits
+-    +punctuation ';'
+-    jmp .function_next
+-.check_exits:
++    jmp parse_statement_sequence
++.closed:
++    ldx nesting
++    bne .done
++    lda body_type
++    cmp #type_procedure
++    beq .done
+     jmp verify_function_exit
+ .result:
+     jsr peek
+@@ -83,7 +76,7 @@
+     bne +
+     jsr bump
+ +   +kw key_end
+-.closed:
++.done:
+     rts
+ 
+ !zone parse_statement
+@@ -120,9 +113,7 @@
+     +try_kw key_end
+     bcs .block_next
+ .block_done:
+-    dec nesting
+-    lda #stmt_assign
+-    rts
++    jmp finish_nested_statement
+ 
+ parse_named_statement:
+     lda #0
+@@ -165,10 +156,11 @@
+     lda var_kinds,x
+     and #(var_array|var_string|var_pointer)
+     beq +
++    cmp #(var_array|var_string)
++    beq .string
++    and #var_array|var_pointer
+     cmp #var_pointer
+     beq .pointer
+-    cmp #(var_array|var_string)
+-    beq .string
+     jmp syntax
+ .borrowed_string:
+     stx destination
+@@ -313,9 +305,7 @@
+     tax
+     lda statement_count
+     jsr patch_condition_chain
+-    dec nesting
+-    lda #stmt_assign
+-    rts
++    jmp finish_nested_statement
+ 
+ !zone parse_loop
+ parse_while:
+@@ -374,6 +364,7 @@
+     jsr patch_loop_jumps
+     pla
+     sta loop_pending
++finish_nested_statement:
+     dec nesting
+     lda #stmt_assign
+     rts
+--- a/src/parsefor.asm
++++ b/src/parsefor.asm
+@@ -153,10 +153,10 @@
+ .variable:
+ append_variable_term:
+     sta value
+-    lda #0
+-    sta value+1
+-    bit value
+-    bmi .frame_term
++    ldx #0
++    stx value+1
++    cmp #$80
++    bcs .frame_term
+     lda #term_variable
+     bne .term
+ .frame_term:
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -5,7 +5,7 @@
+ pointer_reference_term:
+     lda #pointer_address_signature
+ .indirect:
+-    sta .operation
++    sta pointer_operation
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -36,6 +36,7 @@
+ } else {
+     bcs .invalid
+ }
++record_store_hook:
+     lda var_kinds,x
+     and #var_array|var_pointer
+     cmp #var_pointer
+@@ -43,17 +44,18 @@
+     lda var_kinds,x
+     and #signature_type_mask
+ .store:
+-    bit .operation
++    bit pointer_operation
+     bmi .mode
+     jsr match_pointer_type
+ .mode:
+-    ora .operation
++    ora pointer_operation
+     jsr pointer_operand
+ .save:
++record_save_term:
+     ldx #0
+     jmp save_term
+ .scalar_reference:
+-    bit .operation
++    bit pointer_operation
+     bpl .invalid
+     jsr scalar_parameter_type
+     bpl +
+@@ -69,7 +71,7 @@
+     bcc .declared
+     jsr lookup_imported_routine
+     bcs .invalid
+-    ldy .operation
++    ldy pointer_operation
+     jsr parse_public_call_mode
+     jmp .save
+ .declared:
+@@ -79,16 +81,16 @@
+ }
+     bcs .invalid
+     +pointer_result_width
+-    bit .operation
++    bit pointer_operation
+     bmi +
+     jsr match_pointer_type
+-+   ora .operation
+++   ora pointer_operation
+     jsr prepare_pointer_call_gate
+     jmp .save
+ }
+ .invalid:
+     jmp pointer_syntax
+-.operation: !byte 0
++pointer_operation: !byte 0
+ 
+ pointer_read_operand:
+     lda var_kinds,x
+@@ -169,6 +171,7 @@
+ }
+     eor #pointer_frame_tag|local_stack_tag
+ +
++record_handle_hook:
+     jsr append_variable_term
+     jsr single_term_argument
+     jmp .after_handle
+@@ -238,6 +241,7 @@
+ parse_pointer_assignment:
+     lda #stmt_assign
+     jsr add_statement
++record_assignment_hook:
+     lda destination
+     sta statement_target,x
+     txa
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -197,6 +197,7 @@
+ parse_resolved_unit_pointer:
+     tay
+     pla
++record_resolve_hook:
+     sta value+1                 ; nonzero tags a symbolic address
+     beq .copy
+     lda var_kinds,x
+@@ -238,6 +239,7 @@
+     beq .address
+ .field:
+     stx array_reference_id
++record_address_hook:
+     jsr record_field_from_id
+     jsr match_pointer_type
+     lda #record_access_signature
+--- a/src/readyos_resident.asm
++++ b/src/readyos_resident.asm
+@@ -11,7 +11,7 @@
+         !if public_array_callers {
+             !if pointer_postfix {
+                 !if public_pointer_use {
+-                    host_resident_head_bytes = $cd1
++                    host_resident_head_bytes = $cc3
+                     host_resident_tail_bytes = $d2f
+                     host_resident_token_bytes = host_resident_head_bytes+host_resident_tail_bytes
+                     host_resident_split = host_resident_begin+(host_resident_end-host_resident_begin)/2
+--- /dev/null
++++ b/src/recordcompilation.asm
+@@ -0,0 +1,89 @@
++; Only the checked companion installs this sub-overlay. Exchange the
++; complete instructions again before changing phase or returning an error.
++!zone record_compilation
++compile_with_record_tool:
++    ldx #0
++    jsr swap_record_hooks
++    jsr parse_loaded
++    php
++    pha
++    ldx #0
++    jsr swap_record_hooks
++    pla
++    plp
++    bcs .release
++    lda assembly_source
++    beq .pascal
++    jmp emit_after_record_loan
++.pascal:
++    lda #phase_emit
++    jsr overlay_load
++    ldx #.emit_hooks-.hooks
++    jsr swap_record_hooks
++    jsr window
++    php
++    pha
++    ldx #.emit_hooks-.hooks
++    jsr swap_record_hooks
++    pla
++    plp
++.release:
++    jmp swap_record_pointer_tool
++
++swap_record_hooks:
++    lda ptr
++    pha
++    lda ptr+1
++    pha
++.next:
++    lda .hooks,x
++    beq .done                    ; the table terminator has a zero high byte
++    sta ptr+1
++    lda .hooks+1,x
++    sta ptr
++    ldy #0
++.exchange:
++    lda (ptr),y
++    pha
++    lda .hooks+2,x
++    sta (ptr),y
++    pla
++    sta .hooks+2,x
++    inx
++    iny
++    cpy #3
++    bcc .exchange
++    inx
++    inx
++    bne .next
++.done:
++    pla
++    sta ptr+1
++    pla
++    sta ptr
++    rts
++
++!macro record_patch .site,.op,.route {
++    !byte >.site,<.site,.op
++    !word .route
++}
++.hooks:
++    +record_patch record_type_hook,$20,parse_pointee_kind
++    +record_patch record_width_hook,$4c,aggregate_condition_width
++    +record_patch named_variable_operand,$4c,record_named_variable
++    +record_patch record_store_hook,$4c,record_store_operand
++    +record_patch record_handle_hook,$20,append_pointer_handle
++    +record_patch record_assignment_hook,$4c,record_assignment_target
++    +record_patch record_resolve_hook,$4c,record_resolve_operand
++    +record_patch record_address_hook,$4c,record_address_operand
++    +record_patch record_row_index_hook,$20,parse_record_subscript
++    +record_patch record_row_shape_hook,$20,record_pointer_array_field
++    +record_patch record_row_match_hook,$20,match_record_array_pointer_type
++    +record_patch record_shape_hook,$20,store_record_pointer_shape
++    !byte 0
++.emit_hooks:
++    +record_patch record_emit_hook,$4c,emit_special_variable
++    !byte 0
++
++.end_hooks:
++!if .end_hooks-.hooks > $ff { !error "record-patch indices exceed one byte" }
+--- a/src/recorddecl.asm
++++ b/src/recorddecl.asm
+@@ -2,6 +2,7 @@
+ ; last byte offset. The field table exists only while Parse is active.
+ record_field_size = 9
+ record_field_bytes = 16*record_field_size
++!if 2*record_field_bytes/record_field_size > record_pointer_projection { !error "record field offsets exceed the term marker" }
+ !if record_names+record_field_bytes > term_low { !error "record fields overlap expression terms" }
+ 
+ !zone read_record_type
+--- /dev/null
++++ b/src/recorddispatch.asm
+@@ -0,0 +1,32 @@
++!zone compile_candidate_pair
++compile_candidate_pair:
++    lda record_tool_bank
++    beq .ordinary
++    jsr swap_record_pointer_tool
++    jmp compile_with_record_tool
++.ordinary:
++    jsr parse_loaded
++    bcc .emit
++    rts
++
++emit_after_record_loan:
++    jsr swap_record_pointer_tool
++.emit:
++    lda #phase_emit
++    jsr overlay_call
++    jmp restore_asm_buffers
++
++; Use the selected compiler bank for the loan. This entry stays
++; resident when the final exchange replaces the record tool itself.
++swap_record_pointer_tool:
++    php
++    pha
++    ldx #record_pointer_descriptor
++    jsr overlay_cache_descriptor
++    lda #>record_pointer_tool_ram
++    sta dma_c64+1
++    lda #$92
++    jsr dma
++    pla
++    plp
++    rts
+--- a/src/recordindex.asm
++++ b/src/recordindex.asm
+@@ -21,22 +21,23 @@
+     lda array_span_by_var,x
+     sta value
+     jsr array_literal_argument
++record_row_index_hook:
+     jsr parse_array_subscript
+ 
+     pla
+     sta .mode_term
+     pla
+     tax
+-    jsr parse_record_array_field
+-    sta .field_type
+-    ; Only the index and the right-hand side may recurse. Resolve
+-    ; the mode and select the gate before starting the right-hand side.
++    ; Restore the enclosing type and access mode before resolving fields.
+     pla
+     sta subscript_promotion
+     pla
+     sta expression_type
+     pla
+     sta .operation
++record_row_shape_hook:
++    jsr parse_record_array_field
++    sta .field_type
+ 
+     ldy .mode_term
+     lda array_base_by_var,x
+@@ -58,6 +59,7 @@
+     and #array_element_address
+     beq .read
+     lda .field_type
++record_row_match_hook:
+     jsr match_pointer_type
+     ; The gate returns a word handle for either pointee width. The mode
+     ; in the argument still carries the field width used for bounds.
+@@ -121,7 +123,8 @@
+     rts
+ .mode_term: !byte 0
+ .field_type: !byte 0
+-.operation: !byte 0
++.operation:
++record_row_mode: !byte 0
+ 
+ record_array_layout_index:
+     lda array_span_hi,x
+--- a/src/recordinitrows.asm
++++ b/src/recordinitrows.asm
+@@ -93,6 +93,7 @@
+     cmp #'^'
+     bne .named
+     jsr bump
++record_type_hook:
+     jsr scalar_type
+     ora #var_pointer
+     rts
+--- /dev/null
++++ b/src/recordpointeremit.asm
+@@ -0,0 +1,37 @@
++; Emit a guarded field offset on the owned handle. Passing zero or an
++; unrecognised arena selector to the old gate retains its error check.
++emit_special_variable:
++    and #record_pointer_projection
++    bne emit_record_projection
++    lda term_high,x
++    jmp emit_pointer_address
++
++!zone emit_record_projection
++emit_record_projection:
++    lda term_low,x
++    jsr load_variable_id
++    txa
++    pha
++    ldx #0
++.loop:
++    lda .prefix,x
++    jsr put
++    inx
++    cpx #.offset-.prefix
++    bne .loop
++    pla
++    tax
++    lda term_high,x
++    and #record_pointer_projection-1
++    jsr put
++    lda #$90                   ; BCC past INX
++    jsr put
++    lda #1
++    jsr put
++    lda #$e8                   ; INX
++    jmp put
++.prefix:
++    !byte $e0,1,$90,9          ; CPX #1 / BCC done
++    !byte $e0,3,$b0,5          ; CPX #3 / BCS done (carry clear for ADC)
++    !byte $69                  ; ADC #field offset
++.offset:
+--- /dev/null
++++ b/src/recordpointerhooks.asm
+@@ -0,0 +1,60 @@
++; These entries replace complete instructions only while compiling.
++!zone record_named_variable
++record_named_variable:
++    ldy var_kinds,x
++    cpy #var_record_pointer
++    beq .record
++    jmp record_named_variable_kind
++.record:
++    lda #0
++    jmp parse_record_pointer_access
++
++!zone record_store_operand
++record_store_operand:
++    lda var_kinds,x
++    cmp #var_record_pointer
++    beq .record
++    jmp record_store_hook+3
++.record:
++    lda pointer_operation
++    jsr parse_record_pointer_access
++    jmp record_save_term
++
++!zone record_assignment_target
++record_assignment_target:
++    txa
++    pha
++    ldx destination
++    cpx #max_vars
++    bcs .ready
++    lda var_kinds,x
++    cmp #var_record_pointer
++    bne .ready
++    jsr set_record_pointer_target
++.ready:
++    pla
++    tax
++    lda destination
++    jmp record_assignment_hook+3
++
++!zone record_resolve_operand
++record_resolve_operand:
++    sta value+1
++    lda var_kinds,x
++    cmp #var_record_pointer
++    bne .ordinary
++    lda value+1
++    jmp copy_record_pointer
++.ordinary:
++    lda value+1
++    jmp record_resolve_hook+3
++
++!zone record_address_operand
++record_address_operand:
++    jsr peek
++    cmp #'.'
++    beq .field
++    jmp take_record_pointer
++.field:
++    jsr record_field_from_id
++    jmp record_address_hook+3
+--- /dev/null
++++ b/src/recordpointerparse.asm
+@@ -0,0 +1,114 @@
++; A pointer to an alias keeps the original record's field table.
++!zone parse_pointee_kind
++parse_pointee_kind:
++    jsr named_kind
++    cmp #var_record|type_byte
++    beq .record
++    cmp #type_word+1
++    bcs bad_record_pointer
++    ora #var_pointer
++    rts
++.record:
++    lda #var_record_pointer
++    rts
++
++bad_record_pointer:
++    jmp pointer_syntax
++
++!zone store_record_pointer_shape
++store_record_pointer_shape:
++    sta var_kinds,x
++    cmp #var_record_pointer
++    bne .done
++    lda array_lower
++    sta array_origin_lo,x
++    lda array_lower+1
++    sta array_origin_hi,x
++.done:
++    rts
++
++set_record_pointer_target:
++    lda array_origin_lo,x
++set_record_type_id:
++    sta record_pointer_identity
++    lda #var_record_pointer
++    sta expression_type
++    rts
++
++; Accept a matching type or infer the first owned type in a comparison.
++check_record_pointer_type:
++    lda array_origin_lo,x
++check_record_type_id:
++    ldy expression_type
++    beq set_record_type_id
++    cpy #var_record_pointer
++    bne bad_record_pointer
++    cmp record_pointer_identity
++    bne bad_record_pointer
++    rts
++record_pointer_identity: !byte 0
++
++copy_record_pointer:
++    bne bad_record_pointer
++    sta value+1
++    jsr check_record_pointer_type
++    stx value
++    lda #term_variable
++    rts
++
++take_record_pointer:
++    ldx array_reference_id
++    jsr check_record_pointer_type
++    lda #0
++    sta record_offset
++    jsr record_term_source
++    ldx array_reference_id
++    lda #$80|array_address_signature|record_access_signature|2*4|type_byte
++    jsr array_call
++    lda #term_pointer_address
++    rts
++
++read_record_pointer_field:
++    stx array_reference_id
++    +punctuation '^'
++    jmp record_field_from_id
++
++!zone parse_record_pointer_access
++parse_record_pointer_access:
++    pha
++    jsr read_record_pointer_field
++    tay
++    pla
++    sta .mode+1
++    tya
++.mode:
++    ldy #0
++    bmi .gate
++    cpy #pointer_address_signature
++    beq .reference
++    jsr require_operand_type
++    jmp .gate
++.reference:
++    jsr match_pointer_type
++.gate:
++    ora .mode+1
++    jmp prepare_pointer_operand
++
++!zone append_pointer_handle
++append_pointer_handle:
++    cmp #max_vars
++    bcs .plain
++    tax
++    ldy var_kinds,x
++    cpy #var_record_pointer
++    bne .plain
++    ldy record_offset
++    beq .plain
++    sta value
++    tya
++    ora #record_pointer_projection
++    sta value+1
++    lda #term_variable
++    jmp append_generated_term
++.plain:
++    jmp append_variable_term
+--- /dev/null
++++ b/src/recordpointerrow.asm
+@@ -0,0 +1,38 @@
++; A whole row is legal only in address-taking mode. Preserve the
++; original field parser for every dotted, read, and write access.
++!zone record_pointer_array_field
++record_pointer_array_field:
++    lda record_row_mode
++    cmp #array_element_address
++    bne .field
++    jsr peek
++    cmp #'.'
++    beq .field
++    jsr record_array_layout_index
++    lda declaration_shapes,y
++    jsr check_record_type_id
++    lda #0
++    sta record_offset
++    lda #var_record_pointer
++    rts
++.field:
++    jmp parse_record_array_field
++
++match_record_array_pointer_type:
++    cmp #var_record_pointer
++    beq +
++    jmp match_pointer_type
+++   rts
++
++; A Boolean argument in a row index can start another pointer comparison.
++parse_record_subscript:
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    jsr parse_array_subscript
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    rts
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -264,13 +264,13 @@
+     rts
+ .cache_pages: !byte >edit_cache_reu,>parse_cache_reu,>emit_cache_reu,>comparison_tool_reu,>disk_cache_reu
+     !byte >scanner_cache_reu,>lookup_cache_reu,>parser_helpers_reu,>parse_helpers_reu
+-    !byte >parse_flow_reu,>comparison_parse_reu,>comparison_keys_reu
++    !byte >parse_flow_reu,>comparison_parse_reu,>comparison_keys_reu,>record_pointer_tool_reu
+ .size_lo: !byte <editor_cached_size,<parser_size,<emitter_size,<comparison_tool_bytes,<disk_size
+     !byte <parse_scanner_size,<parse_lookup_cache_size,<compiler_high_size,<parse_helpers_size
+-    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes,<comparison_tool_bytes
++    !byte <(high_run_end-app_high_ram),<comparison_parse_bytes,<comparison_tool_bytes,<record_pointer_tool_size
+ .size_hi: !byte >editor_cached_size,>parser_size,>emitter_size,>comparison_tool_bytes,>disk_size
+     !byte >parse_scanner_size,>parse_lookup_cache_size,>compiler_high_size,>parse_helpers_size
+-    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes,>comparison_tool_bytes
++    !byte >(high_run_end-app_high_ram),>comparison_parse_bytes,>comparison_tool_bytes,>record_pointer_tool_size
+ 
+ !zone parser_image_transfers
+ load_parser_helpers:
+@@ -440,6 +440,7 @@
+     !source "src/typedsource.asm"
+     !source "src/typeddeclarations.asm"
+ }
++    !source "src/recorddispatch.asm"
+ host_resident_end:
+     !source "src/readyos_resident.asm"
+ }
+@@ -469,6 +470,8 @@
+ emit_cached: !byte 0
+ comparison_bank: !byte 0       ; Run itself is stored raw in the primary extent
+ disk_cached: !byte 0
++!if disk_cached-overlay_cached <> phase_disk { !error "overlay cache flags must follow phase order" }
++record_tool_bank: !byte 0
+ current_slot: !byte $ff
+ last_error: !byte 0
+ error_at: !word 0
+--- a/src/routinelocals.asm
++++ b/src/routinelocals.asm
+@@ -180,7 +180,7 @@
+     +punctuation ':'
+     jsr pointer_named_kind
+     tay
+-    and #var_array
++    and #var_array|var_string
+     bne .bad_name
+     tya
+     sta local_group_type
+--- a/src/standalone.asm
++++ b/src/standalone.asm
+@@ -21,6 +21,7 @@
+ !if hosted {
+     lda #$a7
+     sta resume_cookie
++    jsr load_comparison_file
+ }
+     lda #0
+     sta editor_find_length
+@@ -36,6 +37,7 @@
+     inx
+     bne +
+     stx comparison_bank
++    stx record_tool_bank
+     jsr load_comparison_file
+ +
+     lda #$ff
+--- a/src/stateexports.asm
++++ b/src/stateexports.asm
+@@ -231,6 +231,7 @@
+     sta declared_type
+     ora variable_storage
+     ldx var_count
++record_shape_hook:
+     sta var_kinds,x
+     lda variable_initialized
+     beq +
+--- a/src/termarchive.asm
++++ b/src/termarchive.asm
+@@ -141,7 +141,13 @@
+ }
+ .pages:
+ !for .slot, 0, body_archive_bank0_slots-1 {
++!if hosted & (.slot = record_pointer_archive_slot) {
++    !byte >record_pointer_archive_reu
++} else { !if hosted & (.slot = record_pointer_archive_slot-1) {
++    !byte >record_pointer_previous_archive_reu
++} else {
+     !byte >(body_archive_reu+.slot*body_archive_stride)
++} }
+ }
+ !if hosted = 0 {
+     !for .slot, 0, max_bodies-body_archive_bank0_slots-1 {
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -313,9 +313,13 @@
+         run = code_image("comparison_tool")
+         boundary = symbols["comparison_tool_reu"]-symbols["comparison_parse_reu"]
+         size = symbols["comparison_disk_bytes"]
+-        if len(parse) > boundary or len(run) > size-boundary-2:
+-            raise ValueError("Comparison tool leaves its combined packet")
+-        comparison_file.extend(checked_header(parse.ljust(boundary, b"\0") + run, size, 0))
++        record_tool = code_image("record_pointer_tool")
++        record_boundary = symbols["comparison_stock_bytes"]
++        if (len(parse) > boundary or boundary + len(run) > record_boundary
++                or record_boundary + len(record_tool) > size-2):
++            raise ValueError("Compiler tools leave their combined packet")
++        stock = (parse.ljust(boundary, b"\0") + run).ljust(record_boundary, b"\0")
++        comparison_file.extend(checked_header(stock + record_tool, size, 0))
+     snapshot_seeds = set()
+ 
+     def combined_snapshot(target, size, capacity, images):
+@@ -563,7 +567,7 @@
+             else:
+                 packed.extend(data)
+             continue
+-        if start in (symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
++        if start in (symbols.get("seed_record_pointer_tool"), symbols.get("seed_asm_macro_control"), symbols.get("seed_typed_abi"),
+                      symbols.get("seed_emit_finalize"), symbols.get("seed_public_array_compiler"),
+                      symbols.get("seed_public_pointer_tool"), symbols.get("seed_imported_routine_tool"),
+                      symbols.get("seed_import_signature_tool"), symbols.get("seed_link_validator"), symbols.get("seed_typed_parse"),

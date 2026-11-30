@@ -1,0 +1,570 @@
+--- a/src/bodysummary.asm
++++ b/src/bodysummary.asm
+@@ -50,7 +50,8 @@
+ .done:
+     jmp finish_body_records
+ .mark:
+-    bmi .return
++    cmp #max_vars
++    bcs .return
+     tax
+     lda slot_bits,x
+     ldx active_body
+--- /dev/null
++++ b/src/borrowingemit.asm
+@@ -0,0 +1,72 @@
++; The underlying Array gate checks the projected element in the original
++; owner. Inline the projection so the runtime memory map stays unchanged.
++!zone emit_borrowed_special_variable
++emit_borrowed_special_variable:
++    and #record_pointer_projection
++    beq .ordinary
++    lda term_low,x
++    and #$f8
++    cmp #pointer_record_parameter_tag
++    bne .ordinary
++    lda body_index
++    cmp m_exports
++    bcs .ordinary
++    lda expression_stack
++    sta argument_stack
++    lda term_low,x
++    and #7
++    jsr load_parameter
++    lda term_high,x
++    and #record_pointer_projection-1
++    sta .next_offset
++    sta .same_offset
++    txa
++    pha
++    ldx #0
++.emit:
++    lda .template,x
++    jsr put
++    inx
++    cpx #.end-.template
++    bne .emit
++    pla
++    tax
++    rts
++.ordinary:
++    lda term_high,x
++    jmp emit_special_variable
++
++.template:
++!pseudopc .template {
++    tay
++    txa
++    and #$f1
++    cmp #$21
++    beq .first_page
++    cmp #$60
++    bne .invalid
++    tya
++    clc
++    !byte $69
++.same_offset:
++    !byte 0
++    bcc .done
++.invalid:
++    lda #0
++    tax
++    beq .done
++.first_page:
++    tya
++    clc
++    !byte $69
++.next_offset:
++    !byte 0
++    bcc .done
++    tay
++    txa
++    eor #$41
++    tax
++    tya
++.done:
++}
++.end:
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -43,8 +43,8 @@
+     sta outer_stack
+     sta body_index
+     sta export_offset
+-    ldy #0
+-    sty code_page
++    tay
++    sta code_page
+     lda #>object
+     sta put_byte+2
+ .body:
+@@ -108,10 +108,9 @@
+ ; A is the first term index and expr_end is the index after the last term.
+ emit_expression:
+     sta emit_term_index
++    tax
+     lda outer_stack
+     sta expression_stack
+-    lda emit_term_index
+-    tax
+     lda term_flags,x
+     bmi .leading_minus
+     lda term_products,x
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -683,8 +683,8 @@
+ local_record_app_gap_bytes = $2b
+ local_record_app_shell_reu = $04dc
+ local_record_app_shell_bytes = $24
+-local_record_app_resident_reu = $2db0
+-local_record_app_resident_bytes = $32
++local_record_app_resident_reu = $2dac
++local_record_app_resident_bytes = $36
+ ; The live filename is in CPU RAM. Launcher return reinstalls stock.
+ local_record_app_filename_reu = $4fa8
+ local_record_app_filename_bytes = $11
+--- a/src/parsehelpers.asm
++++ b/src/parsehelpers.asm
+@@ -105,12 +105,10 @@
+     sta folded_product
+     lda term_high,x
+     sta folded_product+1
+-    txa
+-    sta fold_next
++    stx fold_next
+     jsr .advance
+ .next:
+-    lda fold_next
+-    cmp term_count
++    cpx term_count
+     beq .complete
+     lda term_kind,x
+     bne .store
+@@ -122,7 +120,6 @@
+     bne .evaluate
+     lda constant_expression
+     beq .store
+-    ldx fold_next
+     lda term_source_lo,x
+     sta cursor
+     jsr term_page_of_x
+@@ -234,14 +231,12 @@
+     pha
+     jsr parse_expression
+     jsr read_relation
+-    sta condition_kind
+-    lda expression_type
+-    cmp #type_word
++    ldx expression_type
++    cpx #type_word
+     bne +
+-    lda condition_kind
+     ora #stmt_word
+-    sta condition_kind
+-+   pla
+++   sta condition_kind
++    pla
+     tax
+     lda condition_kind
+     sta statement_kind,x
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -100,7 +100,6 @@
+ pointer_read_operand:
+     lda var_kinds,x
+     and #signature_type_mask
+-    bne pointer_operand
+ pointer_operand:
+     stx array_reference_id
+     pha
+@@ -145,13 +144,16 @@
+     and #$81|pointer_address_signature|array_scalar_reference
+     eor #array_pointer_read|1
+ !if public_pointer {
++record_access_mode_hook:
+     ldx array_reference_id
++record_access_mode_default:
+     bmi .transported
+     cpx #pointer_borrowed_call_tag
+     bcc +
+     cpx #pointer_frame_tag
+     bcs +
+ .transported:
++record_access_make_borrowed:
+ } else {
+     bit array_reference_id
+     bpl +
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -158,13 +158,7 @@
+     jmp .vars
+ .implement:
+     jsr routine_keyword
+-    bcc .routine
+-    lda assembly_source
+-    beq .done
+-    jsr asm_parse_data
+-    bcc .implement
+-    bcs .done
+-.routine:
++    bcs .try_assembly_data
+     jsr declaration
+     lda assembly_source
+     beq +
+@@ -177,6 +171,11 @@
+ .body:
+     jsr parse_body
+     jmp .implement
++.try_assembly_data:
++    lda assembly_source
++    beq .done
++    jsr asm_parse_data
++    bcc .implement
+ .done:
+     ldx #0
+ -   lda body_start,x
+@@ -221,8 +220,6 @@
+     sta state_bodies,x
+     sta body_calls,x
+     jsr record_export_source
+-    inc m_exports
+-    inc body_count
+     ldx #0
+ -   lda ident,x
+     sta exports,y
+@@ -231,9 +228,11 @@
+     cpx #8
+     bne -
+     ldx m_exports
+-    dex
++record_export_signature_hook:
+     jsr routine_signature
+     sta exports,y
++    inc m_exports
++    inc body_count
+     rts
+ 
+ !zone parse_body
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -149,6 +149,6 @@
+     lda active_body
+     cmp m_exports
+     bcc .invalid
+-    jmp record_parameter_shape
++    rts
+ .invalid:
+     jmp pointer_syntax
+--- a/src/recordaddress.asm
++++ b/src/recordaddress.asm
+@@ -7,6 +7,7 @@
+ 
+ !zone read_record_address_shape
+ read_record_address_shape:
++    jsr require_private_aggregate
+     jsr record_root_shape
+     jsr select_record_path
+     cmp #var_record|type_byte
+--- a/src/recordcopypath.asm
++++ b/src/recordcopypath.asm
+@@ -81,7 +81,7 @@
+     jsr select_record_path
+     cmp #var_record|type_byte
+     bne .not_record
+-    ldx copy_side
++    jsr checked_copy_side
+     lda array_lower
+     sta copy_type,x
+     lda copy_path_owner
+@@ -114,6 +114,17 @@
+     adc copy_owner,y
+     sta copy_owner,y
+     clc
++    rts
++
++; Aggregate copies and address-taking still use private transport.
++!zone require_private_aggregate
++require_private_aggregate:
++    lda array_reference_id
++    and #$f8
++    cmp #pointer_record_parameter_tag
++    bne .ordinary
++    jmp require_private_record_projection
++.ordinary:
+     rts
+ 
+ bias_copy_argument:
+--- /dev/null
++++ b/src/recordheaderreset.asm
+@@ -0,0 +1,6 @@
++reset_record_parameters:
++    sta header_descriptor+1
++    sta header_record_low
++    sta header_record_high
++    sta header_record_count
++    rts
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -18,6 +18,7 @@
+     +record_patch named_variable_operand,$4c,record_named_variable
+     +record_patch record_store_hook,$4c,record_store_operand
+     +record_patch record_handle_hook,$20,append_pointer_handle
++    +record_patch record_access_mode_hook,$4c,record_access_mode
+     +record_patch record_assignment_hook,$4c,record_assignment_target
+     +record_patch record_resolve_hook,$4c,record_resolve_operand
+     +record_patch record_address_hook,$4c,record_address_operand
+@@ -56,7 +57,7 @@
+ !if record_base_hooks_end-record_parameter_hooks > $ff { !error "record hooks exceed one byte" }
+ 
+ record_extra_hooks:
+-    +record_patch record_public_header_hook,$20,save_public_record_header
++    +record_patch record_export_signature_hook,$20,save_record_parameters
+     +record_patch record_external_header_hook,$20,require_scalar_interface
+     +record_patch record_reset_header_hook,$20,reset_record_parameters
+     +record_patch record_compare_header_hook,$20,compare_record_parameters
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -14,21 +14,9 @@
+ record_group_type = header_record_count+1
+ !if record_group_type >= module_ram { !error "record parameters exceed the compiler's signature rows" }
+ 
+-reset_record_parameters:
+-    sta header_descriptor+1
+-    sta header_record_low
+-    sta header_record_high
+-    sta header_record_count
+-    rts
+-
+ require_scalar_interface:
+     lda header_record_count
+     bne bad_record_parameter
+-    jmp lookup_named_declaration
+-
+-save_public_record_header:
+-    ldx m_exports
+-    jsr save_record_parameters
+     jmp lookup_named_declaration
+ 
+ !zone declare_record_parameter
+@@ -45,28 +33,25 @@
+     lda assembly_source
+     bne bad_record_parameter
+     ldx #0
+-    ldy #0
+ .next:
+     lda declaration_types,x
+     cmp #var_record|type_byte
+     bne .advance
++    txa
++    asl
++    asl
++    tay
+     lda declaration_shapes,y
+     cmp array_lower
+     beq .found
+ .advance:
+-    iny
+-    iny
+-    iny
+-    iny
+     inx
+     cpx declaration_count
+     bcc .next
+ bad_record_parameter:
+     jmp syntax_at_name
+ .found:
+-    txa
+-    asl
+-    asl
++    tya
+     asl
+     asl
+     sta record_group_type
+@@ -113,10 +98,14 @@
+     tax
+     rts
+ 
+-record_parameter_operand:
++is_record_formal:
+     lda parameter_kinds,x
+     and #15
+     cmp #typed_argument_record_pointer
++    rts
++
++record_parameter_operand:
++    jsr is_record_formal
+     bne .ordinary_operand
+     jsr mark_record_parameter
+     lda #0
+@@ -125,9 +114,7 @@
+     jmp parameter_operand
+ 
+ record_parameter_width:
+-    lda parameter_kinds,x
+-    and #15
+-    cmp #typed_argument_record_pointer
++    jsr is_record_formal
+     bne .ordinary
+     jsr peek
+     cmp #'^'
+@@ -142,9 +129,7 @@
+     jmp reference_parameter_type
+ 
+ probe_record_parameter:
+-    lda parameter_kinds,x
+-    and #15
+-    cmp #typed_argument_record_pointer
++    jsr is_record_formal
+     bne .ordinary_probe
+     clc
+     rts
+@@ -152,9 +137,7 @@
+     jmp pointer_parameter_type
+ 
+ record_parameter_store:
+-    lda parameter_kinds,x
+-    and #15
+-    cmp #typed_argument_record_pointer
++    jsr is_record_formal
+     beq +
+     lda parameter_kinds,x
+     jmp record_parameter_store_hook+3
+@@ -210,11 +193,13 @@
+     bcc .plain
+     cmp #pointer_record_parameter_tag+2*max_args
+     bcs .plain
++    ldx active_body
++    cpx m_exports
++    bcc .project
+     and #7
+-    sta value
+-    lda #0
+-    sta value+1
+-    jmp reference_parameter_term
++    tax
++    tya
++    jmp reference_parameter_argument
+ .project:
+     sta value
+     tya
+@@ -230,9 +215,7 @@
+ !zone parse_formal_pointer_value
+ parse_formal_pointer_value:
+     pha
+-    lda parameter_kinds,x
+-    and #15
+-    cmp #typed_argument_record_pointer
++    jsr is_record_formal
+     bne .borrowed
+     pla
+     beq .plain
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -62,7 +62,7 @@
+ .frame:
+     jmp record_frame_shape
+ .parameter:
+-    jmp require_private_record_projection
++    jmp record_parameter_shape
+ 
+ ; The patched scanner already popped and tested the address marker.
+ copy_record_pointer:
+--- a/src/recordpublicparse.asm
++++ b/src/recordpublicparse.asm
+@@ -12,3 +12,9 @@
+ 
+ .invalid:
+     jmp pointer_syntax
++
++; Copy lookahead reaches here only after selecting an aggregate.
++checked_copy_side:
++    jsr require_private_aggregate
++    ldx copy_side
++    rts
+--- /dev/null
++++ b/src/recordscalarparse.asm
+@@ -0,0 +1,16 @@
++; Select the owner-bearing gate only for scalar fields of public
++; record formals. All other pointer operands use the ordinary classifier.
++!zone record_access_mode
++record_access_mode:
++    ldx array_reference_id
++    cpx #pointer_record_parameter_tag
++    bcc .ordinary
++    cpx #pointer_record_parameter_tag+2*max_args
++    bcs .ordinary
++    ldy active_body
++    cpy m_exports
++    bcs .ordinary
++    jmp record_access_make_borrowed
++.ordinary:
++    cpx #0
++    jmp record_access_mode_default
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -57,7 +57,8 @@
+     !source "src/localrecordwidth.asm"
+     !source "src/recordindexcondition.asm"
+     !source "src/recordcopyswap.asm"
+-    !source "src/recordpublicparse.asm" 
++    !source "src/recordpublicparse.asm"
++
+     !if * > nested_record_ram+$200 { !error "nested record prefix exceeds two Array pages" }
+     !fill nested_record_ram+$200-*,0
+ }
+@@ -65,6 +66,7 @@
+     !source "src/recordpointerhooks.asm"
+     !source "src/recordpointerrow.asm"
+     !source "src/localrecordpointer.asm"
++    !source "src/recordheaderreset.asm"
+     !if * > nested_record_tail_ram+$fe { !error "nested record tail exceeds the gate loan" }
+ }
+ end_nested_record_tool:
+@@ -91,6 +93,7 @@
+ seed_record_parameter_tool:
+ !pseudopc record_parameter_main_ram {
+     !source "src/recordparameters.asm"
++    !source "src/recordscalarparse.asm"
+     !source "src/recordparameterhooks.asm"
+     !source "src/recordresults.asm"
+     !source "src/recordresultselector.asm"
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -50,6 +50,14 @@
+ 
+ !zone encode_schema_payload
+ encode_schema_payload:
++    ; The packed companion stages the emitter in the writable table area.
++    ; Copy it to the spare Pascal term workspace before using those tables.
++    ldx #borrowed_projection_size-1
++.copy_projection:
++    lda borrowed_projection_seed,x
++    sta borrowed_projection_ram,x
++    dex
++    bpl .copy_projection
+     ldx #schema_zp_bytes-1
+ .save:
+     lda record_schema_zp,x
+@@ -123,6 +131,8 @@
+     jmp swap_record_hooks
+ 
+ schema_emit_hooks:
++    !byte >record_emit_hook,<record_emit_hook,$4c
++    !word emit_borrowed_special_variable
+     !byte >schema_select_hook,<schema_select_hook,$20
+     !word select_schema_object
+     !byte >schema_finalize_hook,<schema_finalize_hook,$20
+@@ -230,3 +240,13 @@
+ schema_publisher_code_end:
+ !if * > record_annex_work { !error "record publisher exceeds its sealed code pages" }
+ !if schema_saved_zp+schema_zp_bytes > object+$100 { !error "record publisher scratch exceeds the first candidate page" }
++
++
++borrowed_projection_ram = term_high+max_terms
++borrowed_projection_seed:
++!pseudopc borrowed_projection_ram {
++    !source "src/borrowingemit.asm"
++}
++borrowed_projection_size = *-borrowed_projection_seed
++!if borrowed_projection_ram+borrowed_projection_size > meta | borrowed_projection_size > $80 { !error "borrowed projection exceeds the Pascal term tail" }
++!if * > schema_encoded { !error "borrowed projection seed exceeds the publisher code pages" }

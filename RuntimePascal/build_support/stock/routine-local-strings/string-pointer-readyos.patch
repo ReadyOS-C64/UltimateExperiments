@@ -1,0 +1,210 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPO,S"
++.name: !text "RPCMPP,S"
+ .end_name:
+--- a/src/framearrayvar.asm
++++ b/src/framearrayvar.asm
+@@ -23,6 +23,8 @@
+ .module_string:
+     lda wide_array_mode
+     and #$fe
++    cmp #array_element_address|$40
++    beq .string_mode
+     cmp #array_element_address
+     beq .capture_string
+     and #$f0
+@@ -34,6 +36,7 @@
+     lda #$80
+     ora wide_array_slot
+     sta wide_array_slot
++.string_mode:
+     lda wide_array_mode
+     and #1
+     ora #array_string_mode|array_element_address
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -250,6 +250,7 @@
+ term_frame_array_copy = 26
+ term_mixed_word_array_copy = 27
+ term_string_element_address = 30
++term_owned_string_pointer = 31
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+@@ -304,6 +305,9 @@
+ array_element_address = $04
+ array_strided_index = $08
+ string_element_address_flag = $10
++; ReadXW's word mode distinguishes a stored string address. The Run
++; string gate normalizes the operation back to byte elements.
++string_pointer_descriptor = type_byte|type_word
+ array_address_signature = array_element_bound ; copy this flag to the borrowed bound
+ object_version = 7
+ object_extended = 8
+@@ -364,7 +368,8 @@
+ object_frame_array_var = object_mixed_word_array_copy+2
+ object_frame_string_element = object_frame_array_var+2
+ object_string_element_address = object_frame_string_element+2
+-object_typed_end = object_string_element_address+2
++object_owned_string_pointer = object_string_element_address+2
++object_typed_end = object_owned_string_pointer+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -474,8 +479,8 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $352-7*public_pointer_var_calls
+-emit_tail_bytes = 48
++scanner_token_bytes = $35e-7*public_pointer_var_calls
++emit_tail_bytes = 55
+ phase_token_budget = $21f3+2*bare_pointer_calls+9-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a-hosted-intern_typed_imports
+@@ -692,9 +697,9 @@
+ word_copy_stock_reu = 0
+ word_copy_stock_bytes = $82
+ ; Keep the checked Run stream in the four unused snapshot gaps.
+-frame_array_var_packed_bytes = 200
+-frame_array_var_reu = $086b
+-frame_array_var_head_bytes = 149
++frame_array_var_packed_bytes = 203
++frame_array_var_head_bytes = 152
++frame_array_var_reu = $0868
+ frame_array_var_word_reu = word_copy_stock_reu+word_copy_stock_bytes
+ frame_array_var_word_bytes = 17
+ frame_array_var_resident_reu = local_record_app_resident_reu+local_record_app_resident_bytes
+@@ -1750,6 +1755,7 @@
+ !if object_typed_pointer+2*(term_frame_array_copy-term_pointer_read) <> object_frame_array_copy { !error "frame array copy version is out of order" }
+ !if object_typed_pointer+2*(term_mixed_word_array_copy-term_pointer_read) <> object_mixed_word_array_copy { !error "mixed word array copy version is out of order" }
+ !if object_typed_pointer+2*(term_string_element_address-term_pointer_read) <> object_string_element_address { !error "string element address version is out of order" }
++!if object_typed_pointer+2*(term_owned_string_pointer-term_pointer_read) <> object_owned_string_pointer { !error "stored string address version is out of order" }
+ !if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+@@ -2107,7 +2113,9 @@
+ }
+ end_comparison_tool:
+ comparison_tool_bytes = end_comparison_tool-seed_comparison_tool
+-word_copy_ram = comparison_tool_ram+comparison_tool_bytes
++; Both Run workers use the idle Heap prefix, leaving the pointer
++; checks beside the string comparison code intact.
++word_copy_ram = frame_array_var_ram+$100
+ seed_word_copy:
+ !pseudopc word_copy_ram {
+     !source "src/arraywordcopy.asm"
+@@ -2125,8 +2133,8 @@
+ !if frame_array_var_word_reu+frame_array_var_word_bytes > host_shell_begin-$1000 | frame_array_var_resident_reu+frame_array_var_resident_bytes > macro_map_resident_reu { !error "frame worker tail overlaps snapshot stock" }
+ !if frame_array_var_library_offset+frame_array_var_library_bytes <> frame_array_var_packed_bytes { !error "frame worker fragments do not fill their packet" }
+ !if frame_array_var_suspend_ram+frame_array_var_packed_bytes > term_archive_ram { !error "frame suspend copy exceeds disposable source staging" }
+-!if frame_array_var_ram+frame_array_var_size > buffer_code_ram { !error "frame array access exceeds its Run loan" }
+-!if word_copy_ram+end_word_copy-seed_word_copy > reloc_work { !error "word copy exceeds the restored compiler key lane" }
++!if frame_array_var_ram+frame_array_var_size > word_copy_ram { !error "frame array access overlaps the word copy worker" }
++!if word_copy_ram+end_word_copy-seed_word_copy > buffer_code_ram { !error "word copy overlaps the Run Buffer code" }
+ 
+ !if comparison_run_stock_reu+run_string_tools_capacity <> link_map_fragment_reu { !error "packed string tools must end at Link stock" }
+ !if link_map_fragment_reu+link_map_fragment <> frame_arena_reu { !error "Link fragment must end at record Run backing" }
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -210,6 +210,8 @@
+     beq .indexed_field
+     cmp #var_array
+     beq .element
++    cmp #var_array|var_string
++    beq .string_element
+     tya
+     jsr match_pointer_type
+     cpy #type_boolean            ; a Boolean reference requires an explicit type
+@@ -234,11 +236,17 @@
+     stx value
+     lda #term_variable
+     rts
++.string_element:
++    lda #string_element_address_flag|string_pointer_descriptor
++    bne .typed_address
+ .element:
++    lda #0
++.typed_address:
++    pha
+     tya
+     jsr match_pointer_type
+-    lda #0
+-    beq .address
++    pla
++    bpl .address
+ .field:
+     stx array_reference_id
+ record_address_hook:
+@@ -251,11 +259,16 @@
+     jsr record_term_source
+     ldx array_reference_id
+     pla
++    cmp #string_element_address_flag|string_pointer_descriptor
++    php
+     ora expression_type
+     ora #$80|array_address_signature|2*4
+     jsr array_call
+     lda #term_pointer_address
+-    rts
++    plp
++    bne +
++    lda #term_owned_string_pointer
+++   rts
+ .indexed_field:
+     jmp record_array_pointer_operand
+ 
+@@ -273,30 +286,30 @@
+ 
+ !zone prepare_wide_array_mode
+ prepare_wide_array_mode:
++    lda actual_signature
++    lsr
++    lsr                          ; item width in carry
+     lda array_base_hi,x
+     and #1
+-    sta value+1
++    bcc +
++    ora #$40
+++   tay
+     lda actual_signature
+-    and #2
+-    beq +
+-    lda value+1
+-    ora #$40
+-    sta value+1
+-+   lda actual_signature
+-    and #array_address_signature
+-    beq .ordinary
+-    lda value+1
++    and #array_address_signature|4
++    lsr
++    lsr
++    lsr                          ; write in carry, element address in A
++    bne .address
++    tya
++    bcc +
++    ora #$80
+++   sta value+1
++    jmp mark_string_shape
++.address:
++    tya
+     ora #array_element_address
+     sta value+1
+     rts
+-.ordinary:
+-    lda actual_signature
+-    and #4
+-    beq +
+-    lda value+1
+-    ora #$80
+-    sta value+1
+-+   jmp mark_string_shape
+ 
+ ; Bare pointers, nil and address expressions select pointer comparison.
+ ; Indexed or dereferenced expressions are handled by scalar comparison.

@@ -1,0 +1,109 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1812,7 +1812,8 @@
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > $400 { !error "record compiler exceeds its four-page Parse loan" }
++!if local_record_tool_bytes > $500 { !error "record compiler exceeds its five-page Parse loan" }
++!if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "record compiler overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -83,8 +83,11 @@
+     jsr unpack_boot_block
+     bcc .helpers
+ !if hosted = 0 {
+-    jsr unpack_boot_block
+-    jsr unpack_boot_block
++    jsr unpack_block
++    jsr unpack_block
++!if pointer_postfix {
++    jsr unpack_block
++}
+     lda #$90
+     ldx #phase_transfer_local_records
+     jsr transfer_phase_data
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -71,6 +71,7 @@
+ read_record_pointer_field:
+     stx array_reference_id
+     +punctuation '^'
++record_pointer_field_after_caret:
+     ldx array_reference_id
+     cpx #pointer_frame_tag
+     bcs record_field_from_local
+@@ -93,6 +94,11 @@
+ parse_record_pointer_access:
+     pha
+     jsr read_record_pointer_field
++    jmp .field
++parse_record_pointer_after_caret:
++    pha
++    jsr record_pointer_field_after_caret
++.field:
+     tay
+     pla
+     sta .mode+1
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -47,7 +47,7 @@
+     bne +
+ .record:
+     lda .operation
+-    jsr parse_record_pointer_access
++    jsr parse_record_pointer_store
+     jmp .save
+ +
+     and #var_array|var_pointer
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -293,6 +293,7 @@
+     cursor = stream
+     cpu_blocks = []
+     cold_reclaim = []
++    late_flow = []
+     for index, (target, start, size) in enumerate(records):
+         if start != cursor or size == 0 or start + size > manifest:
+             raise ValueError("Bootstrap manifest must cover the raw images in order")
+@@ -432,8 +433,11 @@
+                                                              symbols["seed_array_gates"])):
+             continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
++        if start == symbols.get("seed_app_high") and not hosted and symbols.get("pointer_postfix"):
++            late_flow.append((target, data))
++            continue
+         if start in (symbols.get("seed_cold_reclaim"), symbols.get("seed_local_record_tool")):
+-            cold_reclaim.append((end, struct.pack("<H", target) + pack_boot_block(data)))
++            cold_reclaim.append((target, data))
+             continue
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))
+@@ -445,8 +449,14 @@
+         cpu_blocks.append((target, end, struct.pack("<H", target) + pack_boot_block(data)))
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
++    late_blocks = []
++    for target, data in cold_reclaim + late_flow:
++        block = struct.pack("<H", target) + pack_block(data)
++        if unpack_stream_block(block, 2) != (data, len(block)):
++            raise ValueError("Late bootstrap block changes decoded bytes")
++        late_blocks.append((target + len(data), block))
+     packed_end = (origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks)
+-                  + 2 + sum(len(block) for _, block in cold_reclaim))
++                  + 2 + sum(len(block) for _, block in late_blocks))
+     if packed_end > stage:
+         raise ValueError(f"Packed bootstrap ends at ${packed_end:04x} and overlaps unpacking RAM at ${stage:04x}")
+     load_limit = symbols.get("boot_load_limit", stage)
+@@ -469,7 +479,7 @@
+         else:
+             raise ValueError("Bootstrap output overlaps unread input in every remaining block")
+     packed.extend(b"\0\0")
+-    for end, block in cold_reclaim:
++    for end, block in late_blocks:
+         if end > origin + len(packed):
+             raise ValueError("Late bootstrap staging overlaps its compressed input")
+         packed.extend(block)

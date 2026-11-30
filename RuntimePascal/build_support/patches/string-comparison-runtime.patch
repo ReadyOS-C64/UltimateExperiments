@@ -1,0 +1,231 @@
+--- /dev/null
++++ b/src/stringexpressionrun.asm
+@@ -0,0 +1,194 @@
++; The same page stack serves assignments and comparisons. A comparison
++; operand can extend into following pages. Origins and lengths live
++; beside the one-character buffer and are meaningful on active pages.
++string_expression_origin = string_character_buffer+2-(>string_concat_buffer)
++string_expression_length = string_expression_origin+string_concat_pages
++string_expression_length_hi = string_expression_length+string_concat_pages
++
++!zone dispatch_string_expression
++dispatch_string_expression:
++    lda last_error
++    beq +
++    rts
+++   cpx #array_expression_compare
++    bne +
++    jmp compare_string_expressions
+++   txa
++    and #$fe
++    cmp #array_expression_first
++    bne .early_range
++    ldy #8
++    jsr read_word_arg
++    jsr prepare_string_source
++    bcs .early_range
++    sta .header+1
++    stx .header+2
++    txa
++    and #7
++    ora #>array_upper_ram
++    sta string_right_upper_page
++.header:
++    lda $ffff
++    cmp string_right_capacity
++    beq +
++    bcc +
++.early_range:
++    jmp string_range_error
+++   sta .amount
++    ldx string_concat_page
++    lda wide_array_mode
++    lsr
++    bcs .resume
++    inx
++    cpx #>string_character_buffer
++    bcs .range
++    txa
++    sta string_expression_origin,x
++    stx string_concat_page
++    lda #0
++    sta string_expression_length,x
++    sta string_expression_length_hi,x
++.resume:
++    jsr expression_origin_at
++    bcs .range
++    tax
++    lda .amount
++    beq .done
++    lda string_expression_length,x
++    sta string_left_address
++    lda string_expression_length_hi,x
++    clc
++    adc string_expression_origin,x
++    sta string_left_address+1
++
++    ; The last character selects the top page. When the length is an
++    ; exact multiple of 256, the following page stays available.
++    ldy .amount
++    dey
++    tya
++    clc
++    adc string_left_address
++    lda string_left_address+1
++    adc #0
++    cmp #>string_character_buffer
++    bcs .range
++    sta string_concat_page
++    tay
++    txa
++    sta string_expression_origin,y
++
++    lda string_expression_length,x
++    clc
++    adc .amount
++    sta string_expression_length,x
++    bcc +
++    inc string_expression_length_hi,x
+++
++    lda .header+1
++    clc
++    adc #1
++    sta string_right_address
++    lda .header+2
++    bcc +
++    lda string_right_upper_page
+++   sta string_right_address+1
++    ldx string_left_address+1
++    inx
++    ldy .amount
++    jmp copy_string_bytes
++.done:
++    rts
++.range:
++    jmp string_range_error
++.amount: !byte 0
++
++; X holds an active stack page, and A returns the first page.
++expression_origin_at:
++    cpx #>string_concat_buffer
++    bcc .invalid
++    cpx #>string_character_buffer
++    bcs .invalid
++    stx .page+1
++    lda string_expression_origin,x
++    cmp #>string_concat_buffer
++    bcc .invalid
++.page:
++    cmp #0
++    beq .ok
++    bcs .invalid
++.ok:
++    clc
++    rts
++.invalid:
++    sec
++    rts
++
++!zone compare_string_expressions
++compare_string_expressions:
++    ldx string_concat_page
++    jsr expression_origin_at
++    bcs .range
++    sta .right+2
++    tay
++    tax
++    dex
++    jsr expression_origin_at
++    bcs .range
++    sta .left+2
++    tax
++    dex
++    stx string_concat_page
++    inx
++    lda string_expression_length_hi,x
++    cmp string_expression_length_hi,y
++    bne .lengths
++    lda string_expression_length,x
++    cmp string_expression_length,y
++.lengths:
++    php
++    bcc +
++    tya
++    tax
+++   lda string_expression_length,x
++    sta .end+1
++    lda string_expression_length_hi,x
++    tax
++    ldy #0
++.loop:
++    cpx #0
++    bne .left
++.end:
++    cpy #0
++    beq .prefix
++.left:
++    lda $ff00,y
++.right:
++    cmp $ff00,y
++    bne .different
++    iny
++    bne .loop
++    inc .left+2
++    inc .right+2
++    dex
++    bpl .loop
++.prefix:
++    plp
++    beq .equal
++    bcc .less
++    bcs .greater
++.different:
++    pla
++    bcc .less
++.greater:
++    lda #2
++    bne .return
++.equal:
++    lda #1
++    bne .return
++.less:
++    lda #0
++.return:
++    ldx #0
++    rts
++.range:
++    jmp string_range_error
+--- a/src/stringreference.asm
++++ b/src/stringreference.asm
+@@ -34,7 +34,7 @@
+     beq .operate
+     bit wide_array_mode
+     bmi .operate
+-    bpl .range
++    bpl .expression
+ .comparison:
+     bit wide_array_mode
+     bmi .range
+@@ -52,6 +52,8 @@
+     jmp string_range_error
+ .done:
+     rts
++.expression:
++    jmp dispatch_string_expression
+ 
+ !zone check_string_capacity
+ check_string_capacity:
+--- a/src/typedabi.asm
++++ b/src/typedabi.asm
+@@ -196,8 +196,10 @@
+     beq .ordinary_extent
+     cmp .next_marker
+     bne .bad
++    lda magic+2
++    cmp #object_string_expression
++    bcs .return_table
+ !if public_pointer {
+-    lda magic+2
+     cmp #object_pointer_result
+     bcc +
+     bit .shape_seen

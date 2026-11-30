@@ -1,0 +1,185 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -237,6 +237,7 @@
+ term_string_mixed_compare = 18
+ term_string_expression = 21
+ term_record_copy = 22
++term_frame_record_copy = 23
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+ max_args = 3
+@@ -336,7 +337,8 @@
+ object_pointer_result = 87
+ object_string_expression = 89
+ object_record_copy = 91
+-object_typed_end = object_record_copy+2
++object_frame_record_copy = 93
++object_typed_end = object_frame_record_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -557,6 +559,13 @@
+ }
+ heap_ram = window+$80
+ run_provider_packed_end = $4c00
++frame_arena_ram = $4ee8
++frame_arena_reu = $fe00
++frame_record_metadata = $90
++frame_record_unpack = $08
++frame_arena_size = $f8
++copy_frame_record = frame_arena_ram
++copy_arena_record = frame_arena_ram+3
+ run_provider_code_delta = $0c00
+ heap_decoded_ram = heap_ram+run_provider_code_delta
+ buffer_decoded_ram = buffer_code_ram+run_provider_code_delta
+@@ -916,7 +925,6 @@
+ }
+ !if public_pointer_use {
+     !source "src/publicpointeruse.asm"
+-    !source "src/rewindname.asm"
+ }
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+@@ -1570,6 +1578,7 @@
+ !if end_placement-seed_placement > $ff { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
++!if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+ !if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
+@@ -1789,6 +1798,7 @@
+ cold_reclaim_stage = module_ram
+ seed_cold_reclaim:
+ !pseudopc cold_reclaim_ram {
++    !source "src/rewindname.asm"
+     !source "src/recordpointerparse.asm"
+     !source "src/recordpointeremit.asm"
+     !source "src/pointerlocaltarget.asm"
+@@ -1812,13 +1822,16 @@
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_tool_bytes > $500 { !error "record compiler exceeds its five-page Parse loan" }
++!if local_record_tool_bytes > $600 { !error "record compiler exceeds its six-page Parse loan" }
+ !if local_record_tool_ram+local_record_tool_bytes > term_archive_ram { !error "record compiler overlaps archive helpers" }
+ !if asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 > local_record_tool_reu { !error "local record tool overlaps macro libraries" }
+ !if local_record_tool_reu+local_record_tool_bytes > asm_macro_text_reu { !error "local record tool overlaps macro text" }
+ !if (cold_reclaim_tail <= 0) | (cold_reclaim_tail > $ff) { !error "the late cold block must fit in two pages" }
+ !if seed_runtime > cold_reclaim_ram { !error "the bootstrap completion overlaps the reclaimed code" }
+ }
++!if frame_arena_ram+frame_arena_size > branch_mode { !error "frame record transfer overlaps branch workspace" }
++!if frame_arena_ram < buffer_decoded_ram+end_buffer_code-seed_buffer_code { !error "frame record transfer overlaps decoded Buffer" }
++!if frame_arena_reu+frame_arena_size > $10000 { !error "frame record provider leaves its bank" }
+ boot_manifest:
+ !word boot_stream, seed_editor, end_provider_code-seed_editor
+ !word boot_stage, seed_runner, end_tail_seed-seed_runner
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -85,6 +85,9 @@
+ !if hosted = 0 {
+     jsr unpack_block
+     jsr unpack_block
++    jsr unpack_block
++    jsr unpack_block
++    jsr unpack_block
+ !if pointer_postfix {
+     jsr unpack_block
+ }
+@@ -92,6 +95,10 @@
+     ldx #phase_transfer_local_records
+     jsr transfer_phase_data
+ }
++    jsr unpack_block
++    lda #$90
++    ldx #phase_transfer_frame_arena
++    jsr transfer_phase_data
+     ; Copy the staged helper pages after the last launch stream byte.
+     lda #>boot_upper_stage
+     ldy #>record_init_helpers_ram
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -194,6 +194,9 @@
+     ldx #phase_transfer_run_support
+     jsr load_packed_provider
+     bcs .failed
++    lda #$91
++    ldx #phase_transfer_frame_arena
++    jsr transfer_phase_data
+     ldx #phase_run
+     jsr overlay_descriptor
+ load_window:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -191,7 +191,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], support[:symbols["run_support_head_bytes"]]
+ 
+ 
+-def pack_boot(raw, symbols):
++def pack_boot(raw, symbols, *, frame_arena_seed=None):
+     load = int.from_bytes(raw[:2], "little")
+     origin = load - 2
+     stream = symbols["boot_stream"]
+@@ -294,6 +294,9 @@
+     cpu_blocks = []
+     cold_reclaim = []
+     late_flow = []
++    late_parse = []
++    late_array = []
++    late_banked = []
+     for index, (target, start, size) in enumerate(records):
+         if start != cursor or size == 0 or start + size > manifest:
+             raise ValueError("Bootstrap manifest must cover the raw images in order")
+@@ -436,6 +439,15 @@
+         if start == symbols.get("seed_app_high") and not hosted and symbols.get("pointer_postfix"):
+             late_flow.append((target, data))
+             continue
++        if not hosted and start == symbols.get("seed_parse_helpers"):
++            late_parse.append((target, data))
++            continue
++        if not hosted and start == symbols.get("seed_compiler_high"):
++            late_banked.append((target, data))
++            continue
++        if not hosted and start == symbols.get("seed_array_reference"):
++            late_array.append((target, data))
++            continue
+         if start in (symbols.get("seed_cold_reclaim"), symbols.get("seed_local_record_tool")):
+             cold_reclaim.append((target, data))
+             continue
+@@ -450,7 +462,10 @@
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
+     late_blocks = []
+-    for target, data in cold_reclaim + late_flow:
++    frame = (symbols["frame_arena_ram"], frame_arena_seed)
++    if len(frame_arena_seed) != symbols["frame_arena_size"]:
++        raise ValueError("Frame copy seed length differs from the Run loan")
++    for target, data in cold_reclaim + late_parse + late_array + late_banked + late_flow + [frame]:
+         block = struct.pack("<H", target) + pack_block(data)
+         if unpack_stream_block(block, 2) != (data, len(block)):
+             raise ValueError("Late bootstrap block changes decoded bytes")
+@@ -491,10 +506,12 @@
+     parser.add_argument("raw", type=Path)
+     parser.add_argument("symbols", type=Path)
+     parser.add_argument("output", type=Path)
++    parser.add_argument("--frame-arena-seed", type=Path, required=True)
+     args = parser.parse_args()
+     symbols = {name: int(value, 16) for name, value in re.findall(
+         r"\b(\w+)\s*=\s*\$(\w+)", args.symbols.read_text())}
+-    args.output.write_bytes(pack_boot(args.raw.read_bytes(), symbols))
++    args.output.write_bytes(pack_boot(args.raw.read_bytes(), symbols,
++                                     frame_arena_seed=args.frame_arena_seed.read_bytes()))
+ 
+ 
+ if __name__ == "__main__":
+--- a/src/phasetransferdata.asm
++++ b/src/phasetransferdata.asm
+@@ -156,3 +156,8 @@
+     !word compare_tool_stage+compare_tool_head_bytes, compare_tool_tail_reu
+     !word compare_tool_tail_bytes
+ }
++
++phase_transfer_frame_arena = *-phase_transfer_descriptors
++    !word frame_arena_ram,frame_arena_reu
++    +phase_transfer_bank 0
++    !word frame_arena_size

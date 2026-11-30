@@ -1,0 +1,90 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -303,7 +303,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $2ca
++asm_opcode_token_bytes = $2c9
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     asm_header_token_bytes = $1b3
+@@ -324,7 +324,7 @@
+     link_high_fragment = 0
+ }
+ ; Fit the phase, opcode, and scanner streams before the unchanged REU tail.
+-scanner_token_bytes = $349
++scanner_token_bytes = $34a
+ phase_token_budget = $21b6-scanner_token_bytes-asm_opcode_token_bytes
+ asm_encoder_token_bytes = $56a
+ asm_layout_token_bytes = $22a
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -192,7 +192,9 @@
+     jsr lookup_routine_local
+     bcs +
+     jmp parse_frame_pointer
+-+   jsr lookup_unit_variable
+++
++parse_unit_pointer_value:
++    jsr lookup_unit_variable
+     bcs pointer_syntax
+     tay
+     pla
+@@ -208,7 +210,10 @@
+     beq .element
+     tya
+     jsr match_pointer_type
+-    jmp .type
++    cpy #type_boolean            ; a Boolean reference requires an explicit type
++    bne .type
++    lda #var_boolean|type_byte
++    bne .type
+ .copy:
+     tya
+     jsr match_pointer_type
+--- a/src/typedparse.asm
++++ b/src/typedparse.asm
+@@ -131,20 +131,24 @@
+     and slot_bits,x
+     bne .bad
+     ldy .kind
+-    lda .variable_kinds-typed_argument_var_word,y
+-    cmp var_kinds,x
+-    bne .bad
+-    stx .address+1
++    lda .local_kinds-typed_argument_var_word,y
++    sta expression_type
++    jsr rewind_name
+     lda #<.address
+     ldy #>.address
+     jmp capture_pointer_argument
+ .address:
+-    lda #0
+-    sta value
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr .unit_address
++    ldx #0
++    jmp save_term
++.unit_address:
+     lda #1
+-    sta value+1
+-    lda #term_variable
+-    jmp append_generated_term
++    pha
++    jsr name
++    jmp parse_unit_pointer_value
+ .local:
+     ldy .kind
+     cmp .local_kinds-typed_argument_var_word,y
+@@ -160,8 +164,6 @@
+     jmp reference_parameter_argument
+ .bad:
+     jmp syntax_at_name
+-.variable_kinds:
+-    !byte type_word,type_byte,var_boolean|type_byte
+ .local_kinds:
+     !byte type_word,type_byte,type_boolean
+ .kind: !byte 0

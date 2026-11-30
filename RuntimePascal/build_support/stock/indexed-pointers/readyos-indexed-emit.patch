@@ -1,0 +1,182 @@
+--- /dev/null
++++ b/src/macro-next-page.asm
+@@ -0,0 +1,11 @@
++; Every layout pass reads the same expanded stream from REU.
++macro_next_source_page:
++    clc
++    adc #(>asm_macro_text_reu)-(>asm_macro_text)
++    ldy #>asm_source_page
++    jsr macro_page_dma
++    lda #$91
++    jsr dma
++    ldy asm_cursor
++    jmp asm_read_memory
++
+--- a/src/emitter.asm
++++ b/src/emitter.asm
+@@ -45,22 +45,25 @@
+     sta export_offset
+     tay
+     sta code_page
+-    lda #>object
+-    sta put_byte+2
++    jsr load_indexed_emit
+ .body:
+     ldx body_index
+     lda body_marks,x
+     bne +
+     jmp next_body
+-+   tya
+-    sta body_entries,x
+++   txa
++    beq +
++    tya
+++   sta body_entries,x
+     lda code_page
+     sta body_entry_pages,x
+     cpx m_exports
+     bcs .interface_done
+     ldx export_offset
++    txa
++    beq +
+     tya
+-    sta exports+9,x
+++   sta exports+9,x
+     lda exports+8,x
+     jsr use_call_signature
+     lda code_page
+@@ -886,5 +889,13 @@
+     !source "src/emitexternalvar.asm"
+     !source "src/emitfailure.asm"
+     jmp fail
++load_indexed_emit:
++    ldx #phase_transfer_emit_catalog
++    jsr read_phase_data
++    ldx #>indexed_emit_stage_end
++    jsr checksum_through_page
++    bne asm_tool_unavailable
++    jsr unpack_staged_block
++    jmp indexed_emit_ram
+ emit_pascal_end:
+ !source "src/asmemit.asm"
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -133,13 +133,12 @@
+     +phase_transfer_bank 1
+     !word catalog_loader_bytes-link_validator_head_bytes-link_header_fragment-link_map_fragment-link_validate_fragment
+ catalog_loader_transfer_end = *-phase_transfer_descriptors
+-    !word link_validator_end-link_library_fragment-link_high_fragment
++phase_transfer_emit_catalog = catalog_loader_transfer_end
++    !word indexed_emit_stage
+     !word (host_high_seed_reu+readyos_tail+host_high_token_bytes) & $ffff
+     +phase_transfer_bank 1
+     !word link_high_fragment
+-    !word link_validator_end-link_library_fragment
+-    !word (host_library_seed_reu+readyos_tail) & $ffff
+-    +phase_transfer_bank 1
+-    !word link_library_fragment
++phase_transfer_macro_workspace = *-phase_transfer_descriptors
++    !word asm_macro_control_ram,asm_macro_backup_reu,asm_macro_control_loan
+ phase_transfer_link_end = *-phase_transfer_descriptors
+ }
+--- a/src/asmmacrobridge.asm
++++ b/src/asmmacrobridge.asm
+@@ -1,25 +1,9 @@
+-; Every layout pass reads the same expanded stream from REU.
+-macro_next_source_page:
+-    clc
+-    adc #(>asm_macro_text_reu)-(>asm_macro_text)
+-    ldy #>asm_source_page
+-    jsr macro_page_dma
+-    lda #$91
+-    jsr dma
+-    ldy asm_cursor
+-    jmp asm_read_memory
+-
+ ; This loan may also cover the start of the ABI tool. Return it
+ ; before either starting Emit or unwinding an unsuccessful prepass.
+ !zone transfer_macro_workspace
+ transfer_macro_workspace:
+-    pha
+-    ldx #0
+-    lda #<.backup
+-    ldy #>.backup
+-    jmp transfer_selected_descriptor
+-.backup:
+-    !word asm_macro_control_ram,asm_macro_backup_reu,asm_macro_control_loan
++    ldx #phase_transfer_macro_workspace
++    jmp transfer_phase_data
+ 
+ !if * > load_stage { !error "active macro helpers overlap the symbol and catalog workspace" }
+ 
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -189,6 +189,11 @@
+ declaration_shapes = declaration_types+max_named_declarations
+ meta = $5600                   ; metadata precedes the two adjacent code pages
+ object = meta+$100
++; Before Emit writes code, the empty output buffer can house the prefix
++; writer. It returns before the first routine can overwrite its bytes.
++indexed_emit_ram = object+$40
++indexed_emit_stage_end = object+$200
++indexed_emit_stage = indexed_emit_stage_end-link_high_fragment
+ object_extension = object+$100
+ magic = meta
+ m_size = meta + 3
+@@ -495,7 +500,7 @@
+ ; stage over the stale Parse links and routine names above the code window.
+ emit_packed_end = load_stage+$70
+ parse_packed_end = load_stage+$80 ; argument records follow the borrowed area
+-asm_opcode_token_bytes = $286+hosted
++asm_opcode_token_bytes = $299
+ !if hosted {
+     ; Snapshot gaps and packed high RAM carry the tail of the checked Link validator.
+     ; The extra header bytes move the same Link bytes into the gap before Validate.
+@@ -521,7 +526,7 @@
+ emit_tail_bytes = 51
+ phase_token_budget = $21f3+2*bare_pointer_calls+13-scanner_token_bytes-asm_opcode_token_bytes
+-asm_encoder_token_bytes = $575
++asm_encoder_token_bytes = $578
+-asm_layout_token_bytes = $22a-2*hosted-intern_typed_imports
++asm_layout_token_bytes = $229-2*hosted-intern_typed_imports
+-asm_owned_token_bytes = $1b1-12*hosted
++asm_owned_token_bytes = $1b1-15*hosted
+ asm_macro_token_bytes = $509
+ asm_reference_token_bytes = $1b9
+@@ -531,7 +536,7 @@
+ asm_macro_control_token_bytes = $620
+ ; The hosted decoder needs a short input margin beyond the decoded macro tool.
+ asm_macro_control_loan = asm_macro_control_pages*$100+$40-$36*public_array_callers
+-asm_abi_token_bytes = $954+$11*hosted+intern_typed_imports
++asm_abi_token_bytes = $955+$11*hosted+intern_typed_imports
+ asm_abi_snapshot_ram = window
+ asm_layout_snapshot_ram = asm_abi_snapshot_ram+asm_abi_token_bytes
+ asm_snapshot_ram = asm_layout_snapshot_ram+asm_layout_token_bytes
+@@ -1376,6 +1381,7 @@
+ !pseudopc asm_opcode_ram {
+     !source "src/asmopcodes.asm"
+     !source "src/asmexpression.asm"
++    !source "src/macro-next-page.asm"
+ }
+ end_asm_opcodes:
+ asm_opcode_size = end_asm_opcodes-seed_asm_opcodes
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -324,7 +324,16 @@
+             if not loader_size <= offset or len(shared_tail) > limit - offset:
+                 raise ValueError("Catalog loader and comparison tail overlap")
+             loader = checked_header(wire, loader_size, input_address & 255)
+-            sealed = (loader.ljust(offset, bytes(1)) + shared_tail).ljust(limit, bytes(1))
++            emit = Path(__file__).resolve().parent.parent.joinpath("catalog-emit.bin").read_bytes()
++            start = symbols["indexed_emit_stage"]
++            target = symbols["indexed_emit_ram"]
++            emitted = struct.pack("<H", target) + pack_block(emit)
++            if check_in_place(emitted, start, target) != emit:
++                raise ValueError("Catalog prefix emitter changes decoded bytes")
++            high_size = symbols["link_high_fragment"]
++            emit_packet = checked_header(emitted, high_size, start & 255)
++            sealed = (loader.ljust(offset - high_size, bytes(1)) + emit_packet
++                      + shared_tail).ljust(limit, bytes(1))
+         else:
+             sealed = checked_header(wire, limit, input_address & 255)
+         if "host_high_seed_reu" not in symbols:

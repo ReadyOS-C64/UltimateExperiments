@@ -1,0 +1,225 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -105,15 +105,15 @@
+     link_high_fragment = $f9
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+-    host_mid_token_bytes = $69f
++    host_mid_token_bytes = $69e
+     host_mid_reu = for_parser_ram-$1000
+     ; Include the compiler tail, borrowed pointers, and the Array helpers.
+     ; The launcher maps their entire BASIC-shadow extent before the library.
+     host_banked_bytes = library_disk_ram-compiler_high_ram
+-    host_banked_token_bytes = $685-public_array_callers
++    host_banked_token_bytes = $686-public_array_callers
+     host_banked_reu = compiler_high_ram-$1000
+     asm_typed_mid_bytes = host_mid_bytes-host_mid_token_bytes
+-    asm_typed_banked_bytes = $104+public_array_callers
++    asm_typed_banked_bytes = $103+public_array_callers
+     host_banked_seed_bytes = host_banked_token_bytes+asm_typed_banked_bytes
+     !if host_banked_seed_bytes > host_banked_bytes { !error "packed banked seed exceeds its snapshot" }
+     asm_typed_library_bytes = asm_typed_token_bytes-asm_typed_mid_bytes-asm_typed_banked_bytes-asm_typed_parse_bytes
+@@ -244,6 +244,7 @@
+ term_string_mixed_compare = 18
+ term_string_expression = 21
+ term_record_copy = 22
++term_frame_record_copy = 23
+ term_public_array_getter = 19   ; hidden getter also selects the public-array object version
+ term_length_byte = $40         ; private flag on a widened term_group
+ term_boolean_group = $10       ; private flag on term_group
+@@ -344,7 +345,8 @@
+ object_pointer_result = 87
+ object_string_expression = 89
+ object_record_copy = 91
+-object_typed_end = object_record_copy+2
++object_frame_record_copy = 93
++object_typed_end = object_frame_record_copy+2
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -568,7 +570,7 @@
+ comparison_app_parse_capacity = $273
+ comparison_stock_bytes = $500
+ comparison_disk_stage = window
+-comparison_disk_bytes = $e00
++comparison_disk_bytes = $f00
+ record_pointer_tool_reu = $a500
+ owned_record_stock_reu = $d600
+ record_pointer_disk_stage = comparison_disk_stage+comparison_stock_bytes
+@@ -590,14 +592,14 @@
+ local_record_middle_bytes = asm_macro_library_reu-local_record_middle_reu
+ local_record_tail_bytes = $140
+ local_record_extra_reu = $fa00
+-local_record_extra_bytes = $170
++local_record_extra_bytes = $270
+ local_record_stock_bytes = local_record_front_bytes+local_record_head_bytes+local_record_middle_bytes+local_record_tail_bytes+local_record_extra_bytes
+ record_stock_bytes = record_pointer_disk_bytes+local_record_stock_bytes
+ !if owned_record_stock_reu+record_stock_bytes > $10000 { !error "owned record tool crosses its compiler bank" }
+ record_packed_disk_delta = >(local_record_stock_ram-local_record_stock_disk_stage)
+ record_stock_install_ram = local_record_stock_disk_stage+local_record_stock_bytes
+ comparison_keys_reu = $d400
+-host_provider_token_bytes = $29b
++host_provider_token_bytes = $29e
+ comparison_disk_end = comparison_disk_stage+comparison_disk_bytes
+ comparison_file_ram = load_stage+host_provider_token_bytes
+ comparison_tool_ram = compiler_key_ram & $ff00
+@@ -623,6 +625,13 @@
+ }
+ heap_ram = window+$80
+ run_provider_packed_end = $4c00
++frame_arena_ram = $4ee8
++frame_arena_reu = $fe00
++frame_record_metadata = $90
++frame_record_unpack = $08
++frame_arena_size = $f8
++copy_frame_record = frame_arena_ram
++copy_arena_record = frame_arena_ram+3
+ run_provider_code_delta = $0c00
+ heap_decoded_ram = heap_ram+run_provider_code_delta
+ buffer_decoded_ram = buffer_code_ram+run_provider_code_delta
+@@ -1666,6 +1675,7 @@
+ !if end_placement-seed_placement > $100 { !error "placement code exceeds its CPU page" }
+ !if array_init_present+1 > parse_metadata_ram { !error "array descriptors overlap parse metadata" }
+ !if object_typed_pointer+2*(term_record_copy-term_pointer_read) <> object_record_copy { !error "record copy version is out of order" }
++!if object_typed_pointer+2*(term_frame_record_copy-term_pointer_read) <> object_frame_record_copy { !error "frame record copy version is out of order" }
+ !if object_typed_pointer+2*(term_strided_record-term_pointer_read) <> object_strided_record { !error "strided access version is out of order" }
+ !if object_typed_pointer+2*(term_strided_pointer-term_pointer_read) <> object_strided_pointer { !error "strided pointer version is out of order" }
+ !if object_typed_pointer+2*(term_string_mixed_compare-term_pointer_read) <> object_string_mixed_compare { !error "mixed string comparison version is out of order" }
+@@ -1996,10 +2006,10 @@
+ }
+ end_local_record_tool:
+ local_record_tool_bytes = end_local_record_tool-seed_local_record_tool
+-!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$100 { !error "record staging exceeds the temporary Array helper loan" }
++!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$200 { !error "record staging exceeds the temporary Array helper loan" }
+ !if local_record_extra_reu <> record_pointer_archive_reu+body_archive_stride { !error "record extra stock must follow the relocated archive" }
+ !if comparison_disk_end > load_stage { !error "record installer exceeds the inactive overlay window" }
+-!if local_record_extra_reu+local_record_extra_bytes > $10000 { !error "record stock exceeds the app bank" }
++!if local_record_extra_reu+local_record_extra_bytes > frame_arena_reu { !error "record stock overlaps the Run transfer seed" }
+ !if record_pointer_tool_ram+record_pointer_disk_bytes > local_record_tool_ram { !error "record entry overlaps decoded workspace" }
+ !if local_record_head_reu <> record_init_helpers_ram-$1000 { !error "record head must occupy the idle declaration shadow" }
+ !if local_record_head_reu+local_record_head_bytes > compare_tool_head_reu { !error "record head overlaps the Array gate snapshot" }
+@@ -2025,6 +2035,9 @@
+ 
+ 
+ 
++!if frame_arena_ram+frame_arena_size > branch_mode { !error "frame record transfer overlaps branch workspace" }
++!if frame_arena_ram < buffer_decoded_ram+end_buffer_code-seed_buffer_code { !error "frame record transfer overlaps decoded Buffer" }
++!if frame_arena_reu+frame_arena_size > $10000 { !error "frame record provider leaves its bank" }
+ boot_manifest:
+ !word boot_stream, seed_editor, end_provider_code-seed_editor
+ !word boot_stage, seed_runner, end_tail_seed-seed_runner
+--- a/src/bootstrap.asm
++++ b/src/bootstrap.asm
+@@ -73,6 +73,12 @@
+ .helpers:
+     jsr unpack_boot_block
+     bcc .helpers
++    jsr unpack_block
++    jsr unpack_block
++    jsr unpack_block
++    lda #$90
++    ldx #dispatch_frame_arena
++    jsr transfer_dispatch_data
+     ; Copy the staged helper pages after the last launch stream byte.
+     lda #>boot_upper_stage
+     ldy #>record_init_helpers_ram
+--- a/src/resident.asm
++++ b/src/resident.asm
+@@ -198,6 +198,8 @@
+     ldx #phase_transfer_run_support
+     jsr load_packed_provider
+     bcs .failed
++    ldx #dispatch_frame_arena
++    jsr read_dispatch_data
+     ldx #phase_run
+     jsr overlay_descriptor
+ load_window:
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -200,7 +200,7 @@
+     return seeds, placements, support[symbols["run_support_head_bytes"]:], typed_tail, emit_tail
+ 
+ 
+-def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None):
++def pack_boot(raw, symbols, *, seed_file=None, comparison_file=None, frame_arena_seed=None):
+     file_index = symbols.get("boot_file_seed")
+     if (seed_file is None) != (file_index is None):
+         raise ValueError("Seed file output must match the bootstrap configuration")
+@@ -380,6 +380,7 @@
+ 
+     cursor = stream
+     cpu_blocks = []
++    late_code = []
+     for index, (target, start, size) in enumerate(records):
+         if start != cursor or size == 0 or start + size > manifest:
+             raise ValueError("Bootstrap manifest must cover the raw images in order")
+@@ -600,6 +601,9 @@
+                                                              symbols["seed_array_gates"], symbols["seed_compiler_keys"])):
+             continue                   # Packed directly into the ReadyOS snapshot.
+         end = target + len(data)
++        if start in (symbols["seed_term_archive"], symbols["seed_editor_installer"]):
++            late_code.append((target, data))
++            continue
+         in_app_high = (symbols.get("app_high_ram", 0x10000)
+                        <= target < end <= symbols.get("app_high_end", 0))
+         if target < stream or (end > symbols["library_disk_limit"] and not in_app_high):
+@@ -611,6 +615,15 @@
+     if cursor != manifest:
+         raise ValueError("Bootstrap manifest omitted raw data")
+     packed_end = origin + len(packed) + sum(len(block) for _, _, block in cpu_blocks) + 2
++    if len(frame_arena_seed) != symbols["frame_arena_size"]:
++        raise ValueError("Frame copy seed length differs from the Run loan")
++    late_blocks = []
++    for target, data in late_code + [(symbols["frame_arena_ram"], frame_arena_seed)]:
++        block = struct.pack("<H", target) + pack_block(data)
++        if unpack_stream_block(block, 2) != (data, len(block)):
++            raise ValueError("Late bootstrap block changes decoded bytes")
++        late_blocks.append((target + len(data), block))
++        packed_end += len(block)
+     if packed_end > stage:
+         raise ValueError(f"Packed bootstrap ends at ${packed_end:04x} and overlaps unpacking RAM at ${stage:04x}")
+     load_limit = symbols.get("boot_load_limit", stage)
+@@ -633,6 +646,10 @@
+         else:
+             raise ValueError("Bootstrap output overlaps unread input in every remaining block")
+     packed.extend(b"\0\0")
++    for end, block in late_blocks:
++        if end > origin + len(packed):
++            raise ValueError("Late bootstrap staging overlaps its compressed input")
++        packed.extend(block)
+     return packed
+ 
+ 
+@@ -643,13 +660,14 @@
+     parser.add_argument("output", type=Path)
+     parser.add_argument("--seed-output", type=Path)
+     parser.add_argument("--comparison-output", type=Path)
++    parser.add_argument("--frame-arena-seed", type=Path, required=True)
+     args = parser.parse_args()
+     symbols = {name: int(value, 16) for name, value in re.findall(
+         r"\b(\w+)\s*=\s*\$(\w+)", args.symbols.read_text())}
+     seed_file = None if args.seed_output is None else bytearray()
+     comparison_file = None if args.comparison_output is None else bytearray()
+     packed = pack_boot(args.raw.read_bytes(), symbols, seed_file=seed_file,
+-                       comparison_file=comparison_file)
++                       comparison_file=comparison_file, frame_arena_seed=args.frame_arena_seed.read_bytes())
+     if args.comparison_output is not None:
+         args.comparison_output.write_bytes(comparison_file)
+     if args.seed_output is not None:
+--- a/src/phasetransfer.asm
++++ b/src/phasetransfer.asm
+@@ -63,3 +63,5 @@
+     !word host_resident_stage,host_dispatch_begin-$1000,host_dispatch_token_bytes
+ dispatch_emit_tail = *-dispatch_descriptors
+     !word emit_packed_end-emit_tail_bytes,emit_tail_reu,emit_tail_bytes
++dispatch_frame_arena = *-dispatch_descriptors
++    !word frame_arena_ram,frame_arena_reu,frame_arena_size
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMP7,S"
++.name: !text "RPCMP8,S"
+ .end_name:

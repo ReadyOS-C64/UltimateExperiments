@@ -1,0 +1,337 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -3,6 +3,8 @@
+ !ifndef pointer_results { pointer_results = 0 }
+ !ifndef pointer_postfix { pointer_postfix = 0 }
+ !ifndef public_pointer { public_pointer = 0 }
++!ifndef public_pointer_use { public_pointer_use = 0 }
++!if public_pointer_use & (public_pointer = 0) { !error "borrowed result uses require public pointer results" }
+ !if public_pointer & (pointer_postfix = 0) { !error "public pointer results require the checked pointer-call compiler" }
+ !if pointer_postfix & (pointer_results = 0) { !error "pointer call dereference requires pointer results" }
+ !ifndef public_array_wire { public_array_wire = 0 }
+@@ -775,9 +777,9 @@
+ ; Both packed launch images end before the ReadyOS shim.
+ boot_stage = app_high_end-$100
+ !if pointer_results & (hosted | (public_array_wire = 0)) { !error "this pointer result loan uses the standalone public-array build" }
+-boot_load_limit = library_disk_limit+$400*public_array_wire+$200*pointer_postfix
++boot_load_limit = library_disk_limit+$400*public_array_wire+$200*pointer_postfix+$100*public_pointer_use
+ boot_flow_stage = $bc00
+-boot_flow_pages = 2
++boot_flow_pages = 2+public_pointer_use
+ boot_upper_stage = parse_helpers_end
+ boot_mid_stage = source
+ phase_edit = 0
+@@ -876,6 +878,10 @@
+ !source "src/scannerload.asm"
+ !if public_array_wire {
+     !source "src/publicarrayemit.asm"
++}
++!if public_pointer_use {
++    !source "src/publicpointeruse.asm"
++    !source "src/rewindname.asm"
+ }
+ !if * > window { !error "resident code overlaps the overlay window" }
+ 
+@@ -1681,6 +1687,7 @@
+         !source "src/parseexport.asm"
+         !if public_pointer {
+             !source "src/publicpointercall.asm"
++            !if public_pointer_use { !source "src/publicpointerargs.asm" }
+             !source "src/emittrailers.asm"
+         }
+     }
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -273,6 +273,12 @@
+     lda #0
+     jmp reference_parameter_argument
+ .owned:
++!if public_pointer_use {
++    jsr lookup_public_pointer_result
++    bcs +
++    jmp public_pointer_argument
+++
++}
+     jsr rewind_name
+ .capture:
+ capture_public_pointer_result:
+@@ -338,6 +344,10 @@
+     jsr is_letter
+     bcc .miss
+     jsr name
++!if public_pointer_use {
++    jsr lookup_public_pointer_result
++    bcc .call_suffix
++}
+     jsr lookup_parameter
+     bcs .variable
+     jsr pointer_parameter_type
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -180,7 +180,12 @@
+     pla
+     jmp borrowed_comparison_operand
+ .owned:
++!if public_pointer_use {
++    jmp parse_pointer_named_value
++} else {
+     jsr check_owned_comparison
++}
++parse_owned_pointer_value:
+     jsr lookup_routine_local
+     bcs +
+     jmp parse_frame_pointer
+--- a/src/parsestateref.asm
++++ b/src/parsestateref.asm
+@@ -10,7 +10,11 @@
+     jsr qualified_variable_id
+     jmp qualified_reference_term
+ .missing:
++!if public_pointer_use {
++    jmp public_pointer_var
++} else {
+     jmp syntax_at_name
++}
+ 
+ compile_alias_reference:
+     lda var_kinds,x
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -84,12 +84,17 @@
+     cpx m_exports
+     bcc .invalid
+ }
++parse_checked_pointer_call:
+     +pointer_result_width
+     jsr match_pointer_type
+     +encode_pointer_result
+     sta expression_type
+     lda pointer_comparison
+     pha
++!if public_pointer_use {
++    lda #0
++    sta pointer_comparison
++}
+     jsr named_call_term
+     tay
+     pla
+--- /dev/null
++++ b/src/publicpointerargs.asm
+@@ -0,0 +1,38 @@
++parse_borrowed_pointer_operand:
++    pha
++    jsr rewind_name
++    jsr name
++    pla
++    jmp parse_checked_pointer_call
++
++!zone public_pointer_argument
++public_pointer_argument:
++    tax
++    lda term_count
++    pha
++    jsr .term
++    pla
++    tax
++    jmp end_argument_at_x
++.term:
++    lda current_term
++    pha
++    jsr reserve_term
++    txa
++    jsr parse_borrowed_pointer_operand
++    ldx #0
++    jmp save_term
++
++!zone public_pointer_var
++public_pointer_var:
++    lda current_term
++    pha
++    jsr reserve_term
++    jsr record_term_source
++    jsr qualified_signature
++    bcc +
++    jmp pointer_syntax
+++   ldy #pointer_address_signature
++    jsr parse_public_call_mode
++    ldx #0
++    jmp save_term
+--- a/src/publicpointercall.asm
++++ b/src/publicpointercall.asm
+@@ -1,6 +1,11 @@
+ ; Keep the provider key before reserving the Array accessor's key.
+ !zone parse_public_call_operand
+ parse_public_call_operand:
++!if public_pointer_use {
++    ldy #0
++parse_public_call_mode:
++    sty .mode+1
++}
+     tax
+     and #signature_type_mask
+     bne .ordinary
+@@ -11,6 +16,13 @@
+     tax
+     pla
+     bcs .known
++!if public_pointer_use {
++    ldy expression_type
++    cpy #pointer_result_byte
++    beq .known
++    cpy #pointer_result_word
++    beq .known
++}
+     sta .signature+1
+     txa
+     pha
+@@ -19,6 +31,11 @@
+     sty .key_high+1
+     pla
+     tax
++!if public_pointer_use {
++.mode:
++    ldy #0
++    bne .reference
++}
+     lda expression_type
+     cmp #type_procedure
+     beq .write
+@@ -28,6 +45,13 @@
+ .write:
+     txa
+     ora #$80
++!if public_pointer_use {
++    bne .prepare
++.reference:
++    txa
++    jsr match_pointer_type
++    ora #pointer_address_signature
++}
+ .prepare:
+     ldx #pointer_external_call_tag
+     stx array_reference_id
+@@ -35,6 +59,12 @@
+ .ordinary:
+     txa
+ .known:
++!if public_pointer_use {
++    ldy .mode+1
++    beq +
++    jmp pointer_syntax
+++
++}
+     jmp typed_call_known
+ 
+ ; Push the key of this call before recursively parsing its actuals.
+--- /dev/null
++++ b/src/publicpointeruse.asm
+@@ -0,0 +1,67 @@
++; Return a public pointer result's type. A qualified match advances to
++; the member's suffix for the comparison probe. A miss restores the
++; prefix so ordinary pointer name lookup can continue.
++!zone lookup_public_pointer_result
++lookup_public_pointer_result:
++    jsr peek
++    cmp #'.'
++    beq .qualified
++    ; An unqualified bare name can belong to a local, parameter or state.
++    cmp #'('
++    bne .missing
++    jsr lookup_routine
++    bcs .alias
++    ldx lookup_index
++    cpx m_exports
++    bcs .missing
++.result:
++    jsr compile_return_type
++    jmp check_private_pointer_result
++.alias:
++    jsr lookup_external
++    bcs .used
++    lda lookup_index
++    jsr external_key_offset
++    lda extern_keys+16,y
++    bne .result
++.used:
++    jsr lookup_used_routine
++    bcc .result
++    bcs .missing
++.qualified:
++    jsr qualified_tail
++    jsr qualified_signature
++    bcs .rewind
++    jsr .result
++    bcc .found
++.rewind:
++    jsr rewind_name
++    jsr name
++.missing:
++    sec
++.found:
++    rts
++
++!zone parse_pointer_named_value
++parse_pointer_named_value:
++    pla                         ; the scanner's pending address-of marker
++    bne .owned
++    bit pointer_comparison
++    bpl .owned
++    jsr lookup_public_pointer_result
++    bcs .plain
++    ldx pointer_comparison
++    cpx #$81
++    beq .mixed
++    ldx #$82
++    stx pointer_comparison
++    jmp parse_borrowed_pointer_operand
++.plain:
++    lda #0
++.owned:
++    pha
++    jsr check_owned_comparison
++    jmp parse_owned_pointer_value
++.mixed:
++    jmp pointer_syntax
++
+--- /dev/null
++++ b/src/rewindname.asm
+@@ -0,0 +1,16 @@
++; A failed constant lookup restores the two saved source coordinates.
++rewind_constant_name:
++    pla
++    sta source_read+2
++    pla
++    sta cursor
++    sec
++    rts
++
++rewind_name:
++    lda name_source
++    sta cursor
++    lda name_source+1
++    ora #>source
++    sta source_read+2
++    rts
+--- a/src/scanexpect.asm
++++ b/src/scanexpect.asm
+@@ -13,19 +13,4 @@
+     !source "src/scanexpectword.asm"
+ }
+ 
+-; A failed constant lookup restores the two saved source coordinates.
+-rewind_constant_name:
+-    pla
+-    sta source_read+2
+-    pla
+-    sta cursor
+-    sec
+-    rts
+-
+-rewind_name:
+-    lda name_source
+-    sta cursor
+-    lda name_source+1
+-    ora #>source
+-    sta source_read+2
+-    rts
++!if public_pointer_use = 0 { !source "src/rewindname.asm" }

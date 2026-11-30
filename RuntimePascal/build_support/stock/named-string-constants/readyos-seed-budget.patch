@@ -1,0 +1,19 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -151,4 +151,4 @@
+     host_high_stage = $5736
+-    host_high_token_bytes = $4da
+-    link_high_fragment = $f0
++    host_high_token_bytes = $4ea
++    link_high_fragment = $e0
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+--- a/src/linkvalidate.asm
++++ b/src/linkvalidate.asm
+@@ -4,5 +4,5 @@
+ link_validator_end = link_validator_ram+$600
+-link_validator_token_bytes = $400-9*hosted
++link_validator_token_bytes = $400-9*hosted-$10
+ link_validator_head_bytes = link_validator_token_bytes-link_header_fragment-link_map_fragment-link_validate_fragment-link_macro_fragment-link_high_fragment-link_library_fragment
+-link_validator_packed_ram = link_validator_end-link_validator_token_bytes
++link_validator_packed_ram = link_validator_end-link_validator_token_bytes-$10
+ compare_signature_right = next_operand

@@ -1,0 +1,222 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -1990,6 +1990,7 @@
+ record_loader_reu = $4fa0
+ record_loader_ram = load_stage+$100
+ record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
++record_local_public = 1
+ record_implicit_pages = 2
+ record_parameter_pages = 7+record_implicit_pages
+ record_result_ram = compiler_high_ram-$100
+@@ -2025,7 +2026,11 @@
+ select_standalone_record_access = record_public_ram+6
+ compare_record_parameters = record_public_ram+9
+ save_standalone_record_alias = record_public_ram+12
+-select_standalone_record_transport = record_public_ram+15
++select_record_call_transport = record_public_ram+15
++tag_local_record_projection = record_public_ram+18
++parse_record_call_by_row = record_public_ram+21
++lookup_published_record_alias = record_public_ram+24
++record_result_row = record_external_select_ram+$f9
+ !if parse_source_arena+source_extension_pages*$100 > record_external_select_ram { !error "private result parser overlaps the source arena" }
+ record_qualifier_file_end = record_stock_pages+record_parameter_pages+schema_qualifier_stock_pages
+ record_file_pages = record_qualifier_file_end+schema_publisher_stock_pages
+--- a/src/recordactualresult.asm
++++ b/src/recordactualresult.asm
+@@ -2,14 +2,11 @@
+ ; value produced by an explicit extern, or a newly captured owned handle.
+ !zone select_public_record_result
+ select_public_record_result_entry_impl:
+-    lda #0
+-select_public_record_actual_entry_impl:
+     ldx active_body
+     cpx m_exports
+-    bcc .inspect
+-    cmp #0
+-    beq .private
+-.inspect:
++    bcc select_public_record_actual_entry_impl
++    jmp parse_pointer_term
++select_public_record_actual_entry_impl:
+     jsr peek
+     cmp #'@'
+     beq .capture
+@@ -33,9 +30,7 @@
+     jsr lookup_routine_local
+     bcc .rewind
+ .alias:
+-    jsr lookup_routine
+-    bcc .rewind
+-    jsr lookup_imported_routine
++    jsr lookup_published_record_alias
+     bcs .rewind
+     bcc .signed
+ .qualified:
+@@ -45,10 +40,8 @@
+ .signed:
+     jsr find_record_result_row
+     bcs .rewind
+-    jmp parse_imported_record_result_term
++    jmp parse_published_record_result_term
+ .rewind:
+     jsr rewind_name
+ .capture:
+     jmp capture_public_pointer_result
+-.private:
+-    jmp parse_pointer_term
+--- a/src/recordexternseed.asm
++++ b/src/recordexternseed.asm
+@@ -28,9 +28,9 @@
+ }
+ !pseudopc record_external_term_ram {
+ ; One compiler-only projection term owns the original typed call.
+-; Its child keeps the provider key and signed import unchanged.
+-!zone parse_projected_external_handle
+-parse_projected_external_handle:
++; Its child carries either the local body or the original signed import.
++!zone parse_projected_published_handle
++parse_projected_published_handle:
+     lda current_term
+     pha
+     jsr reserve_term
+@@ -52,10 +52,6 @@
+ .child:
+     lda current_term
+     pha
+-    txa
+-    sec
+-    sbc #max_bodies
+-    sta lookup_index
+     jsr reserve_term
+     ; Copy the leading name's source from the Array parent. The
+     ; field lookahead has already replaced the scanner's name.
+@@ -70,8 +66,10 @@
+     sta term_attributes,y
+     lda #pointer_result_record
+     sta expression_type
+-    jsr read_aliased_call_key
+-    jsr typed_call_known
++    tsx
++    lda $0104,x
++    tax
++    jsr parse_record_call_by_row
+     ldx #0
+     jmp save_term
+ 
+--- a/src/recordexternstandalone.asm
++++ b/src/recordexternstandalone.asm
+@@ -82,7 +82,7 @@
+     pha
+     lda term_count
+     pha
+-    jsr parse_projected_external_handle
++    jsr parse_projected_published_handle
+     pla
+     tax
+     pla
+@@ -93,7 +93,6 @@
+     sta array_reference_id
+     jmp end_argument_at_x
+ 
+-record_result_row: !byte 0
+ record_selector_mode: !byte 0
+ 
+ !zone find_record_result_row_entry
+--- a/src/recordimplicitseed.asm
++++ b/src/recordimplicitseed.asm
+@@ -48,11 +48,12 @@
+     rts
+ 
+     !source "src/recordactualresult.asm"
+-parse_imported_record_result_term:
+-    tay
++
++; X is the nominal row of the local public or imported routine.
++parse_published_record_result_term:
+     lda current_term
+     pha
+-    tya
++    txa
+     pha
+     jsr reserve_term
+     jsr record_result_identity
+@@ -68,7 +69,8 @@
+     jsr record_term_source
+     tsx
+     lda $0103,x
+-    jsr typed_call_known
++    tax
++    jsr parse_record_call_by_row
+     tay
+     pla
+     sta pointer_comparison
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -122,8 +122,6 @@
+     sec
+     sbc #typed_body_marker/4
+     tay
+-    cpy m_exports
+-    bcc .bad
+     ldx expression_depth
+     lda compile_arg_words-1,x
+     and #$18
+@@ -160,7 +158,7 @@
+     sta compile_arg_words-1,x
+     lda term_count
+     pha
+-    jsr select_standalone_record_transport
++    jsr select_record_call_transport
+     pla
+     tay
+     lda term_count
+--- a/src/recordpublicseed.asm
++++ b/src/recordpublicseed.asm
+@@ -5,8 +5,12 @@
+     jmp select_public_record_access_entry
+     jmp compare_record_parameters_entry
+     jmp save_standalone_record_alias_entry
+-    jmp select_standalone_record_transport_entry
++    jmp select_record_call_transport_entry
++    jmp tag_local_record_projection_entry
++    jmp parse_record_call_by_row_entry
++    jmp lookup_published_record_alias_entry
+ !source "src/recordpublicstandalone.asm"
++!source "src/recordlocaltransport.asm"
+ !if * > setup_mapped_tail { !error "public record declarations overlap source paging" }
+ !fill setup_mapped_tail-*,0
+     sta parse_tail_cached
+--- a/src/recordpublicstandalone.asm
++++ b/src/recordpublicstandalone.asm
+@@ -55,11 +55,3 @@
+     tax
+     jsr save_record_parameters
+     jmp alias_signature
+-
+-select_standalone_record_transport_entry:
+-    tsx
+-    lda $0108,x
+-    cmp #typed_body_marker+4*max_bodies
+-    bcc +
+-    jmp select_public_record_actual
+-+   jmp parse_pointer_term
+--- a/src/recordresultselector.asm
++++ b/src/recordresultselector.asm
+@@ -23,7 +23,7 @@
+     pla
+     sta cursor
+     lda lookup_index
+-    ora #pointer_call_tag
++    jsr tag_local_record_projection
+     sta array_reference_id
+     txa
+     jmp parse_resolved_record_access
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -147,5 +147,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTH,S"
++.name: !text "RPRSTI,S"
+ .name_end:

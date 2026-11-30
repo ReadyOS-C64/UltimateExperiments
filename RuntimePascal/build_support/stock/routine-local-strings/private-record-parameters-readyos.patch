@@ -1,0 +1,1117 @@
+--- a/src/comparisonfile.asm
++++ b/src/comparisonfile.asm
+@@ -42,5 +42,5 @@
+     jsr $ffcc
+     lda #2
+     jmp $ffc3
+-.name: !text "RPCMPS,S"
++.name: !text "RPCMPT,S"
+ .end_name:
+--- a/src/conditionwidth.asm
++++ b/src/conditionwidth.asm
+@@ -12,6 +12,7 @@
+     beq .call_width
+     jsr lookup_parameter
+     bcs .variable
++record_parameter_width_hook:
+     jsr reference_parameter_type
+     bcc .known
+ .word:
+--- a/src/editarena.asm
++++ b/src/editarena.asm
+@@ -35,6 +35,9 @@
+     lda edit_length+1
+     sec
+     sbc #source_cpu_pages-2
++    cmp #parse_direct_pages+1
++    bcc swap_array_pages
++    lda #parse_direct_pages+1
+ swap_array_pages:
+     pha
+     lda #>edit_arena_reu
+--- a/src/loadnestedrecord.asm
++++ b/src/loadnestedrecord.asm
+@@ -12,6 +12,11 @@
+     lda #$91
+     jsr dma
+     jsr check_copy_path_stock
++    bcs .miss
++    jsr parameter_stock_stage
++    lda #$91
++    jsr dma
++    jsr check_parameter_stock
+     bcs .miss
+     lda #>nested_record_cache_reu
+     jsr nested_record_transfer
+@@ -43,8 +48,10 @@
+     ldy #1
+     jsr nested_record_select
+     lda #$91
+-    clc
+-    jmp dma
++    jsr dma
++    jsr swap_parameter_stock
++    clc
++    rts
+ .discard:
+     lda #>nested_record_backup_reu
+     jsr nested_record_transfer
+@@ -55,6 +62,7 @@
+ restore_nested_record_tool:
+     php
+     pha
++    jsr swap_parameter_stock
+     lda #>nested_record_backup_reu
+     jsr nested_record_transfer
+     lda #$91
+@@ -106,6 +114,16 @@
+     bcs .finish
+     lda #$90
+     jsr dma
++    ldx #>(nested_record_ram+record_parameter_pages*$100)
++    jsr read_nested_record_pages
++    bcs .finish
++    tya
++    bne .bad
++    jsr parameter_stock_stage
++    jsr check_parameter_stock
++    bcs .finish
++    lda #$90
++    jsr dma
+     ldx #>(nested_record_ram+nested_record_pages*$100)
+     jsr read_nested_record_pages
+     bcs .finish
+@@ -122,7 +140,7 @@
+     jsr $ffc3
+     plp
+     rts
+-.name: !text "RPNESTS,S"
++.name: !text "RPNESTT,S"
+ .end_name:
+ 
+ !zone read_nested_record_pages
+@@ -201,3 +219,64 @@
+ .bad:
+     sec
+     rts
++
++parameter_stock_stage:
++    ldx #>nested_record_ram
++    bne select_parameter_stock
++
++swap_parameter_stock:
++    ldx #>record_parameter_ram
++    jsr select_parameter_stock
++    lda #$92
++    jmp dma
++
++select_parameter_stock:
++    lda #>record_parameter_cache_reu
++    ldy #record_parameter_pages
++    jmp nested_record_select
++
++!zone check_parameter_stock
++check_parameter_stock:
++    lda #>nested_record_ram
++    sta .input+2
++    ldy #0
++.page:
++    tya
++    sta .rolling+1
++.next:
++    clc
++.input:
++    adc nested_record_ram,y
++    tax
++    clc
++.rolling:
++    adc #0
++    sta .rolling+1
++    txa
++    iny
++    bne .next
++    lda .input+2
++    sec
++    sbc #>nested_record_ram
++    tay
++    txa
++    cmp parameter_file_sums,y
++    bne .bad
++    lda .rolling+1
++    cmp parameter_file_rolling,y
++    bne .bad
++    inc .input+2
++    cpy #record_parameter_pages-1
++    beq .matched
++    ldy #0
++    beq .page
++.matched:
++    clc
++    rts
++.bad:
++    sec
++    rts
++
++; The checked base stock pins each page in its transfer order.
++parameter_file_sums: !fill record_parameter_pages,0
++parameter_file_rolling: !fill record_parameter_pages,0
+--- a/src/localrecordvalue.asm
++++ b/src/localrecordvalue.asm
+@@ -194,6 +194,12 @@
+     sta record_local_qualified_ref_hook+1
+     lda #>compile_stack_or_unit_ref
+     sta record_local_qualified_ref_hook+2
++    lda #$4c
++    sta compile_reference_argument
++    lda #<select_record_argument
++    sta compile_reference_argument+1
++    lda #>select_record_argument
++    sta compile_reference_argument+2
+     rts
+ 
+ ; Build a frame mask from the last leaf to the first. Each leaf
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -68,6 +68,11 @@
+ array_code_ram = $bf00        ; array access helpers under BASIC ROM
+ array_gate_ram = $9f00        ; visible entry stubs bank in the helpers
+ compiler_high_ram = $b800     ; RAM under BASIC, visible only during a build
++record_parameter_pages = 3
++record_parameter_ram = compiler_high_ram-($300+record_parameter_pages*$100)
++parse_direct_pages = (record_parameter_ram-parse_source_arena)/$100
++parse_tail_ram = record_parameter_ram-$100
++parse_tail_logical_page = (>source_extension)+parse_direct_pages-1
+ parse_helpers_ram = $8900
+ parse_helpers_end = $9300
+ !if hosted {
+@@ -100,8 +105,8 @@
+ high_run_pairs = (high_run_end-app_high_ram)/$200
+ !if hosted {
+     ; Candidate, call and library scratch carry packed tools at suspend.
+-    host_high_stage = $5738
+-    host_high_token_bytes = $4d7
++    host_high_stage = $5736
++    host_high_token_bytes = $4d9
+     link_high_fragment = $f1
+     host_high_seed_reu = (host_high_stage-$1000-readyos_tail) & $ffff
+     host_mid_bytes = array_upper_ram-for_parser_ram
+@@ -619,8 +624,10 @@
+ nested_record_backup_reu = macro_map_dispatch_reu
+ nested_record_gate_backup_reu = macro_map_shell_reu
+ record_copy_cache_reu = macro_map_resident_reu
++record_parameter_cache_reu = asm_macro_library_reu
+ record_copy_packet_pages = 2
+ record_child_address_stock = 1
++record_parameter_stock = 1
+ record_workspace_reu = $7000  ; idle native expansion backing
+ record_workspace_head = host_parse_reu-record_workspace_reu
+ ; A bankless comparison build uses the first three macro backup pages.
+@@ -1682,6 +1689,9 @@
+ parse_borrowed_array_subscript:
+     jsr array_parameter_shape
+     jmp parse_array_subscript
++checksum_staged_seed:
++    ldx #>declaration_names
++    jmp checksum_through_page
+ }
+ end_app_high:
+ seed_term_archive:
+@@ -1697,9 +1707,6 @@
+     jmp unpack_two_staged_blocks
+ +   lda #err_reu
+     jmp abort
+-checksum_staged_seed:
+-    ldx #>declaration_names
+-    jmp checksum_through_page
+ }
+ end_term_archive:
+ !if term_archive_ram+end_term_archive-seed_term_archive > source { !error "compiler archive helpers overlap the source buffer" }
+@@ -2089,6 +2096,8 @@
+ !if local_record_array_ram <> near_vars | local_record_array_ram+local_record_array_bytes > module_names { !error "record array loan overlaps the DLL directory" }
+ local_record_app_tail_reu = gates-$1000+array_gate_packet_bytes
+ !if local_record_app_tail_reu < gates-$1000+array_gate_packet_bytes | local_record_app_tail_reu+local_record_app_tail_bytes > host_resident_begin-$1000 { !error "record stock exceeds the idle gate shadow" }
++!if record_parameter_cache_reu+record_parameter_pages*$100 > comparison_parse_reu { !error "record parameter cache overlaps the comparison parser" }
++!if record_parameter_cache_reu+record_parameter_pages*$100 > asm_macro_library_reu+asm_macro_library_pages*asm_macro_library_count*$100 { !error "record parameter cache exceeds native macro scratch" }
+ !if local_record_app_resident_reu < host_resident_end-$1000 | local_record_app_resident_reu+local_record_app_resident_bytes > macro_map_resident_reu { !error "record compiler stock overlaps the resident or its adjacent macro scratch" }
+ !if local_record_app_shell_reu < host_shell_end-$1000 | local_record_app_shell_reu+local_record_app_shell_bytes > macro_map_shell_reu { !error "record compiler stock overlaps shell or macro scratch" }
+ !if local_record_app_gap_reu < macro_map_shell_reu+$100 | local_record_app_gap_reu+local_record_app_gap_bytes > host_dispatch_begin-$1000 { !error "record compiler stock overlaps macro scratch or dispatcher" }
+@@ -2168,7 +2177,8 @@
+ }
+ end_comparison_parse:
+ comparison_parse_bytes = end_comparison_parse-seed_comparison_parse
+-!if parse_source_arena+source_extension_pages*$100 > comparison_parse_ram { !error "comparison parser overlaps the extended source" }
++!if record_parameter_ram+record_parameter_pages*$100 <> comparison_parse_ram { !error "record parameter tool overlaps comparison parsing" }
++!if parse_direct_pages < 1 | parse_direct_pages > source_extension_pages { !error "invalid Parse source window" }
+ !if comparison_parse_ram < array_data_ram { !error "comparison parser is outside the private array arena" }
+ comparison_cold_stage = buffer_ram
+ comparison_cold_parse = comparison_cold_stage
+--- a/src/nestedrecord.asm
++++ b/src/nestedrecord.asm
+@@ -200,19 +200,6 @@
+     sty record_offset
+     jmp expect_char
+ 
+-!zone append_pointer_handle
+-append_pointer_handle:
+-    ldy record_offset
+-    beq .plain
+-    sta value
+-    tya
+-    ora #record_pointer_projection
+-    sta value+1
+-    lda #term_variable
+-    jmp append_generated_term
+-.plain:
+-    jmp append_variable_term
+-
+ !zone read_stack_or_unit_record
+ read_stack_or_unit_record:
+     cpx #local_stack_tag
+--- a/src/parsearena.asm
++++ b/src/parsearena.asm
+@@ -8,7 +8,12 @@
+     lda edit_length+1
+     sec
+     sbc #source_cpu_pages-1
+-    sta dma_len+1
++    cmp #parse_direct_pages
++    bcc +
++    lda #parse_direct_pages
+++   sta dma_len+1
++    lda #parse_tail_logical_page
++    sta parse_tail_cached
+     lda #$91
+     jsr dma
+     lda #<read_mapped_char
+@@ -38,9 +43,30 @@
+     php
+     lda source_read+2
+     sta .logical+1
++    cmp #parse_tail_logical_page
++    bcs .tail
+     cmp #>source_extension
+-    bcc +
++    bcc .map
+     adc #((>parse_source_arena)-(>source_extension)-1)
+-+   sta .read+2
++.map:
++    sta .read+2
+     plp
+     jmp .read
++
++.tail:
++    cmp parse_tail_cached
++    beq .mapped_tail
++    sta parse_tail_cached
++    sec
++    sbc #>source_extension
++    adc #(>source_extension_reu)-1
++    jsr source_reu_setup
++    lda #>parse_tail_ram
++    sta dma_c64+1
++    inc dma_len+1
++    lda #$91
++    jsr dma
++.mapped_tail:
++    lda #>parse_tail_ram
++    bne .map
++parse_tail_cached: !byte 0
+--- a/src/parsepointer.asm
++++ b/src/parsepointer.asm
+@@ -17,6 +17,7 @@
+ }
+     jsr lookup_parameter
+     bcs .variable
++record_parameter_store_hook:
+     lda parameter_kinds,x
+     cmp #typed_argument_var_word
+     bcs .scalar_reference
+@@ -381,6 +382,7 @@
+ }
+     jsr lookup_parameter
+     bcs .variable
++record_pointer_probe_hook:
+     jsr pointer_parameter_type
+     bcs .miss
+     bcc .suffix
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -124,6 +124,7 @@
+ +   jsr routine_keyword
+     bcs .implementation
+     jsr declaration
++record_public_header_hook:
+     jsr lookup_named_declaration
+     bcc .interface_bad
+     jsr lookup_variable
+@@ -247,6 +248,7 @@
+     jmp syntax
+ +   jsr lookup_routine
+     bcs .private
++record_compare_header_hook:
+     jsr compare_routine_signature
+     bne .bad
+     lda define_body
+@@ -278,6 +280,7 @@
+     ldx body_count
+     dex
+ .start:
++record_private_header_hook:
+     jsr routine_signature
+     sta body_types,x
+     lda #0
+@@ -388,6 +391,7 @@
+     sta declaration_arity
+     sta declaration_names_count
+     sta header_descriptor
++record_reset_header_hook:
+     sta header_descriptor+1
+     sta declared_array
+     sta header_typed
+@@ -430,6 +434,7 @@
+     jmp .name
+ .type:
+     +punctuation ':'
++record_parameter_kind_hook:
+     jsr declaration_parameter_kind
+     sta header_kind
+     jsr record_parameter_group
+@@ -459,6 +464,7 @@
+     bit header_by_value
+     bpl .reference
+     jsr pointer_named_kind
++by_value_parameter_kind:
+     ldx #typed_argument_boolean
+     cmp #type_boolean
+     beq .kind_done
+@@ -567,6 +573,7 @@
+ !if pointer_results & (public_pointer = 0) {
+     jsr require_public_result
+ }
++record_external_header_hook:
+     jsr lookup_named_declaration
+     bcc .duplicate
+     jsr lookup_variable
+@@ -873,6 +880,7 @@
+     bcs .constant
+     jmp named_variable_operand
+ .parameter:
++record_parameter_operand_hook:
+     jmp parameter_operand
+ .constant:
+     jsr lookup_constant
+--- a/src/parsescan.asm
++++ b/src/parsescan.asm
+@@ -177,6 +177,7 @@
+ }
+     bcs .owned
+     pla
++record_formal_pointer_hook:
+     jmp borrowed_comparison_operand
+ .owned:
+ !if public_pointer_use {
+--- a/src/recordcopypath.asm
++++ b/src/recordcopypath.asm
+@@ -3,7 +3,17 @@
+ !zone read_copy_path
+ read_copy_path:
+     jsr lookup_parameter
+-    bcc .miss
++    bcs .local_lookup
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .miss
++    ldy #record_copy_pointer
++    sty copy_path_kind
++    jsr mark_record_parameter
++    txa
++    bne .direct_shape
++.local_lookup:
+     jsr lookup_routine_local
+     bcs .unit
+     cmp #local_record_kind
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -8,15 +8,13 @@
+     jsr fail
+     jmp finish_record_pascal_build
+ .parse:
+-    ldx #0
+-    jsr swap_record_hooks
++    jsr swap_record_parse_hooks
+     jsr parse_loaded
+     jsr restore_copy_path
+-    jsr restore_nested_record_tool
+     php
+     pha
+-    ldx #0
+-    jsr swap_record_hooks
++    jsr swap_record_parse_hooks
++    jsr restore_nested_record_tool
+     pla
+     plp
+     bcs .release
+@@ -27,44 +25,56 @@
+ .pascal:
+     lda #phase_emit
+     jsr overlay_load
+-    ldx #record_emit_hooks-record_parse_hooks
+-    jsr swap_record_hooks
++    jsr swap_record_emit_hooks
+     jsr window
+     php
+     pha
+-    ldx #record_emit_hooks-record_parse_hooks
+-    jsr swap_record_hooks
++    jsr swap_record_emit_hooks
+     pla
+     plp
+ .release:
+     jmp finish_record_pascal_build
+ 
++swap_record_emit_hooks:
++    lda #<record_emit_hooks
++    ldy #>record_emit_hooks
+ swap_record_hooks:
++    sta .read+1
++    sty .read+2
++    sta .write+1
++    sty .write+2
++    ldx #0
+     lda ptr
+     pha
+     lda ptr+1
+     pha
+ .next:
+-    lda record_parse_hooks,x
+-    beq .done                    ; the table terminator has a zero high byte
++    jsr .fetch
++    beq .done
+     sta ptr+1
+-    lda record_parse_hooks+1,x
++    jsr .fetch
+     sta ptr
+     ldy #0
+ .exchange:
+     lda (ptr),y
+     pha
+-    lda record_parse_hooks+2,x
++    jsr .fetch
+     sta (ptr),y
++    dex
+     pla
+-    sta record_parse_hooks+2,x
++.write:
++    sta $ffff,x
+     inx
+     iny
+     cpy #3
+     bcc .exchange
++    bcs .next
++.fetch:
++.read:
++    lda $ffff,x
+     inx
+-    inx
+-    bne .next
++    cmp #0
++    rts
+ .done:
+     pla
+     sta ptr+1
+@@ -77,51 +87,6 @@
+     !byte >.site,<.site,.op
+     !word .route
+ }
+-record_parse_hooks:
+-    +record_patch record_copy_statement_hook,$20,try_record_copy_statement
+-    +record_patch record_group_layout_hook,$20,read_record_field_type
+-    +record_patch record_field_lookup_hook,$4c,resolve_nested_record_field
+-    +record_patch record_initializer_hook,$20,parse_record_initializer_dispatch
+-    +record_patch record_row_initializer_hook,$20,parse_record_initializer
+-    +record_patch record_type_hook,$20,parse_pointee_kind
+-    +record_patch record_width_hook,$4c,aggregate_condition_width
+-    +record_patch named_variable_operand,$4c,record_named_variable
+-    +record_patch record_store_hook,$4c,record_store_operand
+-    +record_patch record_handle_hook,$20,append_pointer_handle
+-    +record_patch record_assignment_hook,$4c,record_assignment_target
+-    +record_patch record_resolve_hook,$4c,record_resolve_operand
+-    +record_patch record_address_hook,$4c,record_address_operand
+-    +record_patch record_row_index_hook,$20,parse_record_subscript
+-    +record_patch record_row_shape_hook,$20,record_pointer_array_field
+-    +record_patch record_row_match_hook,$20,match_record_array_pointer_type
+-    +record_patch record_shape_hook,$20,store_record_pointer_shape
+-    +record_patch record_local_shape_hook,$20,store_local_record_shape
+-    +record_patch record_local_read_hook,$4c,record_local_operand
+-    +record_patch record_local_store_hook,$4c,record_local_store
+-    +record_patch record_local_width_hook,$4c,record_local_width
+-    +record_patch record_local_copy_hook,$4c,record_local_copy
+-    +record_patch record_scalar_caret_hook,$20,record_scalar_caret
+-    +record_patch begin_frame_declarations_hook,$20,begin_frame_declarations
+-    +record_patch finish_frame_declarations_hook,$4c,finish_frame_declarations
+-    +record_patch frame_string_length_hook,$20,parse_frame_or_regular_length
+-    +record_patch frame_string_lookup_hook,$4c,lookup_local_or_owned_string
+-    +record_patch frame_string_argument_hook,$4c,parse_frame_string_actual
+-    +record_patch array_parameter_shape_hook,$20,select_frame_argument_subscript
+-    +record_patch local_array_store_hook,$20,select_local_array_store
+-    +record_patch routine_local_operand,$4c,local_aggregate_operand
+-    +record_patch record_local_decl_type_hook,$20,local_declared_kind
+-    +record_patch record_local_group_hook,$4c,local_aggregate_group
+-    +record_patch frame_assignment_hook,$4c,select_frame_record_assignment
+-    +record_patch record_unit_assign_hook,$4c,select_unit_record_assignment
+-    +record_patch record_row_store_hook,$20,select_record_array_store
+-    +record_patch comparison_parse_swap_hook,$4c,swap_packed_comparison_parse
+-    +record_patch record_local_select_hook,$20,select_stack_or_unit_record
+-    +record_patch record_local_read_field_hook,$4c,read_stack_or_unit_record
+-    +record_patch record_local_width_select_hook,$20,select_stack_or_unit_record
+-    +record_patch record_local_store_select_hook,$20,select_stack_or_unit_record
+-    +record_patch record_local_store_field_hook,$4c,store_stack_or_unit_record
+-    +record_patch record_local_qualified_load_hook,$20,unpack_local_record_typed_parse
+-    !byte 0
+ record_emit_hooks:
+     +record_patch packed_parameter_count_hook,$20,packed_parameter_count
+     +record_patch emit_packed_enter_hook,$20,emit_packed_enter
+@@ -130,5 +95,3 @@
+     +record_patch record_emit_hook,$4c,emit_special_variable
+     !byte 0
+ 
+-record_end_hooks:
+-!if record_end_hooks-record_parse_hooks > $ff { !error "record-patch indices exceed one byte" }
+--- /dev/null
++++ b/src/recordparameteractual.asm
+@@ -0,0 +1,64 @@
++; Called from the typed argument loop with its original marker on the
++; CPU stack. The high bits of the depth row count record actuals only.
++!zone compile_record_argument
++compile_record_argument:
++    tsx
++    lda $0103,x
++    cmp #typed_body_marker
++    bcc .bad
++    cmp #typed_body_marker+4*max_bodies
++    bcs .bad
++    lsr
++    lsr
++    sec
++    sbc #typed_body_marker/4
++    tay
++    ldx expression_depth
++    lda compile_arg_words-1,x
++    and #$18
++    cmp #8
++    bcc .first_byte
++    bne .third
++    lda body_record_low,y
++    lsr
++    lsr
++    lsr
++    lsr
++    bpl .first
++.third:
++    lda body_record_high,y
++    bpl .first
++.first_byte:
++    lda body_record_low,y
++.first:
++    and #15
++    asl
++    asl
++    tay
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    lda #0
++    sta pointer_comparison
++    lda declaration_shapes,y
++    jsr set_record_type_id
++    lda compile_arg_words-1,x
++    clc
++    adc #8
++    sta compile_arg_words-1,x
++    lda term_count
++    pha
++    jsr parse_pointer_term
++    pla
++    tay
++    lda term_count
++    sta argument_end,y
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    rts
++.bad:
++    jmp syntax_at_name
++
+--- /dev/null
++++ b/src/recordparameterhooks.asm
+@@ -0,0 +1,73 @@
++; Both tables are restored before returning the compiler stock.
++swap_record_parse_hooks:
++    lda #<record_parameter_hooks
++    ldy #>record_parameter_hooks
++    jsr swap_record_hooks
++    lda #<record_extra_hooks
++    ldy #>record_extra_hooks
++    jmp swap_record_hooks
++
++record_parameter_hooks:
++    +record_patch record_copy_statement_hook,$20,try_record_copy_statement
++    +record_patch record_group_layout_hook,$20,read_record_field_type
++    +record_patch record_field_lookup_hook,$4c,resolve_nested_record_field
++    +record_patch record_initializer_hook,$20,parse_record_initializer_dispatch
++    +record_patch record_row_initializer_hook,$20,parse_record_initializer
++    +record_patch record_type_hook,$20,parse_pointee_kind
++    +record_patch record_width_hook,$4c,aggregate_condition_width
++    +record_patch named_variable_operand,$4c,record_named_variable
++    +record_patch record_store_hook,$4c,record_store_operand
++    +record_patch record_handle_hook,$20,append_pointer_handle
++    +record_patch record_assignment_hook,$4c,record_assignment_target
++    +record_patch record_resolve_hook,$4c,record_resolve_operand
++    +record_patch record_address_hook,$4c,record_address_operand
++    +record_patch record_row_index_hook,$20,parse_record_subscript
++    +record_patch record_row_shape_hook,$20,record_pointer_array_field
++    +record_patch record_row_match_hook,$20,match_record_array_pointer_type
++    +record_patch record_shape_hook,$20,store_record_pointer_shape
++    +record_patch record_local_shape_hook,$20,store_local_record_shape
++    +record_patch record_local_read_hook,$4c,record_local_operand
++    +record_patch record_local_store_hook,$4c,record_local_store
++    +record_patch record_local_width_hook,$4c,record_local_width
++    +record_patch record_local_copy_hook,$4c,record_local_copy
++    +record_patch record_scalar_caret_hook,$20,record_scalar_caret
++    +record_patch begin_frame_declarations_hook,$20,begin_frame_declarations
++    +record_patch finish_frame_declarations_hook,$4c,finish_frame_declarations
++    +record_patch frame_string_length_hook,$20,parse_frame_or_regular_length
++    +record_patch frame_string_lookup_hook,$4c,lookup_local_or_owned_string
++    +record_patch frame_string_argument_hook,$4c,parse_frame_string_actual
++    +record_patch array_parameter_shape_hook,$20,select_frame_argument_subscript
++    +record_patch local_array_store_hook,$20,select_local_array_store
++    +record_patch routine_local_operand,$4c,local_aggregate_operand
++    +record_patch record_local_decl_type_hook,$20,local_declared_kind
++    +record_patch record_local_group_hook,$4c,local_aggregate_group
++    +record_patch frame_assignment_hook,$4c,select_frame_record_assignment
++    +record_patch record_unit_assign_hook,$4c,select_unit_record_assignment
++    +record_patch record_row_store_hook,$20,select_record_array_store
++    +record_patch comparison_parse_swap_hook,$4c,swap_packed_comparison_parse
++    +record_patch record_local_select_hook,$20,select_stack_or_unit_record
++    +record_patch record_local_read_field_hook,$4c,read_stack_or_unit_record
++    +record_patch record_local_width_select_hook,$20,select_stack_or_unit_record
++    +record_patch record_local_store_select_hook,$20,select_stack_or_unit_record
++    +record_patch record_local_store_field_hook,$4c,store_stack_or_unit_record
++    +record_patch record_local_qualified_load_hook,$20,unpack_local_record_typed_parse
++    !byte 0
++record_base_hooks_end:
++!if record_base_hooks_end-record_parameter_hooks > $ff { !error "record hooks exceed one byte" }
++
++record_extra_hooks:
++    +record_patch record_public_header_hook,$20,require_scalar_interface
++    +record_patch record_external_header_hook,$20,require_scalar_interface
++    +record_patch record_reset_header_hook,$20,reset_record_parameters
++    +record_patch record_compare_header_hook,$20,compare_record_parameters
++    +record_patch record_private_header_hook,$20,save_record_parameters
++    +record_patch record_parameter_kind_hook,$20,declare_record_parameter
++    +record_patch record_parameter_note_hook,$20,note_record_parameter
++    +record_patch record_parameter_operand_hook,$4c,record_parameter_operand
++    +record_patch record_parameter_width_hook,$20,record_parameter_width
++    +record_patch record_parameter_store_hook,$4c,record_parameter_store
++    +record_patch record_pointer_probe_hook,$20,probe_record_parameter
++    +record_patch record_formal_pointer_hook,$4c,parse_formal_pointer_value
++    !byte 0
++record_parameter_hooks_end:
++!if record_parameter_hooks_end-record_extra_hooks > $ff { !error "parameter hooks exceed one byte" }
+--- /dev/null
++++ b/src/recordparameters.asm
+@@ -0,0 +1,255 @@
++; Private Pascal calls can pass the owning unit's arena handle directly.
++; The nominal IDs live only in the compiler's declaration table.
++typed_argument_record_pointer = typed_argument_limit
++pointer_record_parameter_tag = $10
++!if max_vars > pointer_record_parameter_tag { !error "record parameters overlap unit pointer IDs" }
++!if pointer_record_parameter_tag+2*max_args > pointer_call_tag { !error "record parameters overlap call pointer IDs" }
++!if max_named_declarations <> 16 { !error "record parameters require nibble-sized type IDs" }
++
++body_record_low = body_argument_words+max_bodies
++body_record_high = body_record_low+max_bodies
++header_record_low = body_record_high+max_bodies
++header_record_high = header_record_low+1
++header_record_count = header_record_high+1
++record_group_type = header_record_count+1
++!if record_group_type >= module_ram { !error "record parameters exceed the compiler's signature rows" }
++
++reset_record_parameters:
++    sta header_descriptor+1
++    sta header_record_low
++    sta header_record_high
++    sta header_record_count
++    rts
++
++require_scalar_interface:
++    lda header_record_count
++    bne bad_record_parameter
++    jmp lookup_named_declaration
++
++!zone declare_record_parameter
++declare_record_parameter:
++    bit header_by_value
++    bmi +
++    jmp declaration_parameter_kind
+++   jsr pointer_named_kind
++    cmp #var_record_pointer
++    beq +
++    jmp by_value_parameter_kind
+++   lda assembly_source
++    bne bad_record_parameter
++    ldx #0
++    ldy #0
++.next:
++    lda declaration_types,x
++    cmp #var_record|type_byte
++    bne .advance
++    lda declaration_shapes,y
++    cmp array_lower
++    beq .found
++.advance:
++    iny
++    iny
++    iny
++    iny
++    inx
++    cpx declaration_count
++    bcc .next
++bad_record_parameter:
++    jmp syntax_at_name
++.found:
++    txa
++    asl
++    asl
++    asl
++    asl
++    sta record_group_type
++    lda #typed_argument_record_pointer
++    rts
++
++save_record_parameters:
++    lda header_record_low
++    sta body_record_low,x
++    lda header_record_high
++    sta body_record_high,x
++    jmp routine_signature
++
++compare_record_parameters:
++    jsr compare_routine_signature
++    bne +
++    lda header_record_count
++    beq +
++    ldy lookup_index
++    cpy #max_bodies
++    bcs .different
++    lda body_record_high,y
++    cmp header_record_high
++    bne +
++    lda body_record_low,y
++    cmp header_record_low
+++   rts
++.different:
++    lda #1
++    rts
++
++; A record formal's position is a word index including open-array bounds.
++!zone record_parameter_shape
++record_parameter_shape:
++    lda parameter_kinds-pointer_record_parameter_tag,x
++    and #$f0
++    lsr
++    lsr
++    tay
++    lda declaration_shapes,y
++    sta array_lower
++    lda declaration_shapes+1,y
++    sta array_lower+1
++    rts
++
++mark_record_parameter:
++    txa
++    ora #pointer_record_parameter_tag
++    tax
++    rts
++
++record_parameter_operand:
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .ordinary_operand
++    jsr mark_record_parameter
++    lda #0
++    jmp parse_record_pointer_access
++.ordinary_operand:
++    jmp parameter_operand
++
++record_parameter_width:
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .ordinary
++    jsr peek
++    cmp #'^'
++    bne .pointer
++    jsr mark_record_parameter
++    jmp read_record_pointer_field
++.pointer:
++    lda #type_word
++    clc
++    rts
++.ordinary:
++    jmp reference_parameter_type
++
++probe_record_parameter:
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .ordinary_probe
++    clc
++    rts
++.ordinary_probe:
++    jmp pointer_parameter_type
++
++record_parameter_store:
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    beq +
++    lda parameter_kinds,x
++    jmp record_parameter_store_hook+3
+++   jsr mark_record_parameter
++    lda pointer_operation
++    jsr parse_record_pointer_access
++    jmp record_save_term
++
++select_record_argument:
++    cmp #typed_argument_record_pointer
++    bne +
++    jmp compile_record_argument
+++   sta parser_scratch_end
++    jmp compile_reference_argument+3
++
++!zone note_record_parameter
++note_record_parameter:
++    cmp #typed_argument_record_pointer
++    bne .store
++    lda record_group_type
++    ldy header_record_count
++    cpy #1
++    beq .second
++    lsr
++    lsr
++    lsr
++    lsr
++    cpy #0
++    bne .third
++    sta header_record_low
++    jmp .kind
++.second:
++    ora header_record_low
++    sta header_record_low
++    bcs .kind
++.third:
++    sta header_record_high
++.kind:
++    inc header_record_count
++    lda record_group_type
++    ora #typed_argument_record_pointer
++.store:
++    sta parameter_kinds,x
++    ldy parameter_grouped
++    lda header_kind
++    rts
++
++!zone append_pointer_handle
++append_pointer_handle:
++    ldy record_offset
++    bne .project
++    cmp #pointer_record_parameter_tag
++    bcc .plain
++    cmp #pointer_record_parameter_tag+2*max_args
++    bcs .plain
++    and #7
++    sta value
++    lda #0
++    sta value+1
++    jmp reference_parameter_term
++.project:
++    sta value
++    tya
++    ora #record_pointer_projection
++    sta value+1
++    lda #term_variable
++    jmp append_generated_term
++.plain:
++    jmp append_variable_term
++
++
++; Preserve the address flag on the ordinary borrowed pointer path.
++!zone parse_formal_pointer_value
++parse_formal_pointer_value:
++    pha
++    lda parameter_kinds,x
++    and #15
++    cmp #typed_argument_record_pointer
++    bne .borrowed
++    pla
++    beq .plain
++    jsr mark_record_parameter
++    jsr check_owned_comparison
++    jmp take_record_dereference
++.plain:
++    jsr check_owned_comparison
++    jsr mark_record_parameter
++    jsr record_parameter_shape
++    lda array_lower
++    jsr check_record_type_id
++    txa
++    and #7
++    sta value
++    lda #0
++    sta value+1
++    lda #term_parameter
++    rts
++.borrowed:
++    pla
++    jmp borrowed_comparison_operand
+--- a/src/recordpointeremit.asm
++++ b/src/recordpointeremit.asm
+@@ -9,10 +9,15 @@
+ !zone emit_record_projection
+ emit_record_projection:
+     lda term_low,x
+-    bpl .unit
++    bmi .frame
++    cmp #pointer_record_parameter_tag
++    bcc .unit
++    and #7
++.frame:
++    pha
+     lda expression_stack
+     sta argument_stack
+-    lda term_low,x
++    pla
+     jsr load_parameter
+     jmp .offset_code
+ .unit:
+--- a/src/recordpointerparse.asm
++++ b/src/recordpointerparse.asm
+@@ -51,13 +51,19 @@
+ record_root_shape:
+     ldx array_reference_id
+     cpx #pointer_frame_tag
+-    bcc +
+-    jmp record_frame_shape
+-+   lda array_origin_hi,x
++    bcs .frame
++    cpx #pointer_record_parameter_tag
++    bcs .parameter
++    lda array_origin_hi,x
+     sta array_lower+1
+     lda array_origin_lo,x
+     sta array_lower
+     rts
++.frame:
++    jmp record_frame_shape
++.parameter:
++    jmp record_parameter_shape
++
+ ; The patched scanner already popped and tested the address marker.
+ copy_record_pointer:
+     beq +
+--- a/src/recordstockseed.asm
++++ b/src/recordstockseed.asm
+@@ -79,8 +79,17 @@
+ !pseudopc local_declared_kind {
+     !source "src/recordcopypath.asm"
+     !source "src/recordaddress.asm"
++    !source "src/recordparameteractual.asm"
+     !if * > record_copy_path_loan_end { !error "record path scan exceeds inactive declaration code" }
+ }
+ end_record_copy_path:
+ record_copy_path_bytes = end_record_copy_path-seed_record_copy_path
+ !if record_copy_path_bytes > record_copy_packet_pages*$100-2 { !error "record selector exceeds its checked packet" }
++
++seed_record_parameter_tool:
++!pseudopc record_parameter_ram {
++    !source "src/recordparameters.asm"
++    !source "src/recordparameterhooks.asm"
++}
++end_record_parameter_tool:
++!if end_record_parameter_tool-seed_record_parameter_tool > record_parameter_pages*$100 { !error "record parameter code exceeds its checked packet" }
+--- a/src/refparse.asm
++++ b/src/refparse.asm
+@@ -267,6 +267,7 @@
+     txa
+     sta parameter_slots,y
+     lda header_kind
++record_parameter_note_hook:
+     sta parameter_kinds,x
+     inc declaration_arity
+     cmp #typed_argument_byte_array
+--- a/src/typeddeclarations.asm
++++ b/src/typeddeclarations.asm
+@@ -42,7 +42,7 @@
+ legacy_parameter_flag:
+     !byte 0,0,$ff,$ff,signature_pointer,signature_pointer|signature_pointer_word
+     !byte signature_array,signature_array|signature_array_word,signature_array|signature_string
+-    !byte $ff,$ff,$ff
++    !byte $ff,$ff,$ff,$ff
+ header_typed: !byte 0
+ header_by_value: !byte 0
+ 
+--- a/tools/pack_boot.py
++++ b/tools/pack_boot.py
+@@ -728,7 +728,7 @@
+     offset = 0
+     for name in ("record_pointer_tool", "local_record_tool", "local_record_arrays",
+                  "local_frame_arguments", "nested_record_tool", "install_record_stock",
+-                 "record_copy_path"):
++                 "record_copy_path", "record_parameter_tool"):
+         start = symbols[f"seed_{name}"]
+         end = symbols[f"end_{name}"]
+         if not start == offset < end <= len(data):
+@@ -737,19 +737,31 @@
+         offset = end
+     if offset != len(data):
+         raise ValueError("Record compiler seed contains trailing bytes")
+-    record, local, arrays, arguments, nested, installer, paths = sections
++    record, local, arrays, arguments, nested, installer, paths, parameters = sections
+     capacity = symbols["nested_record_pages"] * 256
+     nested = checked_header(nested, capacity, 0)
+     paths = checked_header(paths, symbols["record_copy_packet_pages"] * 256, 0)
+-    # Pin both pieces of the extension to the checked compiler.
++    parameter_size = symbols["record_parameter_pages"] * 256
++    if len(parameters) > parameter_size:
++        raise ValueError("Record parameter compiler exceeds its packet")
++    parameters = parameters.ljust(parameter_size, b"\0")
++    page_sums = [rolling_sum(parameters[page:page + 256]) for page in range(0, parameter_size, 256)]
++    if len(set(page_sums)) != len(page_sums):
++        raise ValueError("Record parameter compiler page checks collide")
++    # Pin the three pieces of the extension to the checked compiler.
+     local = bytearray(local)
+-    labels = ("nested_file_sum", "nested_file_rolling", "copy_path_file_sum", "copy_path_file_rolling")
+-    for label, checksum in zip(labels, nested[-2:] + paths[-2:]):
++    checks = {
++        "nested_file_sum": nested[-2:-1], "nested_file_rolling": nested[-1:],
++        "copy_path_file_sum": paths[-2:-1], "copy_path_file_rolling": paths[-1:],
++        "parameter_file_sums": bytes(low for low, _ in page_sums),
++        "parameter_file_rolling": bytes(high for _, high in page_sums),
++    }
++    for label, checksum in checks.items():
+         offset = symbols[label] - symbols["local_record_tool_ram"]
+-        if not 0 <= offset < len(local):
++        if not 0 <= offset <= len(local) - len(checksum):
+             raise ValueError("Nested record checksum lies outside the compiler seed")
+-        local[offset] = checksum
+-    return record, bytes(local), arrays, arguments, installer, paths + nested
++        local[offset:offset + len(checksum)] = checksum
++    return record, bytes(local), arrays, arguments, installer, paths + parameters + nested
+ 
+ 
+ def main():

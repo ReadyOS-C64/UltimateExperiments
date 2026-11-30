@@ -46,7 +46,8 @@ def main():
             relative, failure = future.result()
             if failure: failures.append(failure)
     if failures: raise SystemExit('\n'.join(sorted(failures)))
-    print(f'PASS: {len(files)} published files returned HTTP 200 and matched SHA-256, including pages, screenshots and 3 D81 downloads.')
+    disk_count = sum(file.suffix.lower() == '.d81' for file in files)
+    print(f'PASS: {len(files)} published files returned HTTP 200 and matched SHA-256, including pages, screenshots and {disk_count} D81 downloads.')
     print(args.base_url.rstrip('/') + '/')
 
 if __name__ == '__main__': main()

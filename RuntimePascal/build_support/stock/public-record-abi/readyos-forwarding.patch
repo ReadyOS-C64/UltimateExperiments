@@ -1,0 +1,120 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -378,7 +378,9 @@
+ object_string_element_address = object_frame_string_element+2
+ object_owned_string_pointer = object_string_element_address+2
+ object_record_annex = object_owned_string_pointer+2
+-object_typed_end = object_record_annex+2
++object_record_forwarded = object_record_annex+2
++object_typed_end = object_record_forwarded+2
++record_schema_imported = 1
+ max_shape_words = 2*(max_exports+max_imports)
+ ; All accepted even versions from 8 onward carry a second code page.
+ !macro extended_object {
+@@ -1123,6 +1125,7 @@
+ qualified_cache_reu = $a900
+ qualified_stock_stage = qualified_tool_end-qualified_stock_pages*$100
+ qualified_candidate_reu = asm_initializer_reu
++schema_owners_reu = record_workspace_tail_reu+$1b8
+ !if qualified_tool_ram <> buffer_ram+$200 | qualified_tool_end <> $7e00 { !error "qualifier must borrow disposable source staging" }
+ schema_loan_pages = 6
+ schema_publisher_ram = $b100
+--- a/src/qualifiedgateway.asm
++++ b/src/qualifiedgateway.asm
+@@ -13,8 +13,6 @@
+     beq .qualified
+     jmp lookup_named_declaration
+ .qualified:
+-    bit schema_public_bound
+-    bmi .unknown
+     lda assembly_source
+     bne .unknown
+     jsr qualified_tail
+--- a/src/recordhooks.asm
++++ b/src/recordhooks.asm
+@@ -15,7 +15,6 @@
+     jsr restore_copy_path
+     php
+     pha
+-    jsr reset_qualified_limits
+     jsr swap_record_parse_hooks
+     jsr restore_nested_record_tool
+     pla
+@@ -118,12 +117,8 @@
+     stx qualified_declaration_open
+     dex
+     stx schema_public_bound
+-    jsr reset_qualified_limits
+-    jmp park_compiler_tables
+-
+-reset_qualified_limits:
+     lda #max_named_declarations
+     sta record_import_declaration_floor
+     lda #record_field_bytes
+     sta record_import_field_floor
+-    rts
++    jmp park_compiler_tables
+--- a/src/schemaimage.asm
++++ b/src/schemaimage.asm
+@@ -84,6 +84,11 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++    lda magic+2
++    cmp #object_record_forwarded
++    lda #0
++    rol
++    sta record_annex_forwarded
+     lda schema_length
+     ldx schema_length+1
+     jmp validate_record_annex
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -4,7 +4,7 @@
+ record_schema_zp = $02
+ record_annex_zp = record_schema_zp+12
+ schema_zp_bytes = 20
+-record_schema_work = schema_publisher_ram+$438
++record_schema_work = object
+ record_annex_work = record_schema_work+$88
+ schema_encoded = schema_publisher_ram+$500
+ record_schema_parse_count = declaration_count
+@@ -24,8 +24,10 @@
+ !source "src/encode.asm"
+ !source "src/encodeannex.asm"
+ 
+-schema_saved_zp = record_annex_encode_work_end
+-schema_annex_size = schema_saved_zp+schema_zp_bytes
++!source "src/schemaowner.asm"
++schema_saved_zp = schema_owner_name+record_schema_name_bytes
++schema_annex_size = schema_encoded-3
++schema_annex_version = schema_encoded-1
+ 
+ !zone encode_schema_payload
+ encode_schema_payload:
+@@ -43,6 +45,8 @@
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
++    lda #object_record_annex
++    sta schema_annex_version
+     lda #$ff
+     ldx #1
+     jsr encode_record_annex
+@@ -81,7 +85,7 @@
+ select_schema_object:
+     jsr select_control_object
+     jsr normalize_array_object
+-    lda #object_record_annex
++    lda schema_annex_version
+     rts
+ 
+ append_schema_candidate:
+@@ -161,5 +165,5 @@
+     jmp emit_limit
+ 
+ schema_publisher_code_end:
+-!if * > record_schema_work { !error "record publisher exceeds its sealed code pages" }
+-!if schema_annex_size+2 > schema_encoded { !error "record publisher scratch overlaps its output" }
++!if * > schema_annex_size { !error "record publisher exceeds its sealed code pages" }
++!if schema_saved_zp+schema_zp_bytes > object+$100 { !error "record publisher scratch exceeds the first candidate page" }

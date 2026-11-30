@@ -1,0 +1,61 @@
+; Documented NMOS opcodes, indexed by mnemonic and addressing mode.
+; Modes are implied, A, #, zp, zp,X, zp,Y, abs, abs,X, abs,Y,
+; (abs), (zp,X), (zp),Y, relative.
+asm_modes:
+    !byte 8 : !text "adc" : !byte 2,$69,3,$65,4,$75,6,$6d,7,$7d,8,$79,10,$61,11,$71
+    !byte 8 : !text "and" : !byte 2,$29,3,$25,4,$35,6,$2d,7,$3d,8,$39,10,$21,11,$31
+    !byte 5 : !text "asl" : !byte 1,$0a,3,$06,4,$16,6,$0e,7,$1e
+    !byte 1 : !text "bcc" : !byte 12,$90
+    !byte 1 : !text "bcs" : !byte 12,$b0
+    !byte 1 : !text "beq" : !byte 12,$f0
+    !byte 2 : !text "bit" : !byte 3,$24,6,$2c
+    !byte 1 : !text "bmi" : !byte 12,$30
+    !byte 1 : !text "bne" : !byte 12,$d0
+    !byte 1 : !text "bpl" : !byte 12,$10
+    !byte 1 : !text "brk" : !byte 0,$00
+    !byte 1 : !text "bvc" : !byte 12,$50
+    !byte 1 : !text "bvs" : !byte 12,$70
+    !byte 1 : !text "clc" : !byte 0,$18
+    !byte 1 : !text "cld" : !byte 0,$d8
+    !byte 1 : !text "cli" : !byte 0,$58
+    !byte 1 : !text "clv" : !byte 0,$b8
+    !byte 8 : !text "cmp" : !byte 2,$c9,3,$c5,4,$d5,6,$cd,7,$dd,8,$d9,10,$c1,11,$d1
+    !byte 3 : !text "cpx" : !byte 2,$e0,3,$e4,6,$ec
+    !byte 3 : !text "cpy" : !byte 2,$c0,3,$c4,6,$cc
+    !byte 4 : !text "dec" : !byte 3,$c6,4,$d6,6,$ce,7,$de
+    !byte 1 : !text "dex" : !byte 0,$ca
+    !byte 1 : !text "dey" : !byte 0,$88
+    !byte 8 : !text "eor" : !byte 2,$49,3,$45,4,$55,6,$4d,7,$5d,8,$59,10,$41,11,$51
+    !byte 4 : !text "inc" : !byte 3,$e6,4,$f6,6,$ee,7,$fe
+    !byte 1 : !text "inx" : !byte 0,$e8
+    !byte 1 : !text "iny" : !byte 0,$c8
+    !byte 2 : !text "jmp" : !byte 6,$4c,9,$6c
+    !byte 1 : !text "jsr" : !byte 6,$20
+    !byte 8 : !text "lda" : !byte 2,$a9,3,$a5,4,$b5,6,$ad,7,$bd,8,$b9,10,$a1,11,$b1
+    !byte 5 : !text "ldx" : !byte 2,$a2,3,$a6,5,$b6,6,$ae,8,$be
+    !byte 5 : !text "ldy" : !byte 2,$a0,3,$a4,4,$b4,6,$ac,7,$bc
+    !byte 5 : !text "lsr" : !byte 1,$4a,3,$46,4,$56,6,$4e,7,$5e
+    !byte 1 : !text "nop" : !byte 0,$ea
+    !byte 8 : !text "ora" : !byte 2,$09,3,$05,4,$15,6,$0d,7,$1d,8,$19,10,$01,11,$11
+    !byte 1 : !text "pha" : !byte 0,$48
+    !byte 1 : !text "php" : !byte 0,$08
+    !byte 1 : !text "pla" : !byte 0,$68
+    !byte 1 : !text "plp" : !byte 0,$28
+    !byte 5 : !text "rol" : !byte 1,$2a,3,$26,4,$36,6,$2e,7,$3e
+    !byte 5 : !text "ror" : !byte 1,$6a,3,$66,4,$76,6,$6e,7,$7e
+    !byte 1 : !text "rti" : !byte 0,$40
+    !byte 1 : !text "rts" : !byte 0,$60
+    !byte 8 : !text "sbc" : !byte 2,$e9,3,$e5,4,$f5,6,$ed,7,$fd,8,$f9,10,$e1,11,$f1
+    !byte 1 : !text "sec" : !byte 0,$38
+    !byte 1 : !text "sed" : !byte 0,$f8
+    !byte 1 : !text "sei" : !byte 0,$78
+    !byte 7 : !text "sta" : !byte 3,$85,4,$95,6,$8d,7,$9d,8,$99,10,$81,11,$91
+    !byte 3 : !text "stx" : !byte 3,$86,5,$96,6,$8e
+    !byte 3 : !text "sty" : !byte 3,$84,4,$94,6,$8c
+    !byte 1 : !text "tax" : !byte 0,$aa
+    !byte 1 : !text "tay" : !byte 0,$a8
+    !byte 1 : !text "tsx" : !byte 0,$ba
+    !byte 1 : !text "txa" : !byte 0,$8a
+    !byte 1 : !text "txs" : !byte 0,$9a
+    !byte 1 : !text "tya" : !byte 0,$98
+    !byte 0

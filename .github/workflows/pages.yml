@@ -9,6 +9,7 @@ on:
       - 'SuperEditor/**'
       - 'Tiny21/**'
       - 'ReuSQL64/**'
+      - 'RuntimePascal/**'
       - 'C77Cyberpunk77/**'
       - 'tools/**'
       - 'package*.json'

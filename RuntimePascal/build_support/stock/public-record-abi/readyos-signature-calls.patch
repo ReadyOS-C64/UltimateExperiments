@@ -1,0 +1,880 @@
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -677,7 +677,7 @@
+ ; The optional stock is reinstalled after each launcher resume.
+ local_record_app_tail_bytes = $a8
+ local_record_app_front_reu = $0c00
+-local_record_app_front_bytes = $1f
++local_record_app_front_bytes = $29
+ ; Bankless stock borrows the gap after the parked macro map page.
+ local_record_app_gap_reu = $0600
+ local_record_app_gap_bytes = $2b
+@@ -1140,7 +1140,7 @@
+ ; The final three pages borrow retired banked Parse RAM through Emit.
+ schema_publisher_code_pages = 8
+ schema_publisher_pages = 10
+-schema_publisher_stock_pages = 7
++schema_publisher_stock_pages = 8
+ schema_publisher_input_ram = schema_publisher_ram+(schema_publisher_pages-schema_publisher_stock_pages)*$100
+ schema_publisher_emit = schema_publisher_ram+3
+ !if schema_publisher_ram < record_pointer_tool_ram+record_pointer_stock_bytes { !error "publisher overlaps the record entry" }
+@@ -2136,7 +2136,8 @@
+ compile_with_record_tool = record_pointer_tool_ram
+ install_comparison_stock = record_stock_install_ram
+ 
+-!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$408 { !error "record staging exceeds the temporary Array helper loan" }
++; The packed input is returned before the source arena is mapped for Parse.
++!if local_record_stock_ram+local_record_stock_bytes > array_upper_ram+$410 { !error "record staging exceeds the temporary Array helper loan" }
+ !if comparison_disk_end > comparison_file_ram { !error "record installer exceeds the inactive overlay window" }
+ !if frame_packed_reu+frame_run_span > local_record_extra_reu { !error "record stock overlaps the Run transfer seed" }
+ !if record_pointer_tool_ram <> array_data_ram | record_pointer_stock_bytes > $100 { !error "record entry exceeds one lower array arena page" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -604,6 +604,7 @@
+     inx
+     cpx #16
+     bne -
++record_alias_signature_hook:
+     jsr alias_signature
+     sta extern_keys,y
+     inc extern_count
+--- a/src/reachability.asm
++++ b/src/reachability.asm
+@@ -118,6 +118,7 @@
+ .marker_mismatch:
+     cpx #16
+     bne .skip
++record_import_match_hook:
+     jsr equivalent_import_signature
+     bcc .found
+ }
+--- a/src/recordcopypath.asm
++++ b/src/recordcopypath.asm
+@@ -81,7 +81,8 @@
+     jsr select_record_path
+     cmp #var_record|type_byte
+     bne .not_record
+-    jsr checked_copy_side
++    jsr require_private_aggregate
++    ldx copy_side
+     lda array_lower
+     sta copy_type,x
+     lda copy_path_owner
+--- a/src/recordparameteractual.asm
++++ b/src/recordparameteractual.asm
+@@ -6,8 +6,6 @@
+     lda $0103,x
+     cmp #typed_body_marker
+     bcc .bad
+-    cmp #typed_body_marker+4*max_bodies
+-    bcs .bad
+     lsr
+     lsr
+     sec
+@@ -18,21 +16,19 @@
+     ldx expression_depth
+     lda compile_arg_words-1,x
+     and #$18
++    cmp #$10
++    bcc .low
++    lda body_record_high,y
++    bcs .root
++.low:
+     cmp #8
+-    bcc .first_byte
+-    bne .third
+     lda body_record_low,y
++    bcc .root
+     lsr
+     lsr
+     lsr
+     lsr
+-    bpl .first
+-.third:
+-    lda body_record_high,y
+-    jmp .first
+-.first_byte:
+-    lda body_record_low,y
+-.first:
++.root:
+     and #15
+     asl
+     asl
+@@ -51,7 +47,7 @@
+     sta compile_arg_words-1,x
+     lda term_count
+     pha
+-    jsr parse_pointer_term
++    jsr select_record_call_transport
+     pla
+     tay
+     lda term_count
+--- a/src/recordparameterhooks.asm
++++ b/src/recordparameterhooks.asm
+@@ -58,7 +58,7 @@
+ 
+ record_extra_hooks:
+     +record_patch record_export_signature_hook,$20,save_record_parameters
+-    +record_patch record_external_header_hook,$20,require_scalar_interface
++    +record_patch record_alias_signature_hook,$20,save_record_alias
+     +record_patch record_reset_header_hook,$20,reset_record_parameters
+     +record_patch record_compare_header_hook,$20,compare_record_parameters
+     +record_patch record_private_header_hook,$20,save_record_parameters
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -6,18 +6,14 @@
+ !if pointer_record_parameter_tag+2*max_args > pointer_call_tag { !error "record parameters overlap call pointer IDs" }
+ !if max_named_declarations <> 16 { !error "record parameters require nibble-sized type IDs" }
+ 
+-body_record_low = body_argument_words+max_bodies
+-body_record_high = body_record_low+max_bodies
+-header_record_low = body_record_high+max_bodies
++; One nominal row per compiler body or extern marker.
++body_record_low = meta-2*(max_bodies+max_imports)
++body_record_high = body_record_low+max_bodies+max_imports
++header_record_low = body_argument_words+3*max_bodies
+ header_record_high = header_record_low+1
+ header_record_count = header_record_high+1
+ record_group_type = header_record_count+1
+ !if record_group_type >= module_ram { !error "record parameters exceed the compiler's signature rows" }
+-
+-require_scalar_interface:
+-    lda header_record_count
+-    bne bad_record_parameter
+-    jmp lookup_named_declaration
+ 
+ !zone declare_record_parameter
+ declare_record_parameter:
+@@ -58,6 +54,11 @@
+     lda #typed_argument_record_pointer
+     rts
+ 
++save_record_alias:
++    lda extern_count
++    clc
++    adc #max_bodies
++    tax
+ save_record_parameters:
+     lda header_record_low
+     sta body_record_low,x
+--- a/src/recordpublicparse.asm
++++ b/src/recordpublicparse.asm
+@@ -4,17 +4,18 @@
+ check_record_forward_scope:
+     ldy public_record_forward
+     bne .allowed
+-    ldy active_body
+-    cpy m_exports
+-    bcc .invalid
++    jsr require_private_record_projection
+ .allowed:
+     jmp check_owned_comparison
+ 
+-.invalid:
+-    jmp pointer_syntax
++; The return address and three saved temporaries sit above the marker
++; that compile_record_argument used to select the nominal shape.
++select_record_call_transport:
++    tsx
++    lda $0108,x
++    cmp #typed_body_marker+4*max_bodies
++    bcs .published
++    jmp parse_pointer_term
++.published:
++    jmp select_public_record_actual
+ 
+-; Copy lookahead reaches here only after selecting an aggregate.
+-checked_copy_side:
+-    jsr require_private_aggregate
+-    ldx copy_side
+-    rts
+--- a/src/schemapublisher.asm
++++ b/src/schemapublisher.asm
+@@ -8,28 +8,36 @@
+ record_schema_zp = $02
+ record_annex_zp = record_schema_zp+12
+ schema_zp_bytes = 20
+-record_schema_work = object
+-schema_encoded = schema_publisher_ram+schema_publisher_code_pages*$100
+-record_annex_work = schema_encoded-$68
+-signature_header_work = schema_encoded-$1c
+-signature_fixup_work = schema_encoded-$11
++record_schema_work = import_pack_work
++schema_snapshot_ram = schema_publisher_ram+schema_publisher_code_pages*$100
++schema_tables_end = schema_publisher_ram+schema_publisher_pages*$100
++record_annex_work = schema_tables_end-$68
++signature_header_work = schema_tables_end-$1c
++signature_fixup_work = schema_tables_end-$11
+ signature_emit_offsets_lo = record_annex_work
+ signature_emit_offsets_hi = record_annex_work+16
+-signature_emit_root_count = schema_encoded-$38
++signature_emit_root_count = schema_tables_end-$38
+ signature_emit_roots = signature_emit_root_count+1
+-signature_emit_export = signature_emit_roots+16
+-signature_emit_cursor = signature_emit_export+1
+-record_encode_declaration_floor = schema_encoded-$22
+-record_schema_parse_count = declaration_count
+-record_schema_parse_field_extent = record_field_count
+-record_schema_parse_types = declaration_types
+-record_schema_parse_shapes = declaration_shapes
+-record_schema_parse_names = declaration_names
+-record_schema_parse_fields = record_names
++signature_emit_ordinal = signature_emit_roots+16
++signature_emit_cursor = signature_emit_ordinal+1
++record_encode_declaration_floor = schema_tables_end-$22
++; The statement destinations overwrite the field rows during Emit.
++schema_declarations = schema_snapshot_ram
++schema_declaration_bytes = declaration_shapes+max_named_declarations*4-declaration_names
++schema_fields = schema_declarations+schema_declaration_bytes
++record_schema_parse_count = schema_fields+record_field_bytes
++record_schema_parse_field_extent = record_schema_parse_count+1
++schema_public_names = record_schema_parse_field_extent+1
++schema_has_public_records = schema_public_names+1
++record_schema_parse_types = schema_declarations+declaration_types-declaration_names
++record_schema_parse_shapes = schema_declarations+declaration_shapes-declaration_names
++record_schema_parse_names = schema_declarations
++record_schema_parse_fields = schema_fields
++!if schema_has_public_records >= record_annex_work { !error "saved declarations exceed the publisher workspace" }
+ record_schema_parse_kind = var_record|type_byte
+ 
+ * = schema_publisher_ram
+-    jmp encode_schema_payload
++    jmp stage_schema_payload
+     jmp schema_emit_with_hooks
+ 
+ !source "src/schema.asm"
+@@ -46,56 +54,259 @@
+ !source "src/schemaowner.asm"
+ schema_annex_size = signature_emit_cursor+1
+ schema_annex_version = schema_annex_size+2
+-!if record_annex_encode_work_end > signature_emit_root_count | schema_annex_version >= record_encode_declaration_floor | record_encode_declaration_floor >= signature_header_work | signature_header_work_end > signature_fixup_work | signature_fixup_work_end > schema_encoded { !error "publisher tables exceed their reservation" }
+-
+-!zone encode_schema_payload
+-encode_schema_payload:
+-    ; The packed companion stages the emitter in the writable table area.
+-    ; Copy it to the spare Pascal term workspace before using those tables.
+-    ldx #borrowed_projection_size-1
+-.copy_projection:
+-    lda borrowed_projection_seed,x
+-    sta borrowed_projection_ram,x
+-    dex
+-    bpl .copy_projection
++!if record_annex_encode_work_end > signature_emit_root_count | schema_annex_version >= record_encode_declaration_floor | record_encode_declaration_floor >= signature_header_work | signature_header_work_end > signature_fixup_work | signature_fixup_work_end > schema_tables_end { !error "publisher tables exceed their reservation" }
++
++schema_emit_with_hooks:
++    jsr swap_schema_hooks
++    jsr window
++    php
++    pha
++    jsr swap_schema_hooks
++    pla
++    plp
++    rts
++
++swap_schema_hooks:
++    lda #<schema_emit_hooks
++    ldy #>schema_emit_hooks
++    jmp swap_record_hooks
++
++schema_emit_hooks:
++    !byte >record_import_match_hook,<record_import_match_hook,$20
++    !word equivalent_record_import
++    !byte >record_emit_hook,<record_emit_hook,$4c
++    !word emit_borrowed_special_variable
++    !byte >schema_select_hook,<schema_select_hook,$20
++    !word select_schema_object
++    !byte >schema_finalize_hook,<schema_finalize_hook,$20
++    !word append_schema_candidate
++    !byte 0
++
++select_schema_object:
++    jsr select_control_object
++    pha
++    jsr collect_public_signature_roots
++    lda signature_emit_root_count
++    beq .unsigned
++    ldx #object_record_signature
++    bne .set
++.unsigned:
++    ldx #object_record_annex
++    lda schema_has_public_records
++    bne .set
++    ldx #0
++.set:
++    stx schema_annex_version
++    pla
++    cpx #0
++    beq .ordinary
++    jsr normalize_array_object
++    lda schema_annex_version
++.ordinary:
++    ldy scratch_offset
++    rts
++
++append_schema_candidate:
++    lda schema_annex_version
++    bne .schema
++    jmp append_candidate_trailers
++.schema:
++    tya
++    pha
++    ldx #dispatch_emit_finalize
++    jsr read_dispatch_data
++    lda schema_annex_version
++    cmp #object_record_signature
++    bcc +
++    lda #<write_record_signature_result
++    sta schema_emit_signature_hook+1
++    lda #>write_record_signature_result
++    sta schema_emit_signature_hook+2
+++
++    lda #<append_schema_and_initializers
++    sta schema_initializer_tail+1
++    lda #>append_schema_and_initializers
++    sta schema_initializer_tail+2
++    pla
++    tay
++    jmp emit_candidate_trailers
++
++; Write into the candidate only after the typed descriptor footer. Reserve
++; the size word and any initializer image before offering capacity to Encode.
++!zone append_schema_and_initializers
++append_schema_and_initializers:
++    sty .cursor+1
+     ldx #schema_zp_bytes-1
+ .save:
+     lda record_schema_zp,x
+     sta schema_saved_zp,x
+     dex
+     bpl .save
+-    jsr read_parked_declaration_floor
+-    lda #<schema_encoded
+-    sta record_annex_source
+-    lda #>schema_encoded
++    sty record_annex_source
++    lda put_byte+2
+     sta record_annex_source+1
+     lda #<m_unit
+     sta record_schema_other
+     lda #>m_unit
+     sta record_schema_other+1
+-    jsr collect_public_signature_roots
+-    lda #object_record_annex
+-    ldx #0
+-    ldy signature_emit_root_count
+-    beq +
+-    lda #object_record_signature
+-    inx
+-+
+-    stx record_annex_signed
+-    sta schema_annex_version
+-    ldy schema_public_bound
+-    lda #$ff
+-    ldx #1
++    lda schema_annex_version
++    cmp #object_record_signature
++    lda #0
++    rol
++    sta record_annex_signed
++    lda #$fd
++    sec
++    sbc array_image_length
++    pha
++    lda #1
++    sbc array_image_length+1
++    bcc .limit
++    tax
++    pla
++    sec
++    sbc .cursor+1
++    pha
++    txa
++    sbc code_page
++    bcc .limit
++    tax
++    pla
++    ldy schema_public_names
+     jsr encode_record_annex
++    bcs .limit
+     sta schema_annex_size
+     stx schema_annex_size+1
++    lda schema_annex_version
++    sta magic+2
++    cmp #object_record_signature
++    bcc .patched
++.cursor:
++    lda #0
++    ldx code_page
++    jsr finalize_record_signature_offsets
++    bcs .limit
++.patched:
+     ldx #schema_zp_bytes-1
+ .restore:
+     lda schema_saved_zp,x
+     sta record_schema_zp,x
+     dex
+     bpl .restore
++    lda .cursor+1
++    clc
++    adc schema_annex_size
++    tay
++    lda code_page
++    adc schema_annex_size+1
++    sta code_page
++    adc #>object
++    sta put_byte+2
++    lda schema_annex_size
++    jsr put
++    lda schema_annex_size+1
++    jsr put
++    jmp append_array_initial
++.limit:
++    ldx #schema_zp_bytes-1
++.restore_error:
++    lda schema_saved_zp,x
++    sta record_schema_zp,x
++    dex
++    bpl .restore_error
++    jmp emit_limit
++
++!zone snapshot_schema_rows
++snapshot_schema_rows:
++    ldx #0
++.copy_declarations:
++    lda declaration_names,x
++    sta schema_declarations,x
++    inx
++    cpx #schema_declaration_bytes
++    bne .copy_declarations
++    ldx #0
++.copy_fields:
++    lda record_names,x
++    sta schema_fields,x
++    inx
++    cpx #record_field_bytes
++    bne .copy_fields
+     rts
++
++!zone equivalent_record_import
++equivalent_record_import:
++    cmp #typed_body_marker+4*max_bodies
++    bcc .compare
++    pha
++    ora emitter_imports,y
++    and #signature_type_mask
++    bne .restore
++    lda emitter_imports,y
++    cmp #typed_body_marker+4*max_bodies
++    bcc .restore
++    lsr
++    lsr
++    tax
++    lda body_record_low-typed_body_marker/4,x
++    sta .low+1
++    lda body_record_high-typed_body_marker/4,x
++    sta .high+1
++    pla
++    pha
++    lsr
++    lsr
++    tax
++    lda body_record_low-typed_body_marker/4,x
++.low:
++    cmp #0
++    bne .distinct
++    lda body_record_high-typed_body_marker/4,x
++.high:
++    cmp #0
++    bne .distinct
++.restore:
++    pla
++.compare:
++    jmp equivalent_import_signature
++.distinct:
++    pla
++    sec
++    rts
++
++schema_publisher_code_end:
++!if * > schema_snapshot_ram { !error "record publisher exceeds its sealed code pages" }
++!if schema_owner_name+record_schema_name_bytes > import_pack_work+max_imports*18 { !error "record publisher scratch exceeds the first candidate page" }
++
++
++!zone stage_schema_payload
++stage_schema_payload:
++    ; Move the packed emitter before using the same bytes as working tables.
++    ldx #borrowed_projection_size-1
++.copy_projection:
++    lda borrowed_projection_seed,x
++    sta borrowed_projection_ram,x
++    dex
++    bpl .copy_projection
++    ldy schema_public_bound
++    sty schema_public_names
++    lda #0
++    sta schema_has_public_records
++    tya
++    tax
++.public:
++    dex
++    bmi .saved_bound
++    lda declaration_types,x
++    cmp #var_record|type_byte
++    bne .public
++    inc schema_has_public_records
++.saved_bound:
++    lda declaration_count
++    sta record_schema_parse_count
++    lda record_field_count
++    sta record_schema_parse_field_extent
++    jsr read_parked_declaration_floor
++    jmp snapshot_schema_rows
+ 
+ ; The declaration floor is an operand in the banked Parse image. Read
+ ; that byte from the upper part of the publisher's verified workspace
+@@ -115,132 +326,7 @@
+     jmp dma
+ !if record_import_declaration_floor < schema_publisher_ram+$700 | record_import_declaration_floor >= schema_publisher_ram+schema_publisher_pages*$100 { !error "declaration floor is outside the publisher's banked backup" }
+ 
+-schema_emit_with_hooks:
+-    jsr swap_schema_hooks
+-    jsr window
+-    php
+-    pha
+-    jsr swap_schema_hooks
+-    pla
+-    plp
+-    rts
+-
+-swap_schema_hooks:
+-    lda #<schema_emit_hooks
+-    ldy #>schema_emit_hooks
+-    jmp swap_record_hooks
+-
+-schema_emit_hooks:
+-    !byte >record_emit_hook,<record_emit_hook,$4c
+-    !word emit_borrowed_special_variable
+-    !byte >schema_select_hook,<schema_select_hook,$20
+-    !word select_schema_object
+-    !byte >schema_finalize_hook,<schema_finalize_hook,$20
+-    !word append_schema_candidate
+-    !byte 0
+-
+-select_schema_object:
+-    jsr select_control_object
+-    jsr normalize_array_object
+-    lda schema_annex_version
+-    rts
+-
+-append_schema_candidate:
+-    tya
+-    pha
+-    ldx #dispatch_emit_finalize
+-    jsr read_dispatch_data
+-    lda schema_annex_version
+-    cmp #object_record_signature
+-    bcc +
+-    lda #<write_record_signature_result
+-    sta schema_emit_signature_hook+1
+-    lda #>write_record_signature_result
+-    sta schema_emit_signature_hook+2
+-+
+-    lda #<append_schema_and_initializers
+-    sta schema_initializer_tail+1
+-    lda #>append_schema_and_initializers
+-    sta schema_initializer_tail+2
+-    pla
+-    tay
+-    jmp emit_candidate_trailers
+-
+-; Reject an oversized candidate before emitting the directory or any
+-; initializer bytes. The trailer helper has already emitted its footer.
+-!zone append_schema_and_initializers
+-append_schema_and_initializers:
+-    sty .cursor+1
+-    tya
+-    clc
+-    adc schema_annex_size
+-    tax
+-    lda code_page
+-    adc schema_annex_size+1
+-    cmp #2
+-    bcs .limit
+-    sta .page+1
+-    txa
+-    clc
+-    adc #2
+-    tax
+-.page:
+-    lda #0
+-    adc #0
+-    sta .page+1
+-    txa
+-    clc
+-    adc array_image_length
+-    lda .page+1
+-    adc array_image_length+1
+-    cmp #2
+-    bcs .limit
+-    lda schema_annex_version
+-    cmp #object_record_signature
+-    bcc +
+-    lda .cursor+1
+-    ldx code_page
+-    jsr finalize_record_signature_offsets
+-    bcs .limit
+-+
+-    ldx #0
+-.cursor:
+-    ldy #0
+-    lda schema_annex_size+1
+-    beq .tail
+-.first_page:
+-    lda schema_encoded,x
+-    jsr put
+-    inx
+-    bne .first_page
+-    beq .second_page
+-.tail:
+-    cpx schema_annex_size
+-    beq .footer
+-    lda schema_encoded,x
+-    jsr put
+-    inx
+-    bne .tail
+-.second_page:
+-    cpx schema_annex_size
+-    beq .footer
+-    lda schema_encoded+$100,x
+-    jsr put
+-    inx
+-    bne .second_page
+-.footer:
+-    lda schema_annex_size
+-    jsr put
+-    lda schema_annex_size+1
+-    jsr put
+-    jmp append_array_initial
+-.limit:
+-    jmp emit_limit
+-
+-schema_publisher_code_end:
+-!if * > record_annex_work { !error "record publisher exceeds its sealed code pages" }
+-!if schema_saved_zp+schema_zp_bytes > object+$100 { !error "record publisher scratch exceeds the first candidate page" }
+-
++; The snapshot can overwrite the staging code after it tail-calls the copier.
+ 
+ borrowed_projection_ram = term_high+max_terms
+ borrowed_projection_seed:
+@@ -248,5 +334,5 @@
+     !source "src/borrowingemit.asm"
+ }
+ borrowed_projection_size = *-borrowed_projection_seed
+-!if borrowed_projection_ram+borrowed_projection_size > meta | borrowed_projection_size > $80 { !error "borrowed projection exceeds the Pascal term tail" }
+-!if * > schema_encoded { !error "borrowed projection seed exceeds the publisher code pages" }
++!if borrowed_projection_ram+borrowed_projection_size > body_record_low | borrowed_projection_size > $80 { !error "borrowed projection exceeds the Pascal term tail" }
++!if * > schema_snapshot_ram+$100 { !error "publisher staging exceeds its temporary page" }
+--- a/src/schemapublishload.asm
++++ b/src/schemapublishload.asm
+@@ -2,9 +2,16 @@
+ ; forward its incoming word or capture one of its unit's owned handles.
+ !zone select_public_record_result
+ select_public_record_result:
++    lda #0
++; The argument path enters with a nonzero extern marker in A.
++select_public_record_actual:
+     ldx active_body
+     cpx m_exports
+-    bcs .private
++    bcc .inspect
++    cmp #0
++    bne .capture
++    jmp parse_pointer_term
++.inspect:
+     jsr peek
+     cmp #'@'
+     beq .capture
+@@ -16,18 +23,19 @@
+     jsr parse_pointer_term
+     dec public_record_forward
+     rts
+-.private:
+-    jmp parse_pointer_term
+ .capture:
+     jmp capture_public_pointer_result
+ 
+ public_record_forward: !byte 0
+ 
+-; Pause the compiler only when the public declarations include a record.
++; A record declaration may provide a public type or an explicit extern shape.
+ ; The encoder and its staged bytes stay in the loan until Emit returns.
+ !zone prepare_schema_publisher
+ prepare_schema_publisher:
+     ldx schema_public_bound
++    ldy extern_count
++    beq .scan
++    ldx declaration_count
+ .scan:
+     dex
+     bmi .ordinary
+@@ -39,28 +47,25 @@
+     jsr load_schema_publisher
+     bcs .io
+     jsr unpack_staged_block
+-    ldy schema_public_bound
+     jsr schema_publisher_ram
+-    bcc .ready
+-    lda #err_limit
+-    bne .failed
++    ; The caller only tests the bound for a nonzero value after staging.
++    sec
++    ror schema_public_bound
++    bmi .ready
+ .io:
++    jsr return_schema_publisher
+     lda #err_source_io
+-.failed:
+-    pha
+-    jsr return_schema_publisher
+-    pla
+     jmp fail
+ .ordinary:
+-    lda #0
+-    sta schema_public_bound
++    inx
++    stx schema_public_bound
++.ready:
+     clc
+-.ready:
+     rts
+ 
+ schema_public_bound: !byte 0
+ 
+-; The seven-page packet is checked on each public type build.
++; Check the publisher on each build that can emit a record schema.
+ !zone load_schema_publisher
+ load_schema_publisher:
+     lda #.name_end-.name
+--- a/src/signaturepublish.asm
++++ b/src/signaturepublish.asm
+@@ -1,53 +1,87 @@
+-; Scan live export headers in their canonical order. Four routine
+-; positions per export fit in the fixed compiler root list.
++; Collect roots in the descriptor table's canonical order. Include only
++; imports interned by reachable bodies during the final Emit pass.
+ !zone collect_public_signature_roots
+ collect_public_signature_roots:
+-    ldx #0
+-    stx signature_emit_root_count
+-    stx signature_emit_export
+-.next:
+-    ldy signature_emit_export
++    lda #0
++    sta signature_emit_root_count
++    sta signature_emit_ordinal
++.export:
++    ldy signature_emit_ordinal
+     lda body_types,y
+-    jsr signature_export_header
+-    bcs .advance
+-    ldx signature_emit_root_count
++    jsr .record
++    inc signature_emit_ordinal
++    lda signature_emit_ordinal
++    cmp m_exports
++    bcc .export
++    lda m_imports
++    beq .done
++    sta signature_emit_ordinal
++    ldy #16
++.import:
++    sty signature_emit_cursor
++    lda emitter_imports,y
++    jsr .record
++    lda signature_emit_cursor
++    clc
++    adc #17
++    tay
++    dec signature_emit_ordinal
++    bne .import
++.done:
++    rts
++
++.record:
++    jsr signature_compiler_header
++    bcs .done
+     ldy #0
+ .root:
+     cpy signature_group_count
+-    beq .advance
++    beq .done
+     lda signature_group_roots,y
++    ldx signature_emit_root_count
++.find:
++    dex
++    bmi .add
++    cmp signature_emit_roots,x
++    bne .find
++    beq .next
++.add:
++    ldx signature_emit_root_count
+     sta signature_emit_roots,x
+-    inx
++    inc signature_emit_root_count
++.next:
+     iny
+-    stx signature_emit_root_count
+     bne .root
+-.advance:
+-    inc signature_emit_export
+-    lda signature_emit_export
+-    cmp m_exports
+-    bcc .next
+-    rts
+ 
+-; A is the original compiler marker. Skip ordinary fields and state
+-; accessors, whose descriptor high nibbles can share private result tags.
+-!zone signature_export_header
+-signature_export_header:
++; Marker ordinals above the body range belong to explicit externs.
++; Synthetic state exports use private descriptor nibbles of their own.
++!zone signature_compiler_header
++signature_compiler_header:
+     cmp #typed_body_marker
+     bcc .ordinary
+-    cmp #typed_body_marker+4*max_exports
++    cmp #typed_body_marker+4*(max_bodies+max_imports)
+     bcs .ordinary
++    pha
++    and #signature_type_mask
++    bne .legacy
++    pla
+     lsr
+     lsr
+     sec
+     sbc #typed_body_marker/4
+     tay
++    cpy #max_bodies
++    bcs .routine
+     cpy m_exports
+     bcs .ordinary
+     lda state_bodies,y
+     bne .ordinary
++.routine:
+     jsr read_record_signature_header
+     clc
+     rts
++.legacy:
++    pla
+ .ordinary:
+     sec
+     rts
+@@ -59,7 +93,7 @@
+     pha
+     sty signature_emit_cursor
+     lda schema_emit_signature_marker
+-    jsr signature_export_header
++    jsr signature_compiler_header
+     ldy signature_emit_cursor
+     bcs .plain
+     lda signature_group_count

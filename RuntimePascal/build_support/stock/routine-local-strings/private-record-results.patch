@@ -1,0 +1,260 @@
+--- a/src/localrecordloan.asm
++++ b/src/localrecordloan.asm
+@@ -15,9 +15,11 @@
+     jsr transfer_local_record_tool
+     jsr swap_record_parameter_tool
+     jsr swap_record_parameter_gate
++    jsr swap_record_result_page
+     jsr parse_loaded
+     php
+     pha
++    jsr swap_record_result_page
+     jsr swap_record_parameter_gate
+     jsr swap_record_parameter_tool
+     pla
+--- a/src/main.asm
++++ b/src/main.asm
+@@ -377,6 +377,7 @@
+ ; Public result nibbles leave 5 and 6 available for array shape tags.
+ pointer_result_byte = type_byte*4+type_word+4*public_pointer
+ pointer_result_word = type_word*4+type_word+4*public_pointer
++pointer_result_record = 6       ; compiler-only word result with a nominal ID
+ !macro pointer_result_width {
+     lsr
+     lsr
+@@ -1919,7 +1920,9 @@
+ ; record stock. Only a complete, verified file can replace that page.
+ record_loader_ram = load_stage+$100
+ record_stock_pages = (end_local_record_tool-seed_local_record_tool+$ff)/$100
+-record_parameter_pages = 3
++record_parameter_pages = 4
++record_result_ram = compiler_high_ram-$100
++!if parse_source_arena+source_extension_pages*$100 > record_result_ram { !error "private result parser overlaps the source arena" }
+ record_file_pages = record_stock_pages+record_parameter_pages
+ seed_record_stock_loader:
+ !pseudopc record_loader_ram {
+@@ -1930,7 +1933,6 @@
+ !pseudopc array_image_ram {
+     !source "src/recordparameters.asm"
+     !source "src/appendpointerhandle.asm"
+-    !source "src/pointerlocaltarget.asm"
+     !if * > array_upper_ram { !error "record parameter compiler overlaps the source aperture" }
+     !fill array_upper_ram-*,0
+ }
+@@ -1940,6 +1942,12 @@
+     !if * > array_gate_ram+$100 { !error "record parameter probe exceeds the Array gate loan" }
+     !fill array_gate_ram+$100-*,0
+ }
++!pseudopc record_result_ram {
++    !source "src/recordresults.asm"
++    !source "src/pointerlocaltarget.asm"
++    !if * > compiler_high_ram { !error "private result parser exceeds the Array arena loan" }
++    !fill compiler_high_ram-*,0
++}
+ end_record_parameter_tool:
+ record_stock_loader_bytes = end_record_stock_loader-seed_record_stock_loader
+ !if record_parameter_tool_reu+record_parameter_pages*$100 > standalone_library_reu+standalone_library_token_bytes { !error "record parameter compiler exceeds spent cold stock" }
+--- a/src/parser.asm
++++ b/src/parser.asm
+@@ -279,7 +279,7 @@
+     lda declared_type
+ !if pointer_results {
+     ldy header_descriptor+1
+-    cpy #pointer_result_byte*16
++    cpy #pointer_result_record*16
+     bcs +
+ }
+     and #(signature_type_mask|boolean_type_flag)
+--- a/src/privatepointerresult.asm
++++ b/src/privatepointerresult.asm
+@@ -1,7 +1,10 @@
+ !zone declare_function_result
+ declare_function_result:
+     jsr pointer_named_kind
+-    cmp #var_pointer|type_byte
++    cmp #var_record_pointer
++    bne +
++    jmp declare_record_pointer_result
+++   cmp #var_pointer|type_byte
+     beq .pointer
+     cmp #var_pointer|type_word
+     beq .pointer
+@@ -28,31 +31,11 @@
+     rts
+ }
+ 
+-!zone parse_result_expression
+-parse_result_expression:
+-    lda expression_type
+-    and #signature_arity_mask
+-    beq .scalar
+-!if public_pointer {
+-    lda expression_type
+-}
+-    +pointer_result_width
+-    sta expression_type
+-!if public_pointer {
+-    ldx active_body
+-    cpx m_exports
+-    bcs +
+-    jmp capture_public_pointer_result
+-+
+-}
+-    jmp parse_pointer_term
+-.scalar:
+-    jmp parse_expression
+-
+ !zone lookup_private_pointer_result
+ lookup_private_pointer_result:
+     jsr lookup_routine
+     bcs .miss
++    jmp check_unit_pointer_result
+ pointer_result_type:
+     jsr compile_return_type
+ check_private_pointer_result:
+@@ -86,7 +69,10 @@
+     bcc .invalid
+ }
+ parse_checked_pointer_call:
+-    +pointer_result_width
++    cmp #pointer_result_record
++    bne +
++    jmp parse_record_pointer_call
+++   +pointer_result_width
+     jsr match_pointer_type
+     +encode_pointer_result
+     sta expression_type
+--- a/src/recordparameters.asm
++++ b/src/recordparameters.asm
+@@ -157,7 +157,7 @@
+     bpl .first
+ .third:
+     lda body_record_high,y
+-    bpl .first
++    jmp .first
+ .first_byte:
+     lda body_record_low,y
+ .first:
+@@ -196,9 +196,14 @@
+ ; so the parked long-source reader retains its existing CPU address.
+ swap_record_parameter_gate:
+     lda #>array_gate_ram
++    ldx #>(record_parameter_tool_reu+$200)
++    bne swap_record_parse_page
++swap_record_result_page:
++    lda #>record_result_ram
++    ldx #>(record_parameter_tool_reu+$300)
++swap_record_parse_page:
+     sta dma_c64+1
+-    lda #>(record_parameter_tool_reu+$200)
+-    sta dma_reu+1
++    stx dma_reu+1
+     lda #0
+     sta dma_c64
+     sta dma_reu
+--- a/src/recordresults.asm
++++ b/src/recordresults.asm
+@@ -0,0 +1,94 @@
++; The upper nibble in the existing third-argument shape row carries
++; the result type. This code never writes an object descriptor.
++declare_record_pointer_result:
++    jsr declare_record_parameter
++    lda record_group_type
++    ora header_record_high
++    sta header_record_high
++    lda header_record_count
++    ora #$80
++    sta header_record_count
++    inc header_typed
++    lda #pointer_result_record
++    rts
++
++!zone parse_result_expression
++parse_result_expression:
++    lda expression_type
++    cmp #pointer_result_record
++    beq parse_record_result_expression
++    and #signature_arity_mask
++    beq .scalar
++!if public_pointer {
++    lda expression_type
++}
++    +pointer_result_width
++    sta expression_type
++!if public_pointer {
++    ldx active_body
++    cpx m_exports
++    bcs +
++    jmp capture_public_pointer_result
+++
++}
++    jmp parse_pointer_term
++.scalar:
++    jmp parse_expression
++
++parse_record_result_expression:
++    ldx active_body
++    jsr record_result_identity
++    jsr set_record_type_id
++    jmp parse_pointer_term
++
++; Record results are visible only to the compiling unit. The shared
++; public predicate still accepts only byte and word pointer results.
++!zone check_unit_pointer_result
++check_unit_pointer_result:
++    jsr compile_return_type
++    cmp #pointer_result_record
++    bne .scalar
++    ldx lookup_index
++    cpx m_exports
++    bcc .bad
++    clc
++    rts
++.scalar:
++    jmp check_private_pointer_result
++.bad:
++    sec
++    rts
++
++; Matching is against the callee's nominal type even for a nil result.
++; Nested actuals may establish an unrelated record comparison type.
++parse_record_pointer_call:
++    ldx lookup_index
++    jsr record_result_identity
++    jsr check_record_type_id
++    lda record_pointer_identity
++    pha
++    lda pointer_comparison
++    pha
++    lda #0
++    sta pointer_comparison
++    lda #pointer_result_record
++    sta expression_type
++    jsr named_call_term
++    tay
++    pla
++    sta pointer_comparison
++    pla
++    sta record_pointer_identity
++    lda #var_record_pointer
++    sta expression_type
++    tya
++    rts
++
++record_result_identity:
++    lda body_record_high,x
++    and #$f0
++    lsr
++    lsr
++    tay
++    lda declaration_shapes,y
++    rts
+--- a/src/recordstockloader.asm
++++ b/src/recordstockloader.asm
+@@ -109,5 +109,5 @@
+ .offset: !byte 0
+ .crc_low: !byte 0
+ .crc_high: !byte 0
+-.name: !text "RPRSTB,S"
++.name: !text "RPRSTC,S"
+ .name_end:
