@@ -262,8 +262,8 @@
  if __name__ == "__main__":
 --- a/tools/readyos_disk.py
 +++ b/tools/readyos_disk.py
-@@ -24,11 +24,15 @@
-         "precog-d81" / "readyos-v0.5-d81.d81")
+@@ -23,11 +23,15 @@
+ BASE = ROOT / "local" / "readyos-v0.5-d81.d81"
  
  
 -def package(base, output, app, standalone=None):
