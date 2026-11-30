@@ -1,0 +1,56 @@
+{
+  "iterations": 5000,
+  "pal_hz": 985248,
+  "warp": false,
+  "speed_percent": 100,
+  "runtime_prg_bytes": 50669,
+  "runtime_prg_sha256": "84c66b347206786a303b5333f8a07cba8fbb960154f53eee80b997f5cd8f794b",
+  "results": [
+    {
+      "variant": "cc65-inline",
+      "cycles": [
+        943224,
+        943224
+      ],
+      "pal_seconds": 0.9573467796940466,
+      "vice_process_wall_seconds": [
+        3.258,
+        3.205
+      ],
+      "checksum": 10545,
+      "prg_bytes": 402,
+      "prg_sha256": "3e1441de1059224d59fe8bbb055f621a83e2be1fdb5cd033c291589e91c2b538"
+    },
+    {
+      "variant": "cc65-local",
+      "cycles": [
+        1946179,
+        1946179
+      ],
+      "pal_seconds": 1.9753189044788724,
+      "vice_process_wall_seconds": [
+        4.294,
+        4.23
+      ],
+      "checksum": 10545,
+      "prg_bytes": 435,
+      "prg_sha256": "87506eb4320decf84af76f9c51d3c254e36b0150c02983e77a5c051138723f5f"
+    },
+    {
+      "variant": "cc65-cross",
+      "cycles": [
+        1946179,
+        1946179
+      ],
+      "pal_seconds": 1.9753189044788724,
+      "vice_process_wall_seconds": [
+        4.268,
+        4.237
+      ],
+      "checksum": 10545,
+      "prg_bytes": 435,
+      "prg_sha256": "f571fb859e41e18ad6cf5a905efbb66126d9177abf99f6ebf609620577b583d9"
+    }
+  ],
+  "errors": {}
+}

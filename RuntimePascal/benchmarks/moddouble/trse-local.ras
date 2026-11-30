@@ -1,0 +1,26 @@
+program ModDouble;
+
+var
+    state, remain, doubled: integer;
+    resultLo: volatile byte at $c000;
+    resultHi: volatile byte at $c001;
+
+function DoubleStep(value: integer): integer;
+begin
+    doubled := value + value;
+    if (doubled >= 16381) then doubled := doubled - 16381;
+    DoubleStep := doubled;
+end;
+
+begin
+    state := 12345;
+    remain := 5000;
+    while (remain <> 0) do
+    begin
+        state := DoubleStep(state);
+        remain := remain - 1;
+    end;
+    resultLo := lo(state);
+    resultHi := hi(state);
+    asm("rts");
+end.

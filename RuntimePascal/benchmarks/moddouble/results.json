@@ -1,0 +1,410 @@
+{
+  "iterations": 5000,
+  "pal_hz": 985248,
+  "warp": false,
+  "speed_percent": 100,
+  "runtime_prg_bytes": 50669,
+  "runtime_prg_sha256": "84c66b347206786a303b5333f8a07cba8fbb960154f53eee80b997f5cd8f794b",
+  "tools": {
+    "vice": "x64sc 3.10",
+    "cc65": "2.18 - N/A (Homebrew package 2.19)",
+    "oscar64": "1.32.273 (443e3232275d43e02928c5f39681ccf4186afeb8)",
+    "trse_sha256": "e1b14b22b7af8d2b659df6bbf1afd4b37f05fd7dee08e50a3e8c7aafba04e62c"
+  },
+  "results": [
+    {
+      "variant": "basic-inline",
+      "cycles": [
+        43181678,
+        43181678
+      ],
+      "pal_seconds": 43.82823207963883,
+      "vice_process_wall_seconds": [
+        46.512,
+        46.074
+      ],
+      "checksum": 10545,
+      "prg_bytes": 99,
+      "prg_sha256": "b171245b4c674b7965146c2c1ea460110cb6e3a61067e5259888c4327ed6174b"
+    },
+    {
+      "variant": "basic-gosub",
+      "cycles": [
+        50734338,
+        50734338
+      ],
+      "pal_seconds": 51.493977150930526,
+      "vice_process_wall_seconds": [
+        54.188,
+        53.743
+      ],
+      "checksum": 10545,
+      "prg_bytes": 115,
+      "prg_sha256": "44be5f7bd00d84a3d077ea46fc80c5de2dc81b2aaa83910f6897311523fda2ff"
+    },
+    {
+      "variant": "basic-goto",
+      "cycles": [
+        52446103,
+        52446103
+      ],
+      "pal_seconds": 53.23137220273474,
+      "vice_process_wall_seconds": [
+        55.882,
+        55.477
+      ],
+      "checksum": 10545,
+      "prg_bytes": 118,
+      "prg_sha256": "5ffdd3e6ebc72f52984d9c34dda0197645509ec24b4d8c95f98acd846ca3c8fb"
+    },
+    {
+      "variant": "pas-inline",
+      "cycles": [
+        636191,
+        636191
+      ],
+      "pal_seconds": 0.645716611452142,
+      "vice_process_wall_seconds": [
+        6.793,
+        6.5
+      ],
+      "checksum": 10545,
+      "objects": [
+        {
+          "file": "pas-inline.rpd",
+          "bytes": 381,
+          "payload_bytes": 122,
+          "object_version": 7,
+          "relocations": 24,
+          "imports": 0
+        }
+      ],
+      "rpd_bytes": 381,
+      "dll_payload_bytes": 122
+    },
+    {
+      "variant": "pas-local",
+      "cycles": [
+        1991355,
+        1991355
+      ],
+      "pal_seconds": 2.0211713193023484,
+      "vice_process_wall_seconds": [
+        9.58,
+        9.302
+      ],
+      "checksum": 10545,
+      "objects": [
+        {
+          "file": "pas-local.rpd",
+          "bytes": 514,
+          "payload_bytes": 253,
+          "object_version": 71,
+          "relocations": 18,
+          "imports": 0
+        }
+      ],
+      "rpd_bytes": 514,
+      "dll_payload_bytes": 253
+    },
+    {
+      "variant": "pas-cross",
+      "cycles": [
+        2007719,
+        2007719
+      ],
+      "pal_seconds": 2.037780335509435,
+      "vice_process_wall_seconds": [
+        9.843,
+        9.524
+      ],
+      "checksum": 10545,
+      "objects": [
+        {
+          "file": "pas-step.rpd",
+          "bytes": 514,
+          "payload_bytes": 165,
+          "object_version": 71,
+          "relocations": 1,
+          "imports": 0
+        },
+        {
+          "file": "pas-cross.rpd",
+          "bytes": 349,
+          "payload_bytes": 90,
+          "object_version": 7,
+          "relocations": 17,
+          "imports": 1
+        }
+      ],
+      "rpd_bytes": 863,
+      "dll_payload_bytes": 255
+    },
+    {
+      "variant": "asm-inline",
+      "cycles": [
+        221693,
+        221693
+      ],
+      "pal_seconds": 0.2250123826691351,
+      "vice_process_wall_seconds": [
+        7.202,
+        6.895
+      ],
+      "checksum": 10545,
+      "objects": [
+        {
+          "file": "asm-inline.rpd",
+          "bytes": 319,
+          "payload_bytes": 60,
+          "object_version": 77,
+          "relocations": 6,
+          "imports": 0
+        }
+      ],
+      "rpd_bytes": 319,
+      "dll_payload_bytes": 60
+    },
+    {
+      "variant": "asm-local",
+      "cycles": [
+        582037,
+        582037
+      ],
+      "pal_seconds": 0.5907517701127026,
+      "vice_process_wall_seconds": [
+        8.587,
+        8.309
+      ],
+      "checksum": 10545,
+      "objects": [
+        {
+          "file": "asm-local.rpd",
+          "bytes": 351,
+          "payload_bytes": 92,
+          "object_version": 77,
+          "relocations": 7,
+          "imports": 0
+        }
+      ],
+      "rpd_bytes": 351,
+      "dll_payload_bytes": 92
+    },
+    {
+      "variant": "asm-cross",
+      "cycles": [
+        597812,
+        597812
+      ],
+      "pal_seconds": 0.6067629672935139,
+      "vice_process_wall_seconds": [
+        9.182,
+        8.902
+      ],
+      "checksum": 10545,
+      "objects": [
+        {
+          "file": "asm-step.rpd",
+          "bytes": 304,
+          "payload_bytes": 45,
+          "object_version": 7,
+          "relocations": 0,
+          "imports": 0
+        },
+        {
+          "file": "asm-cross.rpd",
+          "bytes": 308,
+          "payload_bytes": 49,
+          "object_version": 77,
+          "relocations": 7,
+          "imports": 1
+        }
+      ],
+      "rpd_bytes": 612,
+      "dll_payload_bytes": 94
+    },
+    {
+      "variant": "cc65-inline",
+      "cycles": [
+        423243,
+        423243
+      ],
+      "pal_seconds": 0.42958016661794796,
+      "vice_process_wall_seconds": [
+        3.048,
+        2.743
+      ],
+      "checksum": 10545,
+      "prg_bytes": 373,
+      "prg_sha256": "5d3d74f027f93c35d0852bdda562ab338b6e2dcaba2c013072b8e186c12204c9"
+    },
+    {
+      "variant": "cc65-local",
+      "cycles": [
+        1019022,
+        1019022
+      ],
+      "pal_seconds": 1.034279694046575,
+      "vice_process_wall_seconds": [
+        3.668,
+        3.303
+      ],
+      "checksum": 10545,
+      "prg_bytes": 421,
+      "prg_sha256": "602a6b526360f6335ebca31abb5dcac7717c69662d94a122d659ce95c70e98e9"
+    },
+    {
+      "variant": "cc65-cross",
+      "cycles": [
+        1019022,
+        1019022
+      ],
+      "pal_seconds": 1.034279694046575,
+      "vice_process_wall_seconds": [
+        3.673,
+        3.277
+      ],
+      "checksum": 10545,
+      "prg_bytes": 421,
+      "prg_sha256": "c8c5b610d6b5319ec938f83ceacca6c2efff7289916a390189f564a25a111f0b"
+    },
+    {
+      "variant": "oscar-inline",
+      "cycles": [
+        207399,
+        207399
+      ],
+      "pal_seconds": 0.21050436032349215,
+      "vice_process_wall_seconds": [
+        2.845,
+        2.435
+      ],
+      "checksum": 10545,
+      "prg_bytes": 195,
+      "prg_sha256": "c20c9a942cec5dc2d1b77eff9f1a25048ab43f7c354e7559cb6354675e4bf57d"
+    },
+    {
+      "variant": "oscar-local",
+      "cycles": [
+        423909,
+        423909
+      ],
+      "pal_seconds": 0.4302561385559778,
+      "vice_process_wall_seconds": [
+        3.059,
+        2.721
+      ],
+      "checksum": 10545,
+      "prg_bytes": 214,
+      "prg_sha256": "15ae2c7e2756c3e912a8b256739a37c425b5bf11f6b1a9e272852ef3340e961f"
+    },
+    {
+      "variant": "oscar-cross",
+      "cycles": [
+        423909,
+        423909
+      ],
+      "pal_seconds": 0.4302561385559778,
+      "vice_process_wall_seconds": [
+        3.07,
+        2.696
+      ],
+      "checksum": 10545,
+      "prg_bytes": 214,
+      "prg_sha256": "15ae2c7e2756c3e912a8b256739a37c425b5bf11f6b1a9e272852ef3340e961f"
+    },
+    {
+      "variant": "trse-inline",
+      "cycles": [
+        390520,
+        390520
+      ],
+      "pal_seconds": 0.3963672090681737,
+      "vice_process_wall_seconds": [
+        2.739,
+        2.628
+      ],
+      "checksum": 10545,
+      "prg_bytes": 142,
+      "prg_sha256": "ca788193d1ad6661d09f7dd3d73efe37a62bfb4e4b40e3b0b6029676468ab0d2"
+    },
+    {
+      "variant": "trse-local",
+      "cycles": [
+        626648,
+        626648
+      ],
+      "pal_seconds": 0.636030725259021,
+      "vice_process_wall_seconds": [
+        2.973,
+        2.905
+      ],
+      "checksum": 10545,
+      "prg_bytes": 174,
+      "prg_sha256": "d0a472b90d34fc12007ecc897c3e46f79b95053aa6919065821e7cf50ac652d4"
+    },
+    {
+      "variant": "trse-cross",
+      "cycles": [
+        626648,
+        626648
+      ],
+      "pal_seconds": 0.636030725259021,
+      "vice_process_wall_seconds": [
+        2.97,
+        2.903
+      ],
+      "checksum": 10545,
+      "prg_bytes": 174,
+      "prg_sha256": "f65ad6282164bc9fc181a7047b104cec7c46ef7afa6d49dc657c91f3f3c4fe03"
+    }
+  ],
+  "cc65_automatic_locals": [
+    {
+      "variant": "cc65-inline",
+      "cycles": [
+        943224,
+        943224
+      ],
+      "pal_seconds": 0.9573467796940466,
+      "vice_process_wall_seconds": [
+        3.258,
+        3.205
+      ],
+      "checksum": 10545,
+      "prg_bytes": 402,
+      "prg_sha256": "3e1441de1059224d59fe8bbb055f621a83e2be1fdb5cd033c291589e91c2b538"
+    },
+    {
+      "variant": "cc65-local",
+      "cycles": [
+        1946179,
+        1946179
+      ],
+      "pal_seconds": 1.9753189044788724,
+      "vice_process_wall_seconds": [
+        4.294,
+        4.23
+      ],
+      "checksum": 10545,
+      "prg_bytes": 435,
+      "prg_sha256": "87506eb4320decf84af76f9c51d3c254e36b0150c02983e77a5c051138723f5f"
+    },
+    {
+      "variant": "cc65-cross",
+      "cycles": [
+        1946179,
+        1946179
+      ],
+      "pal_seconds": 1.9753189044788724,
+      "vice_process_wall_seconds": [
+        4.268,
+        4.237
+      ],
+      "checksum": 10545,
+      "prg_bytes": 435,
+      "prg_sha256": "f571fb859e41e18ad6cf5a905efbb66126d9177abf99f6ebf609620577b583d9"
+    }
+  ],
+  "errors": {}
+}

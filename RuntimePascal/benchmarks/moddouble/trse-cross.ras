@@ -1,0 +1,20 @@
+program ModDouble;
+@use "modstep"
+
+var
+    state, remain: integer;
+    resultLo: volatile byte at $c000;
+    resultHi: volatile byte at $c001;
+
+begin
+    state := 12345;
+    remain := 5000;
+    while (remain <> 0) do
+    begin
+        state := ModStep::DoubleStep(state);
+        remain := remain - 1;
+    end;
+    resultLo := lo(state);
+    resultHi := hi(state);
+    asm("rts");
+end.

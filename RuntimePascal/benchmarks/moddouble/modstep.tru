@@ -1,0 +1,12 @@
+unit ModStep;
+
+var
+    doubled: integer;
+
+function DoubleStep(value: integer): integer;
+begin
+    doubled := value + value;
+    if (doubled >= 16381) then doubled := doubled - 16381;
+    DoubleStep := doubled;
+end;
+end.

@@ -32,7 +32,7 @@ A reconstructed dual-bank character ROM, a Cyberpunk palette, and clean/CRT gall
 
 A C64-native Pascal and 6510 assembler compiler, source editor, and live DLL runtime. Build and replace a library from the editor while its callers stay registered. REU-backed overlays share CPU RAM across editing, compiling, file operations, and execution. The demo disk boots standalone or ReadyOS and includes a saved five-DLL dependency graph.
 
-[Project README](RuntimePascal/README.md) · [Tutorial book](RuntimePascal/docs/tutorial/README.md) · [Language and editor reference](RuntimePascal/docs/reference/README.md) · [Online guides and downloads](https://readyos-c64.github.io/UltimateExperiments/runtimepascal/index.html)
+[Project README](RuntimePascal/README.md) · [Tutorial book](RuntimePascal/docs/tutorial/README.md) · [Language and editor reference](RuntimePascal/docs/reference/README.md) · [C64 language benchmark](RuntimePascal/benchmarks/moddouble/README.md) · [Online guides and downloads](https://readyos-c64.github.io/UltimateExperiments/runtimepascal/index.html)
 
 ## C64 LLM
 
