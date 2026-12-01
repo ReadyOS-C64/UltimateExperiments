@@ -115,6 +115,11 @@ desktop_project_complete:
     lda #rp_image_standalone
 +   jsr rp_wide_prepare_app
     bcc .linked
+    cmp #rp_wide_err_signature
+    bne +
+    lda #desktop_project_bad_signature
+    bne desktop_project_release
++
     lda #desktop_project_bad_link
     bne desktop_project_release
 .linked:
@@ -193,8 +198,8 @@ desktop_project_release:
     jsr $ffd2
     jmp desktop_project_done
 
-.project_failures_lo: !byte <.bad_list,<.input_error,<.code_error,<.link_error,<.dma_error
-.project_failures_hi: !byte >.bad_list,>.input_error,>.code_error,>.link_error,>.dma_error
+.project_failures_lo: !byte <.bad_list,<.input_error,<.code_error,<.link_error,<.dma_error,<.signature_error
+.project_failures_hi: !byte >.bad_list,>.input_error,>.code_error,>.link_error,>.dma_error,>.signature_error
 ; Disk writer status numbers. Success is shared with the installer.
 .outputs_lo: !byte <.success,<.write_error,<.write_error,<.dma_error,<.write_error,<.exists
 !if hosted { !byte <.slot,<.space,<.resources }
@@ -207,6 +212,7 @@ desktop_project_release:
 .pascal_error: !text 13,"PASCAL ERROR IN ",0
 .link_error: !text 13,"PROJECT NEEDS MAIN AND ALL IMPORTS",13,0
 .dma_error: !text 13,"PROJECT REU TRANSFER ERROR",13,0
+.signature_error: !text 13,"PROJECT CALL SIGNATURE MISMATCH",13,0
 .write_error: !text 13,"PROJECT PRG WRITE ERROR",13,0
 .exists: !text 13,"APP FILE EXISTS",13,0
 .success: !text 13,"PROJECT BUILD COMPLETE",13,0

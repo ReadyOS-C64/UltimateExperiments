@@ -8,17 +8,18 @@ desktop_project_worker_end = $7e00
 
 ; The menu writes the manifest name here after restoring the screen. The
 ; controller copies it before handing any scratch RAM back to Emit.
-desktop_project_name_length = $5d00
+desktop_project_name_length = $5ce0
 desktop_project_name = desktop_project_name_length+1
+!if desktop_project_name+16 > $5d00 { !error "Project name overlaps the compiler's call helpers" }
 
 ; The Pascal compiler borrows the Assembly worker window. A copy of the
 ; ordinary compiler pages stays under KERNAL while a project is active.
 desktop_project_pascal = $e000
 desktop_project_pascal_nmi = desktop_project_pascal+3
-desktop_project_pascal_end = $ea00
-desktop_project_compiler_backup = $ea00
-desktop_project_pascal_buffer = $f800
-desktop_project_pascal_metadata = $f900
+desktop_project_pascal_end = $eb00
+desktop_project_compiler_backup = $eb00
+desktop_project_pascal_buffer = $f900
+desktop_project_pascal_metadata = $fa00
 desktop_project_worker_backup = $d000
 desktop_project_worker_pages = (desktop_project_worker_end-desktop_project_worker)/$100
 !if desktop_project_pascal_end > desktop_project_compiler_backup { !error "Pascal code overlaps the compiler backup" }
@@ -40,3 +41,4 @@ desktop_project_bad_input = $81
 desktop_project_bad_code = $82
 desktop_project_bad_link = $83
 desktop_project_bad_dma = $84
+desktop_project_bad_signature = $85

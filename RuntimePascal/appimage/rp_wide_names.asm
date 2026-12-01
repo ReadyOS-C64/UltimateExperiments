@@ -1,17 +1,20 @@
 ; Wide symbol tables share the caller's owned image bank. Their tail
 ; lies beyond the exported PRG and accommodates eight modules, each
 ; with 32 exports, and 128 references across the project.
+; The optional scalar ABI uses three argument nibbles and one result
+; nibble. A zero descriptor is the raw Assembly symbol contract.
 rp_wide_err_symbol = 5
 rp_wide_err_duplicate = 6
+rp_wide_err_signature = 7
 rp_wide_export_limit = 32
 rp_wide_reference_limit = 128
 rp_wide_export_base = rp_image_max_size
 rp_wide_reference_base = rp_wide_export_base+rp_wide_slots*$200
 !if rp_wide_reference_base+rp_wide_reference_limit*32 > $10000 { !error "Wide symbols cross their REU bank" }
 !ifndef rp_wide_metadata {
-rp_wide_metadata: !fill 20,0
+rp_wide_metadata: !fill 22,0
 }
-!if (rp_wide_metadata <= rp_image_buffer+$ff) & (rp_wide_metadata+19 >= rp_image_buffer) { !error "Wide symbols overlap image output" }
+!if (rp_wide_metadata <= rp_image_buffer+$ff) & (rp_wide_metadata+21 >= rp_image_buffer) { !error "Wide symbols overlap image output" }
 
 !zone rp_wide_find_module
 rp_wide_find_module:
@@ -49,7 +52,7 @@ rp_wide_find_module:
 .slot: !byte 0
 
 !zone rp_wide_find_export
-; rp_wide_query_slot selects a module. rp_wide_symbol receives its offset.
+; rp_wide_query_slot selects a module. Return its offset and signature.
 rp_wide_find_export:
     lda #0
     sta rp_wide_export_index
@@ -59,7 +62,7 @@ rp_wide_find_export:
     cmp rp_wide_export_counts,x
     bcs .missing
     jsr rp_wide_export_address
-    ldy #10
+    ldy #12
     jsr rp_wide_metadata_read
     bcs .done
     ldx #7
@@ -73,6 +76,10 @@ rp_wide_find_export:
     sta rp_wide_symbol
     lda rp_wide_metadata+9
     sta rp_wide_symbol+1
+    lda rp_wide_metadata+10
+    sta rp_wide_export_signature
+    lda rp_wide_metadata+11
+    sta rp_wide_export_signature+1
     clc
 .done:
     rts
@@ -86,6 +93,12 @@ rp_wide_find_export:
 
 !zone rp_wide_save_export
 rp_wide_save_export:
+    lda #0
+    ldx #0
+; A/X holds the scalar descriptor. Zero denotes an untyped Assembly export.
+rp_wide_save_typed_export:
+    sta .signature
+    stx .signature+1
     jsr rp_wide_find_export
     bcc .duplicate
     cmp #rp_wide_err_symbol
@@ -104,7 +117,11 @@ rp_wide_save_export:
     sta rp_wide_metadata+8
     lda rp_wide_symbol+1
     sta rp_wide_metadata+9
-    ldy #10
+    lda .signature
+    sta rp_wide_metadata+10
+    lda .signature+1
+    sta rp_wide_metadata+11
+    ldy #12
     jsr rp_wide_metadata_write
     bcs .done
     ldx rp_wide_query_slot
@@ -119,6 +136,7 @@ rp_wide_save_export:
     lda #rp_wide_err_slots
     sec
     rts
+.signature: !word 0
 
 ; A selects a 16-byte export record within the module in X.
 rp_wide_export_address:
@@ -144,9 +162,14 @@ rp_wide_export_address:
     rts
 
 ; X is the source module and A is the relocation kind. The caller sets
-; rp_wide_operand and the qualified target name.
+; rp_wide_operand and the qualified target name, and for a typed call,
+; rp_wide_reference_signature.
 !zone rp_wide_save_reference
 rp_wide_save_reference:
+    ldy #0
+    sty rp_wide_reference_signature
+    sty rp_wide_reference_signature+1
+rp_wide_save_typed_reference:
     ldy rp_wide_reference_count
     cpy #rp_wide_reference_limit
     bcs .full
@@ -156,6 +179,10 @@ rp_wide_save_reference:
     sta rp_wide_metadata+17
     lda rp_wide_operand+1
     sta rp_wide_metadata+18
+    lda rp_wide_reference_signature
+    sta rp_wide_metadata+20
+    lda rp_wide_reference_signature+1
+    sta rp_wide_metadata+21
     ldx #7
 -   lda rp_wide_query_module,x
     sta rp_wide_metadata,x
@@ -165,7 +192,7 @@ rp_wide_save_reference:
     bpl -
     lda rp_wide_reference_count
     jsr rp_wide_reference_address
-    ldy #20
+    ldy #22
     jsr rp_wide_metadata_write
     bcs .done
     inc rp_wide_reference_count
@@ -196,6 +223,15 @@ rp_wide_reference_address:
 !zone rp_wide_bind_named
 ; Resolve every name before writing a patch. An unresolved project can
 ; accept more modules and retry without changing its staged code.
+.success:
+    lda #0
+    plp
+    clc
+    rts
+.failed:
+    plp
+    sec
+    rts
 rp_wide_bind_named:
     php
     cld
@@ -209,9 +245,11 @@ rp_wide_bind_named:
 .entry:
     lda .index
     cmp rp_wide_reference_count
-    beq .complete
+    bne +
+    jmp .complete
++
     jsr rp_wide_reference_address
-    ldy #20
+    ldy #22
     jsr rp_wide_metadata_read
     bcs .failed
     ldx #7
@@ -229,13 +267,17 @@ rp_wide_bind_named:
     sta rp_wide_operand+1
     lda rp_wide_metadata+19
     sta .kind
+    lda rp_wide_metadata+20
+    sta rp_wide_reference_signature
+    lda rp_wide_metadata+21
+    sta rp_wide_reference_signature+1
     jsr rp_wide_find_module
     bcs .failed
     stx rp_wide_query_slot
     jsr rp_wide_find_export
     bcs .failed
     lda .writing
-    beq .advance
+    beq .check
     ldx .source
     ldy rp_wide_query_slot
     lda .kind
@@ -243,21 +285,27 @@ rp_wide_bind_named:
     bcs .failed
 .advance:
     inc .index
-    bne .entry
+    jmp .entry
+.check:
+    lda rp_wide_reference_signature+1
+    beq .advance
+    ldx rp_wide_export_signature+1
+    beq .advance
+    cmp rp_wide_export_signature+1
+    bne .mismatch
+    lda rp_wide_reference_signature
+    cmp rp_wide_export_signature
+    beq .advance
+.mismatch:
+    lda #rp_wide_err_signature
+    jmp .failed
 .complete:
     lda .writing
-    bne .success
+    beq +
+    jmp .success
++
     inc .writing
-    bne .start
-.success:
-    lda #0
-    plp
-    clc
-    rts
-.failed:
-    plp
-    sec
-    rts
+    jmp .start
 .writing: !byte 0
 .index: !byte 0
 .source: !byte 0
@@ -299,6 +347,8 @@ rp_wide_metadata_offset: !word 0
 rp_wide_query_slot: !byte 0
 rp_wide_query_module: !fill 8,0
 rp_wide_query_symbol: !fill 8,0
+rp_wide_reference_signature: !word 0
+rp_wide_export_signature: !word 0
 rp_wide_module_names: !fill rp_wide_slots*8,0
 rp_wide_export_counts: !fill rp_wide_slots,0
 rp_wide_name_data_end:

@@ -18,6 +18,7 @@ FRONT = """.module Front
 .export Main
 .export Resume
 .export Suspend
+.export Helper
 Main:
     jsr BigPas.Main
     sta Saved
@@ -31,6 +32,9 @@ Resume:
     jmp BigPas.Resume
 Suspend:
     jmp BigPas.Suspend
+Helper:
+    lda #1
+    rts
 Saved:
     .word 0
 """
@@ -38,8 +42,34 @@ Saved:
 TAG = """unit Tag;
 interface function Code: byte;
 implementation
+var Sum: word;
+function Plus(a: word; b: byte): word; external Math.Plus;
+function Raw: byte; external Front.Helper;
 function Code: byte;
-begin Code := 1 end;
+begin
+    Sum := Plus($ff, 2);
+    if Sum <> $0101 then Exit(0);
+    Code := Raw()
+end;
+end.
+"""
+
+MATH = """unit Math;
+interface function Plus(a: word; b: byte): word;
+implementation
+function Plus(a: word; b: byte): word;
+begin
+    if b = 2 then Exit(a + 2);
+    Plus := 0
+end;
+end.
+"""
+
+BAD_ENTRY = """unit BadEntry;
+interface function Main(a: word): word;
+implementation
+function Main(a: word): word;
+begin Main := a end;
 end.
 """
 
@@ -47,12 +77,18 @@ end.
 def build_project(products, folder, hosted):
     disk = folder / ("readyos-build.d81" if hosted else "basic-build.d81")
     copyfile(products / "runtimepascal.d81", disk)
-    write_seq(disk, folder, "mixed.rpa", b"front.asm\rbigpas.pas\rtag.pas\r")
+    mixed = b"front.asm\rbigpas.pas\rtag.pas\rmath.pas\r"
+    write_seq(disk, folder, "mixed.rpa", mixed)
+    write_seq(disk, folder, "badabi.rpa", mixed.replace(b"math.pas", b"badmath.pas"))
     write_seq(disk, folder, "front.asm", FRONT.replace("\n", "\r").encode())
     write_seq(disk, folder, "bigpas.pas", fixture())
     write_seq(disk, folder, "tag.pas", TAG.replace("\n", "\r").encode())
+    write_seq(disk, folder, "math.pas", MATH.replace("\n", "\r").encode())
+    write_seq(disk, folder, "badmath.pas", MATH.replace("b: byte", "b: word").replace("\n", "\r").encode())
     write_seq(disk, folder, "badpas.rpa", b"bad.pas\r")
     write_seq(disk, folder, "bad.pas", b"unit Bad;\rthis should fail\r")
+    write_seq(disk, folder, "badentry.rpa", b"badentry.pas\r")
+    write_seq(disk, folder, "badentry.pas", BAD_ENTRY.replace("\n", "\r").encode())
 
     stem = "runtimepascal-readyos" if hosted else "runtimepascal"
     symbols = symbols_for(products / (stem + ".prg"))
@@ -69,6 +105,10 @@ def build_project(products, folder, hosted):
 
         project(monitor, command, b"BADPAS.RPA", title, b"MIXED.PRG")
         monitor.wait_for("PASCAL ERROR IN BAD.PAS", last_line=True)
+        project(monitor, command, b"BADABI.RPA", title, b"MIXED.PRG")
+        monitor.wait_for("PROJECT CALL SIGNATURE MISMATCH", last_line=True)
+        project(monitor, command, b"BADENTRY.RPA", title, b"MIXED.PRG")
+        monitor.wait_for("PROJECT CALL SIGNATURE MISMATCH", last_line=True)
         project(monitor, command, b"MIXED.RPA", title, b"MIXED.PRG")
         monitor.wait_for("PROJECT BUILD COMPLETE", last_line=True)
         assert monitor.memory(symbols["source"], len(content)) == content
@@ -141,7 +181,7 @@ def main():
     args = parser.parse_args()
     with TemporaryDirectory(prefix="rp-mixed-project-") as directory:
         verify(args.products.resolve(), Path(directory), args.readyos_base.resolve())
-    print("Desktop built and booted a mixed Assembly and wide Pascal project in BASIC and ReadyOS.")
+    print("BASIC and ReadyOS ran mixed project calls and rejected incompatible Pascal signatures.")
 
 
 if __name__ == "__main__":

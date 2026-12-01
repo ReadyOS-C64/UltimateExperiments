@@ -97,16 +97,21 @@ and installation release the temporary project bank on return.
 ## Emit a wide Pascal unit
 
 [rp_wide_pascal.asm](rp_wide_pascal.asm) can emit an already parsed Pascal
-unit directly into the wide linker. Its first pass computes body entry
+unit directly into the wide linker. Include `rp_wide_names.asm` with it.
+Its first pass computes body entry
 addresses. Its second writes code pages, resolves local calls and branches,
 and appends private scalar storage with its initial values. Parameterless
 byte, word, and procedure exports can serve as app entry points. Linking
 requires an owned REU bank. The generated app can run without one.
 
-The emitter currently covers scalar arithmetic, parameters, local calls,
-and control flow. Assembly can call parameterless scalar exports in Pascal
-units in the same project by qualified name. Imports from Pascal source
-and operations that need compiler-runtime providers report
+Pascal can call routines in any module in the project with an explicit
+declaration such as `function Plus(A: word; B: byte): word; external Math.Plus;`.
+Targets may appear before or after the caller in the manifest. The linker
+checks Pascal callers and exports for matching scalar parameter and result
+types before patching calls. Raw Assembly can reference Pascal exports by
+qualified name. A raw `.export` label has no type information, so an
+Assembly routine and its callers must follow the same calling convention.
+Operations that require compiler runtime providers report
 `rp_wide_pascal_err_provider`. The desktop loads the Pascal worker on
 demand and returns the ordinary compiler's workspace after each build.
 
@@ -114,9 +119,9 @@ demand and returns the ordinary compiler's workspace after each build.
 parser on the C64. It checks both PRGs, BASIC execution without REU,
 and ReadyOS suspend and resume with retained scalar state. It also runs
 an ordinary Pascal DLL build after the wide build.
-`make test-desktop` also builds and boots a project with an Assembly entry
-and two Pascal modules from disk on both desktop hosts. It checks recovery
-from a bad Pascal source and rebuilds a DLL after project export.
+`make test-desktop` also builds and boots a mixed project on both hosts.
+It checks Pascal-to-Pascal and Pascal-to-Assembly calls, rejects a wrong
+parameter type and a parameterized `Main`, and rebuilds a DLL after export.
 
 ## Save a linked image
 

@@ -2,8 +2,6 @@
 ; Call after the normal Parse phase, with BASIC ROM banked out. The first
 ; Emit pass determines body entries and the data layout. The second writes
 ; final code and initialized data without a canonical DLL intermediate.
-!source "appimage/rp_wide_names.asm"
-
 rp_wide_pascal_err_provider = $40
 
 !macro rp_wide_pascal_redirect .address, .target {
@@ -26,9 +24,13 @@ rp_wide_pascal_emit:
     bne +
     sta rp_wide_reference_count
 +
+    lda rp_wide_reference_count
+    sta .first_reference
     jsr .compile
     sta .result
     beq .done
+    lda .first_reference
+    sta rp_wide_reference_count
     lda .reserved
     beq .done
     dec rp_wide_count
@@ -173,8 +175,9 @@ rp_wide_pascal_emit:
     lda #err_limit
     rts
 
-; Return directly to the caller of Emit with Y and code_page unchanged.
+; Return the cursor saved before canonical metadata selection used Y.
 .end_pass:
+    ldy scratch_offset
     ldx emit_sp
     txs
     lda #0
@@ -247,13 +250,10 @@ rp_wide_pascal_emit:
     inx
     cpx #8
     bcc -
-    ; The app entry contracts match the legacy exporter's scalar ABI.
     lda exports,y
-    cmp #type_byte
-    bcc .next_export
-    cmp #type_procedure+1
+    jsr .scalar_signature
     bcs .next_export
-    jsr rp_wide_save_export
+    jsr rp_wide_save_typed_export
     bcs .failed_publish
 .next_export:
     inc .ordinal
@@ -370,7 +370,7 @@ rp_wide_pascal_emit:
     cmp #rel_local_call
     beq .ordinary
     cmp #0
-    bne .bad_relocation
+    bne .import
 .ordinary:
     sta .operand_kind
     lda #2
@@ -398,6 +398,99 @@ rp_wide_pascal_emit:
 .bad_relocation:
     lda #rp_wide_pascal_err_provider
     jmp abort_emit
+.import:
+    cmp #max_imports+1
+    bcs .bad_relocation
+    stx .saved_x
+    ldx .writing
+    bne .import_reference
+    ldx .saved_x
+    rts
+
+; The normal emitter writes the two placeholder bytes after this hook.
+.import_reference:
+    sty rp_wide_operand
+    tax
+    lda code_page
+    sta rp_wide_operand+1
+    ; The 1-based import ID selects a 17-byte key in the Emit table.
+    lda #0
+    dex
+    beq .key_offset
+    clc
+-   adc #17
+    dex
+    bne -
+.key_offset:
+    tay
+    ldx #0
+-   lda emitter_imports,y
+    sta rp_wide_query_module,x
+    lda emitter_imports+8,y
+    sta rp_wide_query_symbol,x
+    iny
+    inx
+    cpx #8
+    bne -
+    lda emitter_imports+8,y
+    jsr .scalar_signature
+    bcs .bad_relocation
+    sta rp_wide_reference_signature
+    stx rp_wide_reference_signature+1
+    ldx .slot
+    lda #rp_wide_word
+    jsr rp_wide_save_typed_reference
+    bcs .recipe_error
+    ldx .saved_x
+    ldy rp_wide_operand
+    rts
+.recipe_error:
+    cmp #rp_wide_err_dma
+    bne +
+    jmp .dma_error
++
+    jmp emit_limit
+
+; Normalize both compiler encodings to the typed descriptor. Legacy
+; scalar arguments occupy word slots. Typed scalar kinds retain their
+; word, byte or Boolean identity; references require runtime providers.
+.scalar_signature:
+    tay
+    and #signature_type_mask
+    beq .typed_signature
+    tya
+    jsr typed_signature_legacy
+    bcs .signature_done
+    jmp .check_descriptor
+.typed_signature:
+    tya
+    beq .unsupported_signature
+    jsr compile_gate_descriptor
+.check_descriptor:
+    tay
+    and #$0f
+    cmp #typed_argument_boolean+1
+    bcs .signature_done
+    tya
+    lsr
+    lsr
+    lsr
+    lsr
+    cmp #typed_argument_boolean+1
+    bcs .signature_done
+    txa
+    and #$0f
+    cmp #typed_argument_boolean+1
+    bcs .signature_done
+    cpx #$10
+    bcc .unsupported_signature
+    cpx #typed_result_limit*16
+    tya
+.signature_done:
+    rts
+.unsupported_signature:
+    sec
+    rts
 
 .put:
     php
@@ -513,6 +606,7 @@ rp_wide_pascal_emit:
 .writing: !byte 0
 .result: !byte 0
 .reserved: !byte 0
+.first_reference: !byte 0
 .patched: !byte 0
 .saved_branch: !fill 3,0
 .saved_relax: !fill 3,0

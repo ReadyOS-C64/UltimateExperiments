@@ -153,5 +153,6 @@ desktop_compile_pascal:
 rp_image_chunk: !byte 0
 !source "appimage/rp_appimage_dma.asm"
 !source "appimage/rp_wide_link.asm"
+!source "appimage/rp_wide_names.asm"
 !source "appimage/rp_wide_pascal.asm"
 !if * > desktop_project_pascal_end { !error "Pascal worker exceeds its RAM under KERNAL" }

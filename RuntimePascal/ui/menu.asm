@@ -2,7 +2,7 @@
 ; X/Y is the current Disk overlay's filename prompt entry.
 ; Returns a shell command key in A, or zero on cancellation.
 ; Disk lends the overlay window, directory scratch at $5700, and two
-; display buffers at $5a00-$5ddf until it receives a command.
+; display buffers in idle call-name storage until it receives a command.
 !cpu 6510
 !source "ui/app_actions.inc"
 !source "ui/companion.inc"
@@ -10,10 +10,11 @@
 
 screen = $0400
 color = $d800
-saved_screen = $5a00
-saved_color = $5c00
+saved_screen = $5900
+saved_color = $5b00
 row_width = 40
 saved_cells = 480
+!if saved_screen+saved_cells > saved_color | saved_color+saved_cells > desktop_project_name_length { !error "Desktop menu data overlaps" }
 pane_width = 25
 text = $fb
 panel = $fd

@@ -104,6 +104,7 @@ def stage_desktop(tree):
     end = content.index("\nend_shell_help:", start)
     main.write_text(content[:start] + """
 !if name_length <> $5eb8 | disk_name <> $5eb9 { !error "Desktop filename fields moved" }
+!if call_names <> $5900 | compiler_key_ram < $5d00 { !error "Desktop menu overlaps the compiler's call helpers" }
 shell_help:
 !pseudopc $033c {
     !source "src/desktopgateway.asm"

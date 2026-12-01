@@ -13,12 +13,14 @@ from vice import ROOT
 
 
 DRIVER = """
+!source "ui/project_banking.inc"
 * = $033c
 start:
     cld
     jsr host_reu_claim
     jsr runtime_init
-    bcs done
+    bcc read_source
+    jmp done
 read_source:
     lda #<fixture_size
     sta edit_length
@@ -40,7 +42,9 @@ read_source:
     sta parse_result
     bcs restore_records
 emit_ready:
+    +desktop_project_bank_in emit_nmi
     jsr $8900
+    +desktop_project_bank_out
     sta emit_result
 restore_records:
     lda #$92
@@ -77,6 +81,8 @@ legacy_result: !byte $ff
 loan_failed:
     sta parse_result
     jmp restore
+emit_nmi:
+    +desktop_project_nmi
 """
 
 
@@ -111,8 +117,13 @@ pascal_worker_first_end:
 * = $8b40
 pascal_worker_second:
 !if * < compare_literal+31 { !error "Worker crosses the compiler's literal comparisons" }
-!source "appimage/rp_wide_pascal.asm"
+!source "appimage/rp_wide_names.asm"
+pascal_worker_second_end:
 !if * > rp_wide_metadata { !error "Wide Pascal worker overlaps metadata" }
+* = $e000
+pascal_worker_emit:
+!source "appimage/rp_wide_pascal.asm"
+!if * > $fffa { !error "Wide Pascal worker overlaps interrupt vectors" }
 """
 
 EXPORT_WRITER = """
@@ -162,9 +173,12 @@ def verify(runtime, folder, readyos_base):
     binary = worker.read_bytes()
     start = int.from_bytes(binary[:2], "little")
     second = layout["pascal_worker_second"]
-    first_file, second_file = folder / "worker-first.prg", folder / "worker-second.prg"
+    emit = layout["pascal_worker_emit"]
+    first_file, second_file, emit_file = (folder / f"worker-{part}.prg" for part in ("first", "second", "emit"))
     first_file.write_bytes(binary[:layout["pascal_worker_first_end"]-start+2])
-    second_file.write_bytes(second.to_bytes(2, "little") + binary[second-start+2:])
+    second_end = layout["pascal_worker_second_end"] - start + 2
+    second_file.write_bytes(second.to_bytes(2, "little") + binary[second-start+2:second_end])
+    emit_file.write_bytes(emit.to_bytes(2, "little") + binary[emit-start+2:])
     disk = folder / "pascal.d81"
     disk_command("-format", "wide pascal,01", "d81", disk)
     statuses = folder / "status"
@@ -174,7 +188,8 @@ def verify(runtime, folder, readyos_base):
     for label in ("read_source", "emit_ready", "export_ready", "legacy_source", "done"):
         commands.append(f'break {layout[label]:04x}')
     commands.extend((f'g {layout["start"]:04x}', f'bload "{source}" 0 {layout["source"]:04x}', 'x',
-                     f'load "{first_file}" 0', f'load "{second_file}" 0', 'x', f'load "{exporter}" 0', 'x',
+                     f'load "{first_file}" 0', f'load "{second_file}" 0', f'load "{emit_file}" 0', 'x',
+                     f'load "{exporter}" 0', 'x',
                      f'bsave "{pages}" 0 {layout["rp_wide_size"]:04x} {layout["rp_wide_size"]+1:04x}',
                      f'bsave "{paged}" 0 {layout["paged_result"]:04x} {layout["paged_result"]:04x}',
                      f'bload "{legacy}" 0 {layout["source"]:04x}', 'x',

@@ -91,6 +91,14 @@ rp_wide_prepare_app:
     sta rp_wide_query_slot
     jsr rp_wide_find_export
     bcs .absent
+    lda rp_wide_export_signature+1
+    beq .address                 ; Assembly supplies the entry contract.
+    cmp #$40                     ; byte, word or procedure result
+    bcs .bad_signature
+    and #$0f                    ; third parameter
+    ora rp_wide_export_signature ; first and second parameters
+    bne .bad_signature
+.address:
     lda rp_wide_symbol+1
     clc
     adc #>(rp_image_start+$100)
@@ -98,6 +106,10 @@ rp_wide_prepare_app:
     lda rp_wide_symbol
     clc
 .absent:
+    rts
+.bad_signature:
+    lda #rp_wide_err_signature
+    sec
     rts
 
 .header:
