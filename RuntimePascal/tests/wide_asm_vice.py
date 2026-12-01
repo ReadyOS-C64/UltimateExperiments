@@ -32,6 +32,8 @@ ASSEMBLE = """
 * = $7000
     lda #2
     jsr rp_wide_begin_app
+    lda #0
+    sta input_index
     lda #$90
     jsr transfer_driver
 .next:
@@ -99,20 +101,22 @@ transfer_driver:
     stx dma_len+1
     jmp dma
 
-wide_result: !byte $ff
-early_bind: !byte $ff
-early_patch: !byte $ff
-statuses: !fill test_modules+6,$ff
-counts: !fill test_modules+6,$ff
-input_index: !byte 0
+; Keep the wider test worker out of the resident archive and header
+; routines at $7e00-$7fff. The standalone test owns $c000-$c2ff.
+rp_image_buffer = $c000
+rp_wide_metadata = $c100
+wide_result = $c200
+early_bind = wide_result+1
+early_patch = early_bind+1
+statuses = early_patch+1
+counts = statuses+test_modules+6
+input_index = counts+test_modules+6
 file_prefix: !text "MOD"
 digits: !text "0123456789ABCD"
-rp_image_buffer = $7d00
-rp_wide_metadata = $7ce0
 !source "appimage/rp_appimage.asm"
 !source "appimage/rp_wide_link.asm"
 !source "appimage/rp_wide_asm.asm"
-!if * > rp_wide_metadata { !error "Wide test overlaps metadata" }
+!if * > term_archive_ram { !error "Wide test worker overlaps compiler helpers" }
 """
 
 EXPORT = """

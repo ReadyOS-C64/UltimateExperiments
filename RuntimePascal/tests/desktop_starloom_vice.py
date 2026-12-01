@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
 from applib_vice import FAST_DRIVE
-from desktop_project_vice import project
+from desktop_project_vice import project, write_seq
 from desktop_vice import ROOT, boot
 from readyos_vice import run_monitor, symbols_for
 
@@ -21,13 +21,35 @@ def bitmap_mode(monitor):
         sleep(0.1)
 
 
+def expected_art():
+    def pixel(x, y):
+        if y in (150, 163, 182):
+            return 15
+        if y > 150:
+            return 5 if (x + y) % 32 < 4 else 0
+        return 15 if (x - 160)**2 + (y - 89)**2 < 3025 and (y < 95 or y % 9 < 4) else 0
+
+    return bytes(
+        16 * pixel(x, y) + pixel(x + 4, y)
+        for strip in range(4, 25)
+        for x in range(2, 320, 8)
+        for y in range(strip * 8, strip * 8 + 8)
+    )
+
+
 def verify(products, folder, vice_args):
     disk = folder / "starloom.d81"
     copyfile(products / "runtimepascal.d81", disk)
     symbols = symbols_for(products / "runtimepascal-readyos.prg")
+    write_seq(disk, folder, "badmac.rpa", b"badmac.asm\r")
+    write_seq(disk, folder, "badmac.asm",
+              b".module Bad\r.export Main\r.macro Check 1\r.assert \x5c1\r.endmacro\r"
+              b"Main:\r.mcall Check, 0\rrts\r")
 
     def lifecycle(monitor, layout):
         boot(monitor, layout)
+        project(monitor, b"H", b"BADMAC.RPA", "SAVE READYOS PRG", b"BAD.PRG")
+        monitor.wait_for("ASSEMBLY ERROR IN BADMAC.ASM", last_line=True)
         project(monitor, b"H", b"STARLOOM.RPA", "SAVE READYOS PRG", b"STARLOOM.PRG")
         monitor.wait_for("PROJECT BUILD COMPLETE", last_line=True)
         project(monitor, b"S", b"STARLOOM.RPA", "INSTALL READYOS APP", b"STARLOOM")
@@ -45,7 +67,7 @@ def verify(products, folder, vice_args):
             vector = monitor.memory(0x0314, 2)
             assert 0x1100 <= int.from_bytes(vector, "little") < 0x4000
             bitmap = monitor.memory(0xA000, 8000)
-            assert len(set(bitmap)) > 20
+            assert bitmap[4 * 320:] == expected_art()
             states.append(bitmap)
 
             monitor.keyboard(b"\x02")

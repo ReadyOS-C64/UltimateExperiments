@@ -78,11 +78,14 @@ need a free 64 KiB REU bank during the build and preserve unsaved editor text.
 
 `STARLOOM.RPA` is a ReadyOS graphics example. Its Pascal entry leases
 one 64 KiB REU bank and generates an 8,000-byte, two-colour bitmap in
-320-byte strips. The Assembly modules render the image, draw the counters,
-and install a raster IRQ for the border bars. Ctrl-B runs the suspend hook,
+320-byte strips and draws the counters. The Assembly module animates the
+top border through a raster IRQ and supplies the machine-call shims. Its
+parameterized macros demonstrate nested calls, assertions and repeats.
+Ctrl-B runs the suspend hook,
 returns to the launcher in text mode, and keeps the leased bank available.
 Select Star Loom again to restore the cached picture and update the counters.
-Build from the desktop with **H** to export or **S** to install as `STARLOOM`.
+Build on compiler-backed ReadyOS. In the desktop Build menu use **H** to
+export or **S** to install as `STARLOOM`.
 
 ## Independent C64 applications
 

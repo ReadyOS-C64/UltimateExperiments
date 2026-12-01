@@ -1,8 +1,8 @@
 !source "ui/app_actions.inc"
 !source "ui/project_layout.inc"
 
-rp_image_buffer = $7d00
-rp_wide_metadata = $7ce0
+rp_image_buffer = $7e00
+rp_wide_metadata = $7de0
 
 * = desktop_project_worker
 !zone desktop_project_compile

@@ -4,7 +4,7 @@ desktop_project_next = desktop_project_control+3
 desktop_project_finish = desktop_project_control+6
 desktop_project_compile_module = desktop_project_control+9
 desktop_project_worker = $7000
-desktop_project_worker_end = $7e00
+desktop_project_worker_end = $7f00
 
 ; The menu writes the manifest name here after restoring the screen. The
 ; controller copies it before handing any scratch RAM back to Emit.
@@ -18,8 +18,8 @@ desktop_project_pascal = $e000
 desktop_project_pascal_nmi = desktop_project_pascal+3
 desktop_project_pascal_end = $ec00
 desktop_project_compiler_backup = $ec00
-desktop_project_pascal_buffer = $fa00
-desktop_project_pascal_metadata = $fb00
+desktop_project_pascal_buffer = $fb00
+desktop_project_pascal_metadata = $fc00
 desktop_project_worker_backup = $d000
 desktop_project_worker_pages = (desktop_project_worker_end-desktop_project_worker)/$100
 !if desktop_project_pascal_end > desktop_project_compiler_backup { !error "Pascal code overlaps the compiler backup" }

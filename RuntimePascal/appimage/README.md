@@ -30,6 +30,10 @@ the image writer, and the wide linker. Initialize the owned REU bank with
 `rp_wide_assemble` to add one raw Assembly module. It assembles in two
 passes, resolves local labels and branches, and streams output to REU in
 256-byte pages. `.byte`, `.word`, and `.fill count,value` are supported.
+The regular Runtime Pascal macro prepass handles macro definitions, nested
+invocations and control directives in raw project modules. Modules that
+use macros share the usual 4,096-byte expanded source limit. See
+[Star Loom's raster module](../examples/apps/loombar.asm) for an example.
 The image ends below `$C600` and modules are placed on page boundaries.
 An error leaves the previous modules registered.
 

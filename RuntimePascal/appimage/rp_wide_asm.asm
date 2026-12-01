@@ -82,11 +82,18 @@ rp_wide_assemble:
     lda #>asm_encoder_ram
     ldy #>statement_workspace
     jsr park_execution_range
+    jsr rp_wide_macro_save
     jsr .load_guard
     ldx #0
     jsr load_asm_seed
     ldx #1
     jsr load_asm_seed
+    jsr .raw_extent
+    jsr .reset_source
+    jsr rp_wide_macro_detect
+    bcc .configure
+    jsr rp_wide_macro_expand
+.configure:
     ; The decoded Emit tools are reloaded for the next compiler operation.
     +rp_wide_asm_redirect asm_put, rp_wide_asm_put
     +rp_wide_asm_redirect asm_record_fixup, rp_wide_asm_fixup
@@ -104,12 +111,6 @@ rp_wide_assemble:
     sta body_index
     sta var_count
     sta rp_image_chunk
-    lda edit_length
-    sta asm_end
-    lda edit_length+1
-    clc
-    adc #>source
-    sta asm_end+1
     jsr .body
 
     lda rp_wide_asm_module_name
@@ -169,12 +170,28 @@ rp_wide_assemble:
     lda #0
     sta scratch_offset
     sta code_page
-    sta asm_cursor
+    jsr .reset_source
+    jmp asm_body
+
+.raw_extent:
     lda #>source
+    sta rp_wide_start_page
+    lda edit_length
+    sta asm_end
+    lda edit_length+1
+    clc
+    adc #>source
+    sta asm_end+1
+    rts
+
+.reset_source:
+    lda #0
+    sta asm_cursor
+    lda rp_wide_start_page
     sta asm_cursor+1
     lda #$ff
     sta asm_page
-    jmp asm_body
+    rts
 
 ; The ordinary Parse header normally loads the checked tool directory.
 ; Raw source starts at Emit, so read that same packed header explicitly.
@@ -217,6 +234,9 @@ rp_wide_asm_base_page: !byte 0
 rp_wide_asm_slot: !byte 0
 rp_wide_asm_module_name: !fill 8,0
 rp_wide_asm_qualified: !byte 0
+rp_wide_start_page: !byte 0
+
+!source "appimage/rp_wide_macros.asm"
 
 rp_wide_register_module_name:
     ldx rp_wide_asm_slot

@@ -84,7 +84,7 @@ DESKTOP_REU = (("rpreubs", "rpreuhs"), ("rpreubh", "rpreuhh"))
 DESKTOP_EXAMPLES = (
     "large.rpa", "largem.asm", "largeh.asm",
     "reudemo.rpa", "reudemo.asm", "reucode.pas",
-    "starloom.rpa", "starloom.pas", "loombar.asm", "loomart.asm", "loomhud.asm",
+    "starloom.rpa", "starloom.pas", "loombar.asm",
 )
 
 
