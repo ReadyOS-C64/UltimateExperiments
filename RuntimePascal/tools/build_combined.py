@@ -7,6 +7,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from build_editor_overlay import build_editor_overlay
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "local" / "readyos-v0.5-d81.d81"
@@ -73,6 +75,7 @@ EXAMPLES = ("grid", "grid2", "gridbad", "rowread", "viewgrid", "lenlit",
             "grouplen", "strcount", "strcnt2", "countuse", "byteseq", "bytelen", "catcmp",
             "recptr", "recrowp", "recframe", "locrec", "recasgn", "unitcopy",
             "rowcopy", "mixcopy", "ptrcopy", "frmcopy", "bigframe")
+DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps"), ("rpmenh", "rpedith", "rpexph"))
 
 
 def patch_source(tree, patches):
@@ -81,15 +84,90 @@ def patch_source(tree, patches):
                         PATCHES / (name + ".patch")], cwd=tree, check=True)
 
 
-def compile_app(tree, products, name, features, *, seed=False):
+def stage_desktop(tree):
+    def substitute(path, before, after):
+        content = path.read_text()
+        if content.count(before) != 1:
+            raise ValueError(f"Desktop integration expected one anchor in {path.name}")
+        path.write_text(content.replace(before, after))
+
+    for source, destination in (("gateway.asm", "desktopgateway.asm"),
+                                ("editor_mount.asm", "desktopeditmount.asm"),
+                                ("companion.inc", "desktop_companion.inc")):
+        (tree / "src" / destination).write_bytes((ROOT / "ui" / source).read_bytes())
+    main = tree / "src/main.asm"
+    content = main.read_text()
+    start = content.index("\nshell_help:\n")
+    end = content.index("\nend_shell_help:", start)
+    main.write_text(content[:start] + """
+!if name_length <> $5eb8 | disk_name <> $5eb9 { !error "Desktop filename fields moved" }
+shell_help:
+!pseudopc $033c {
+    !source "src/desktopgateway.asm"
+    !if * > $0400 { !error "Desktop input crosses the tape work area" }
+}
+""" + content[end:])
+    substitute(main, '    !source "src/editor.asm"', '    !source "src/desktopeditmount.asm"')
+    substitute(main, "edit_packed_end = run_dll_ram+((window+editor_size-run_dll_ram+$1ff)/$200)*$200",
+               "edit_packed_end = run_dll_end")
+    # The desktop admits its complete editor from disk. Keep the cold upload
+    # for the Parse arena, which shares the classic editor's bootstrap code.
+    substitute(main, "!word editor_boot_stage+editor_size, seed_edit_extension, end_edit_extension-seed_edit_extension\n",
+               "")
+    cache = tree / "src/editcache.asm"
+    cache_code = cache.read_text()
+    arena_upload = cache_code.index("    lda #>edit_arena_reu")
+    cache.write_text("seed_editor_cache:\n" + cache_code[arena_upload:])
+    (tree / "src/editmodal.asm").write_text("")
+    (tree / "src/editreu.asm").write_text("")
+    arena = tree / "src/editarena.asm"
+    arena_code = arena.read_text()
+    arena.write_text(arena_code[arena_code.index("swap_parse_arena:"):])
+    shell = tree / "src/standalone.asm"
+    substitute(shell, "    ldx #<load_stage\n    ldy #>load_stage\n    jsr say\n",
+               "    ldx #<desktop_ready\n    ldy #>desktop_ready\n    jsr say\n")
+    substitute(shell, ".dispatch:\n    jsr find_shell_command",
+               ".dispatch:\n    jsr desktop_command")
+    substitute(tree / "tools/pack_boot.py", 'symbols["load_stage"], data[help_start:help_end]',
+               'symbols["desktop_entry"], data[help_start:help_end]')
+
+
+def descriptor_options(prefix, data):
+    return [f"-D{prefix}_size={len(data)}", f"-D{prefix}_sum={sum(data) & 255}"]
+
+
+def build_desktop_companions(tree, products, symbols, hosted, acme):
+    menu, editor, exporter = (products / name for name in DESKTOP_COMPANIONS[hosted])
+    build_editor_overlay(symbols, editor, source_root=tree)
+    wrapper = tree / "desktop-app.asm"
+    wrapper.write_text(f'!source "{symbols}"\n!source "ui/app_export.asm"\n')
+    command = [acme, "-f", "plain", "--strict-segments"]
+    subprocess.run([*command, "-l", exporter.with_suffix(".sym"), "-o", exporter, wrapper],
+                   cwd=ROOT, check=True)
+    export_options = descriptor_options("desktop_app", exporter.read_bytes())
+    subprocess.run([*command, *export_options, f"-Ddesktop_hosted={int(hosted)}", "-o", menu,
+                    "ui/menu.asm"], cwd=ROOT, check=True)
+    return (descriptor_options("desktop_overlay", menu.read_bytes())
+            + descriptor_options("desktop_editor", editor.read_bytes()))
+
+
+def compile_app(tree, products, name, features, *, seed=False, desktop=False):
     raw = tree / "app.raw.prg"
     symbols = products / (name + ".sym")
     image = products / (name + ".prg")
     acme = os.environ.get("ACME", "acme")
     options = [f"-D{feature}=1" for feature in features]
-    subprocess.run([acme, *options, "-f", "cbm",
-                    "--strict-segments", "-l", symbols, "-o", raw, "src/main.asm"],
-                   cwd=tree, check=True)
+    compile_command = [acme, *options, "-f", "cbm", "--strict-segments", "-l", symbols,
+                       "-o", raw]
+    main = "src/main.asm"
+    if desktop:
+        stage_desktop(tree)
+        # Placeholder byte operands expose the host's final symbol addresses.
+        placeholders = (descriptor_options("desktop_overlay", b"")
+                        + descriptor_options("desktop_editor", b""))
+        subprocess.run([*compile_command, *placeholders, main], cwd=tree, check=True)
+        compile_command.extend(build_desktop_companions(tree, products, symbols, seed, acme))
+    subprocess.run([*compile_command, main], cwd=tree, check=True)
     app_layout = symbols.read_bytes()
     (tree / "frame-arena.sym").write_bytes(app_layout)
     frame_seed = tree / "frame-arena.bin"
@@ -139,8 +217,8 @@ def package_disk(tree, products, base):
                         filename + ",s"], check=True, stdout=subprocess.DEVNULL)
 
 
-def build(*, disk, base, output=None, packed_arrays=True):
-    output = output if output is not None else ROOT / "build/combined"
+def build(*, disk, base, output=None, packed_arrays=True, desktop=False):
+    output = output if output is not None else ROOT / ("build/desktop" if desktop else "build/combined")
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="compile-", dir=output) as temporary:
         work = Path(temporary)
@@ -177,7 +255,7 @@ def build(*, disk, base, output=None, packed_arrays=True):
                                   "frame-arena-copy"))
         if packed_arrays:
             patch_source(standalone, ("runtimepascal-packed-arrays",))
-        compile_app(standalone, products, "runtimepascal", FEATURES)
+        compile_app(standalone, products, "runtimepascal", FEATURES, desktop=desktop)
 
         patch_source(common, (*READYOS_PATCHES,
                               *(f"readyos-{name}" for name in FRONTEND_PATCHES),
@@ -205,9 +283,15 @@ def build(*, disk, base, output=None, packed_arrays=True):
         if packed_arrays:
             patch_source(common, ("runtimepascal-readyos-packed-arrays",))
         compile_app(common, products, "runtimepascal-readyos",
-                    (*FEATURES, *READYOS_FEATURES), seed=True)
+                    (*FEATURES, *READYOS_FEATURES), seed=True, desktop=desktop)
         if disk:
             package_disk(common, products, base)
+            if desktop:
+                for companions in DESKTOP_COMPANIONS:
+                    for name in companions:
+                        subprocess.run([os.environ.get("C1541", "c1541"), products / "runtimepascal.d81",
+                                        "-write", products / name, name + ",s"], check=True,
+                                       stdout=subprocess.DEVNULL)
 
         for product in sorted(products.iterdir()):
             destination = output / product.name
@@ -218,8 +302,9 @@ def build(*, disk, base, output=None, packed_arrays=True):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--disk", action="store_true", help="package both boot paths on one D81")
+    cli.add_argument("--desktop", action="store_true", help="build the native desktop preview")
     cli.add_argument("--readyos-base", type=Path, default=BASE)
     cli.add_argument("--output", type=Path, help="stage products in a separate directory")
     args = cli.parse_args()
     build(disk=args.disk, base=args.readyos_base.resolve(),
-          output=args.output.resolve() if args.output else None)
+          output=args.output.resolve() if args.output else None, desktop=args.desktop)

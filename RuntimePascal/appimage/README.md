@@ -1,0 +1,166 @@
+# Native application images
+
+The ACME routines in this directory build PRG files and publish app snapshots
+from native C64 code. Their input is a linked image beginning at CPU address
+`$1000`, staged at a caller-owned offset in one physical REU bank. The payload
+can occupy `$1000–$C5FF` in full, a maximum of 46,592 bytes. Keep the ReadyOS
+shim at `$C600` outside the image.
+
+## Place and relocate wide modules
+
+Include [rp_wide_link.asm](rp_wide_link.asm) with the image writer. Pass the
+physical bank returned by the ownership API to `rp_wide_reset`. Set the
+little-endian `rp_wide_length` for each module and call `rp_wide_add`.
+With carry clear, A is its slot and `rp_wide_offset` is its REU destination.
+Stage the module bytes at that offset. Its CPU base is
+`$1000 + rp_wide_offset`.
+
+Set `rp_wide_operand` to the offset of a two-byte address within the source
+module and `rp_wide_symbol` to the destination byte's offset within the target
+module. Call `rp_wide_relocate` with the source slot in X and the target slot
+in Y. It checks both 16-bit ranges before patching REU. Use the complete
+`rp_wide_size` as `rp_image_size`. This linker currently takes staged native
+sections from its caller.
+
+## Assemble wide source on the C64
+
+Include [rp_wide_asm.asm](rp_wide_asm.asm) with the linked compiler symbols,
+the image writer, and the wide linker. Initialize the owned REU bank with
+`rp_wide_reset`. Set the host's source buffer and `edit_length`, then call
+`rp_wide_assemble` to add one raw Assembly module. It assembles in two
+passes, resolves local labels and branches, and streams output to REU in
+256-byte pages. `.byte`, `.word`, and `.fill count,value` are supported.
+The image ends below `$C600` and modules are placed on page boundaries.
+An error leaves the previous modules registered.
+
+[rp_wide_source.asm](rp_wide_source.asm) provides `rp_wide_load_source`
+for reading a module SEQ file from the active IEC drive. Set the filename
+and drive fields used by the image writer. A successful read normalizes
+line endings and tabs and sets `edit_length`. A read error after opening
+the input clears the temporary source buffer. Save the editor source first
+if it must remain open after a project build.
+
+Use `.module Name` to identify a module and `.export Label` to make a
+local label visible to other modules. Names are case-insensitive and
+have up to eight characters. Use `JSR Name.Label` or `.word Name.Label`
+for an address. `<Name.Label` and `>Name.Label` select the address bytes.
+Each module can export 32 labels and a project can contain 128 external
+references. Call `rp_wide_bind_named` after assembling every module. An
+unresolved name returns `rp_wide_err_symbol` and leaves staged operands
+intact. `rp_wide_query_module` and `rp_wide_query_symbol` hold the missing
+name. The symbol tables use the tail of the owned REU bank.
+
+## Link a wide application
+
+Include [rp_wide_app.asm](rp_wide_app.asm) and call `rp_wide_begin_app`
+with the owned bank instead of `rp_wide_reset`. This reserves a 256-byte
+launch page and leaves all eight module slots available. Export `Main`
+from the first module. ReadyOS also recognizes optional `Resume` and
+`Suspend` exports in that module. The entry points take no arguments.
+
+After assembling the modules, call `rp_wide_prepare_app` with
+`rp_image_standalone` or `rp_image_readyos`. It resolves the named
+references, writes the launch page into REU, and sets the image fields
+for `rp_image_save`. A ReadyOS application can call `$10F0` to run its
+suspend hook and return to the launcher. Under BASIC the same call
+returns with carry set. BASIC ROM is banked out during `Main` so code
+in `$A000–$BFFF` is accessible. The original memory map is restored on
+return to BASIC.
+
+`make test-app-wide` reads the module sources from disk and assembles a
+40 KiB main plus a 4 KiB module and an eight-module 32 KiB app on the C64.
+It checks the emitted bytes,
+writes both PRG formats through IEC, and runs each BASIC build without an
+REU. It also checks cold launch, suspend, and warm resume with retained
+state in the ReadyOS launcher. Desktop project loading remains open.
+
+## Save a linked image
+
+Define `rp_image_buffer` as a free 256-byte CPU span visible with KERNAL and
+I/O mapped. Include [rp_appimage.asm](rp_appimage.asm), set `rp_image_bank`,
+`rp_image_offset`, and `rp_image_size`, then fill `rp_image_name`,
+`rp_image_name_length`, and `rp_image_drive`. Select one of the formats in
+`rp_image_format` and call `rp_image_save`.
+
+- `rp_image_standalone` adds a BASIC `SYS4096` line at `$0801`.
+- `rp_image_readyos` emits a PRG that loads and enters at `$1000`. Use
+  [the ReadyOS entry macro](../applib/rp_app.inc) there if the app supports
+  launcher suspend and resume.
+
+Carry clear and A zero indicate success. Carry set returns one of the errors
+defined beside the routines. A filename already on disk gives
+`rp_image_err_exists`. Close other IEC channels before calling this routine,
+which uses logical channels 14 and 15 and the caller's default memory map.
+
+## Replace a ReadyOS snapshot
+
+Include [rp_install_readyos.asm](rp_install_readyos.asm) alongside
+`rp_appimage.asm`. In a running Precog 0.5 app, claim an output staging bank
+through the [app-owned REU API](../applib/rp_reu.asm) and stage the linked
+hosted image there. Call `rp_image_install` with an existing launcher token
+in A and the same image fields used for saving. The installer starts with a
+clean spare snapshot bank, copies the staged bytes, and then publishes the
+new bank under the token and releases the old bank.
+
+This entry requires a free snapshot bank and a target that belongs to another
+launcher app and has no resource records or manifest dependencies. Configure
+and load the target in the launcher first. The next launch goes through the
+new app's cold entry. Later switches resume that version's saved state.
+
+Set `rp_image_name_length` and `rp_image_name` to the unique configured
+PRG filename, up to 12 characters, to select a slot via
+`rp_image_install_named`. The desktop command uses this entry with the
+legacy image already linked in CPU RAM. To use the installer with that
+layout, define `rp_image_installer` before including the writer and give
+`rp_image_control_buffer` its own page. The CPU path needs one spare
+snapshot bank for the new version.
+
+## Export a compiled unit
+
+Load the normal Disk phase in Runtime Pascal. Include
+[rp_export_legacy.asm](rp_export_legacy.asm) with the running compiler's
+symbols and set the disk and REU fields as above. Call
+`rp_image_export_named` with `rp_image_standalone` or `rp_image_readyos`
+in A. It looks up `Main` in the selected unit and writes an independent
+PRG. Call `rp_image_prepare_named` with the same selector to stop after
+the REU image is staged for saving or installation.
+
+For ReadyOS, exports named `Resume` and `Suspend` are optional. ReadyOS
+calls `Main` on cold start and `Resume` on warm entry. The application
+returns to the launcher after the entry returns and calls `Suspend`
+before the snapshot is saved. The application's scalar state starts at
+zero and stays with the snapshot. `Main` and the callbacks must have
+no arguments. The legacy ordinal entry points are also available when
+the caller already knows the export indices. For the ReadyOS ordinal
+entry points, set `rp_image_legacy_resume` and `rp_image_legacy_suspend`
+to a callback ordinal or `$FF` for an absent callback.
+
+The bridge accepts legacy objects with parameterless byte, word, or
+procedure entries, local calls and branches, and scalar near variables.
+Imports and relocation types that need the compiler session's runtime
+providers return `rp_image_err_module`. Larger linked images use the
+same writer directly.
+
+The desktop Build menu uses `rp_image_cpu_object` to write the staged
+legacy header and code pages directly from RAM. This path keeps the
+compiled module's cached object intact and uses no additional REU bank.
+
+## Verification
+
+Run the following from the Runtime Pascal directory after `make combined`.
+
+```sh
+python3 tests/appimage_export_vice.py
+python3 tests/appimage_modules_vice.py
+python3 tests/appimage_pascal_vice.py
+python3 tests/appimage_install_vice.py
+```
+
+The image tests write and run a 40 KiB main plus a 4 KiB module, a main
+calling eight 4 KiB modules, and eight 4 KiB modules linked on the C64 with
+checked cross-module fixups. The Pascal test compiles a unit and writes
+both PRGs through IEC. It runs the BASIC PRG without REU and checks cold
+entry, suspend, and warm resume of the ReadyOS PRG with retained scalar
+state. The install test publishes a 44 KiB replacement and launches it
+through Precog. Set `--readyos-base` on either test to use a local Precog
+0.5 D81.

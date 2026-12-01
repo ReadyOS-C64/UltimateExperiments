@@ -50,6 +50,9 @@ class Monitor:
     def resume(self):
         self.command(0xAA)
 
+    def break_once(self, address):
+        self.command(0x12, struct.pack("<HHBBBB", address, address, 1, 1, 4, 1), response=0x11)
+
     def keyboard(self, data):
         self.command(0x72, bytes([len(data)]) + data)
         self.resume()

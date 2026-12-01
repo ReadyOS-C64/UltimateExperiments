@@ -32,3 +32,50 @@ Edit, Parse, Emit, Run, and Disk reuse CPU workspace at command boundaries. The 
 The eight-DLL capacity example has 176 source lines across its units. Source limits, native payload sizes, and available REU extension slots are separate constraints. Supported Pascal includes byte and word arithmetic, Boolean control flow, fixed arrays, bounded PETSCII strings, typed pointers, Records, private enums and subranges, and typed routine calls. Public ordinal parameters and results are deferred. The [reference](docs/reference/README.md) gives the exact supported forms.
 
 The packaged editor and library workflows passed in PAL and NTSC VICE on standalone and both ReadyOS backing modes. The demo DLLs built on standalone also loaded on both ReadyOS profiles. Release disks include four ReadyOS Precog boot files. Their copyright and MIT terms are in the [ReadyOS notice](third_party/ReadyOS.txt).
+
+## Desktop preview
+
+Mount the [Desktop preview D81](releases/runtimepascal-desktop-preview.d81)
+as drive 8. Boot `RPSTAND` for standalone or `PREBOOT` for ReadyOS. At
+the shell, Ctrl-A opens the menu on the top row. The pull-downs and file
+dialogs use the ReadyOS PETSCII borders. Press **F**, then **O** for Open or
+**A** for Save As. Use the filename field or press F1 to browse matching
+files on the active disk. Cursor keys move within the directory and
+Return puts the selected name into the field. Press Return again to
+confirm the command, or RUN/STOP to cancel. The original shell hotkeys
+remain available.
+
+Ctrl-E opens the highlighted Pascal and Assembly editor. Cursor keys move
+through the 40-column wrapped source. Ctrl-H and Ctrl-J move a page at a
+time. Within a page, ordinary movement updates the caret and offset, a
+one-row scroll recolors only the new row, and an edit repaints until the
+following rows have matching wraps and syntax state again.
+
+Keep the desktop disk mounted so the preview can load its menu and editor
+overlays. Run `make test-desktop` for the packaged keyboard and file checks
+or `make test-editor` for the editor's refresh and highlighting tests in VICE.
+
+To export an independent app, build a unit with a parameterless `Main`,
+open the **Build** menu, and choose **P** for a BASIC PRG or **R** for a
+ReadyOS PRG. The exporter uses the selected compiled unit. Optional
+`Resume` and `Suspend` exports give a ReadyOS app lifecycle callbacks.
+The current menu commands accept self-contained legacy units and work
+with the same 128 KiB REU as the desktop.
+
+In ReadyOS, choose **I** in the Build menu to install the selected unit
+over a loaded launcher app. Enter the target's configured PRG filename.
+The installer needs a spare snapshot bank and a target slot without
+resource dependencies. The next launch starts the replacement at `Main`.
+
+## Independent C64 applications
+
+The [native application library](applib/README.md) provides assembly
+entry and suspend/resume callbacks, standalone REU detection, and
+ReadyOS-owned REU allocations. `make test-app-io` exercises the app
+library, [16-bit module placement and PRG output](appimage/README.md),
+and ReadyOS slot replacement in VICE.
+`make test-app-export` builds a self-contained Pascal DLL on the C64
+and exports its parameterless `Main` to BASIC and ReadyOS PRGs.
+`make test-app-wide` verifies native Assembly emission, linking, BASIC
+launch without REU, and ReadyOS launch and resume at both the 44 KiB
+and eight-module sizes.

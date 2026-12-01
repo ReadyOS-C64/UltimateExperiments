@@ -35,6 +35,32 @@ combined:
 combined-disk:
 	ACME="$(ACME)" $(PYTHON) tools/build_combined.py --disk $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
 
+.PHONY: desktop-disk test-desktop test-editor
+desktop-disk:
+	ACME="$(ACME)" $(PYTHON) tools/build_combined.py --desktop --disk $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+
+test-desktop: desktop-disk
+	$(PYTHON) tests/desktop_vice.py
+	$(PYTHON) tests/desktop_app_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+
+test-editor: desktop-disk
+	$(PYTHON) tests/editor_ide_vice.py
+	$(PYTHON) tests/editor_ide_vice.py --host readyos
+	$(PYTHON) tests/editor_ide_vice.py --host readyos --reu 1024
+
+.PHONY: test-app-io test-app-export test-app-wide
+test-app-io:
+	$(PYTHON) tests/applib_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+	$(PYTHON) tests/appimage_export_vice.py
+	$(PYTHON) tests/appimage_modules_vice.py
+	$(PYTHON) tests/appimage_install_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+
+test-app-export: combined
+	$(PYTHON) tests/appimage_pascal_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+
+test-app-wide: combined
+	$(PYTHON) tests/wide_asm_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+
 release-standalone: combined-disk
 	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(ORDINAL_STOCK)/ordinal_callable_qualifier_build.py \
 		--native-callable-parse $(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \

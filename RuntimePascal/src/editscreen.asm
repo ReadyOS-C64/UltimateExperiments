@@ -1,5 +1,13 @@
 ; Modal source editor. The shell keeps its KERNAL transcript while this
 ; overlay owns the screen. Edits preserve the contiguous compiler buffer.
+!ifdef editor_ide {
+    editor_text_start = $0428
+    editor_text_rows = 22
+} else {
+    editor_text_start = $0400
+    editor_text_rows = 23
+}
+
 !zone edit_screen
 edit_screen:
     sta editor_result
@@ -17,11 +25,18 @@ edit_screen_start:
     sta $db00,x
 +   inx
     bne -
+!ifdef editor_ide {
+    jsr paint_editor_header
+    jsr clear_editor_checkpoints
+}
 .redraw:
     jsr save_editor_zp
     jsr render_editor
     jsr restore_editor_zp
 .key:
+!ifdef editor_ide {
+editor_ide_input:
+}
     jsr $ffe4
     beq .key
     cmp #3
@@ -48,16 +63,49 @@ edit_screen_start:
     bcs .key
 .search:
     jsr search_editor
+!ifdef editor_ide {
+    jsr refresh_editor_caret
+    bcs .search_redraw
+    jsr paint_result
+    jmp .key
+.search_redraw:
+}
     jmp .redraw
 +
+!ifdef editor_ide {
+    cmp #$01                     ; Ctrl-A returns to the shell menu gateway
+    bne +
+    jmp .action
++
+    cmp #$08                     ; Ctrl-H, previous screen
+    bne +
+    jmp .page_up
++
+    cmp #$0a                     ; Ctrl-J, next screen
+    bne +
+    jmp .page_down
++
+}
     jsr find_shell_command
     bcc +
     jmp .action
 +
     cmp #$9d                     ; cursor left
+!ifdef editor_ide {
+    bne +
+    jmp .left
++
+} else {
     beq .left
+}
     cmp #$1d                     ; cursor right
+!ifdef editor_ide {
+    bne +
+    jmp .right
++
+} else {
     beq .right
+}
     cmp #$91                     ; cursor up
     bne +
     jmp .up
@@ -83,32 +131,90 @@ edit_screen_start:
     cmp #13
     beq .insert
     cmp #32
+!ifdef editor_ide {
+    bcc .ignore_key
+    cmp #$60
+    bcc .insert
+.ignore_key:
+    jmp .key
+} else {
     bcc .back_to_key
     cmp #$60
     bcs .back_to_key
+}
 .insert:
     sta inserted_byte
+!ifdef editor_ide {
+    lda #1
+    jsr remember_editor_change
+    lda caret_column
+    bne +
+    jsr dirty_preceding_wrap
++
+}
     jsr save_editor_zp
     jsr insert_byte
     jmp .changed
 .delete:
     jsr cursor_left
+!ifdef editor_ide {
+    bcs .ignore_key
+    lda #$ff
+    jsr remember_editor_change
+    lda caret_column
+    bne +
+    dec editor_dirty_row
++
+} else {
     bcs .back_to_key
+}
     jsr save_editor_zp
     jsr delete_byte
 .changed:
+!ifdef editor_ide {
+    jsr restore_editor_zp
+    lda editor_previous_length
+    cmp edit_length
+    beq .back_to_key
+    lda editor_result
+    beq +
+    lda #0
+    sta editor_result
+    jsr clear_editor_result
++
+    jsr refresh_editor_change
+    bcs .redraw_after_change
+    jmp .key
+.redraw_after_change:
+    jmp .redraw
+} else {
     ; The cached top row stays valid if the edit starts at or after it.
     ; A delete before it leaves the caret there, so render starts over.
     lda #0
     sta editor_result
     jsr restore_editor_zp
     jmp .redraw
+}
 .left:
     jsr cursor_left
     bcs .back_to_key
     lda caret_column
     bne +
+!ifdef editor_ide {
+    ldx caret_row
+    bne .left_visible
+    jsr previous_editor_top
+    jsr refresh_editor_scroll_up
+    jmp .key
+.left_visible:
+    jsr toggle_caret
+    ldx caret_row
+    dex
+    jsr set_editor_row_caret
+    jmp .key
+} else {
     jmp .redraw
+}
 +
     jsr toggle_caret
     dec caret_column
@@ -131,14 +237,36 @@ edit_screen_start:
     jmp .key
 .right_row:
     jsr cursor_right
+!ifdef editor_ide {
+    bcs .back_to_key
+    lda caret_row
+    cmp #editor_text_rows-1
+    bne .right_visible
+    jsr refresh_editor_scroll_down
+    jmp .key
+.right_visible:
+    jsr toggle_caret
+    ldx caret_row
+    inx
+    jsr set_editor_row_caret
+    jmp .key
+} else {
     bcc .redraw_jump
     jmp .key
+}
 .up:
     ldx caret_row
     bne .up_visible
+!ifdef editor_ide {
+    jsr previous_editor_top
+    bcs .back_to_key
+    ldy top_offset+1
+    ldx top_offset
+} else {
     ldy top_previous+1
     bmi .back_to_key
     ldx top_previous
+}
     lda #$ff
     sta destination_row
     bne .move_to_row
@@ -171,8 +299,19 @@ edit_screen_start:
     bne .step_column
 .arrived:
     lda destination_row
-    cmp #23
+    cmp #editor_text_rows
+!ifdef editor_ide {
+    bcc .arrived_visible
+    bmi .arrived_previous
+    jsr refresh_editor_scroll_down
+    jmp .key
+.arrived_previous:
+    jsr refresh_editor_scroll_up
+    jmp .key
+.arrived_visible:
+} else {
     bcs .redraw_jump
+}
     stx columns_remaining
     jsr toggle_caret
     lda caret_column
@@ -189,10 +328,44 @@ edit_screen_start:
     lda #0
     sta edit_cursor
     sta edit_cursor+1
+!ifdef editor_ide {
+    beq .position
+} else {
     beq .redraw_jump
+}
 .end:
     jsr cursor_to_end
+!ifdef editor_ide {
+.position:
+    jsr refresh_editor_caret
+    bcs .redraw_jump
+    jmp .key
+} else {
     jmp .redraw
+}
+!ifdef editor_ide {
+.page_up:
+    lda #editor_text_rows
+    sta editor_page_remaining
+-
+    jsr previous_editor_top
+    bcs .page_top
+    dec editor_page_remaining
+    bne -
+    beq .page_top
+.page_down:
+    lda visible_row_hi+editor_text_rows
+    bmi .end
+    sta top_offset+1
+    lda visible_row_lo+editor_text_rows
+    sta top_offset
+.page_top:
+    lda top_offset+1
+    sta edit_cursor+1
+    lda top_offset
+    sta edit_cursor
+    jmp .redraw
+}
 .exit:
     lda #0
 .action:
@@ -205,12 +378,17 @@ resume_editor_run:
     lda #2
     sta editor_result
 resume_editor_screen:
+!ifdef editor_ide {
+    ; Execute or Disk may reuse the viewport and lexical checkpoints.
+    jmp edit_screen_start
+} else {
 !if hosted {
     ; ReadyOS Run can reuse the viewport and row scratch.
     jmp edit_screen_start
 } else {
     jsr paint_result
     jmp .key
+}
 }
 
 clear_screen:
@@ -461,8 +639,8 @@ delete_source_done:
 +   dec edit_length
     jmp mark_source_edited
 
-; Locate the cursor's screen page and adjacent visual rows. CR and the
-; 40-column wrap both end a visual row. Store offsets independent of ZP.
+; Locate the caret and visible visual rows. CR and the 40-column wrap
+; both end a visual row. Store logical offsets independent of ZP.
 !zone render_editor
 render_editor:
     lda viewport_valid
@@ -492,6 +670,15 @@ render_editor:
     lda #0
     sta visual_row
     sta visual_column
+!ifdef editor_ide {
+    ; Reuse the row table as a ring while finding the new top. The
+    ; renderer rebuilds the table in screen order after finding the caret.
+    sta screen_row
+    lda row_offset
+    sta visible_row_lo
+    lda row_offset+1
+    sta visible_row_hi
+}
     ldy #0
 .scan:
     lda ptr
@@ -512,10 +699,12 @@ render_editor:
     jsr scan_advance
     jmp .scan
 .row:
+!ifndef editor_ide {
     lda row_offset
     sta previous_row
     lda row_offset+1
     sta previous_row+1
+}
     jsr scan_advance
     lda ptr
     sta row_offset
@@ -524,9 +713,31 @@ render_editor:
     sta row_offset+1
     lda #0
     sta visual_column
+!ifdef editor_ide {
+    ldx screen_row
+    jsr next_editor_ring_slot
+    stx screen_row
+    lda row_offset
+    sta visible_row_lo,x
+    lda row_offset+1
+    sta visible_row_hi,x
+    lda visual_row
+    cmp #editor_text_rows-1
+    bne .more_rows
+    ; Keep exactly enough preceding rows to show the caret at the bottom.
+    jsr next_editor_ring_slot
+    lda visible_row_lo,x
+    sta top_offset
+    lda visible_row_hi,x
+    sta top_offset+1
+    jmp .scan
+.more_rows:
+    inc visual_row
+    jmp .scan
+} else {
     inc visual_row
     lda visual_row
-    cmp #23
+    cmp #editor_text_rows
     bne .scan
     lda #0
     sta visual_row
@@ -539,24 +750,36 @@ render_editor:
     lda previous_row+1
     sta top_previous+1
     jmp .scan
+}
 .located:
     lda visual_column
     sta caret_column
     lda visual_row
     sta caret_row
+!ifdef editor_ide {
+    jsr prepare_editor_syntax
+} else {
     lda top_offset
     sta ptr
     lda top_offset+1
     ora #>source
     sta ptr+1
-    lda #0
+}
+    lda #<editor_text_start
     sta aux
-    lda #4
+    lda #>editor_text_start
     sta aux+1
     lda #0
     sta screen_row
     sta screen_col
     sta fill_row
+!ifdef editor_ide {
+    lda #editor_text_rows
+    sta editor_paint_end
+    jsr paint_editor_rows
+    jmp .draw_footer
+paint_editor_rows:
+}
     jsr record_visible_row
 .paint:
     ldy #0
@@ -566,7 +789,18 @@ render_editor:
     beq .eof
     cmp #13
     beq .newline
+!ifdef editor_ide {
+    pha
+    jsr editor_syntax_color
+    jsr store_editor_color
+    pla
+    ldy #0
+}
+!ifdef editor_ide {
+    jsr advance_editor_syntax
+} else {
     jsr scan_advance
+}
     cmp #'a'
     bcc .screen_code
     cmp #'z'+1
@@ -584,13 +818,22 @@ render_editor:
     sbc #$20
     bpl .place
 .newline:
+!ifdef editor_ide {
+    jsr reset_editor_line_syntax
+    jsr advance_editor_syntax
+} else {
     jsr scan_advance
+}
     inc fill_row
     bne .space
 .eof:
     lda #$ff
     sta fill_row
 .space:
+!ifdef editor_ide {
+    lda #editor_plain_color
+    jsr store_editor_color
+}
     lda #32
 .place:
     sta (aux),y
@@ -608,8 +851,15 @@ render_editor:
     lda #0
     sta fill_row
     lda screen_row
-    cmp #23
+!ifdef editor_ide {
+    cmp editor_paint_end
     bne .paint
+    rts
+} else {
+    cmp #editor_text_rows
+    bne .paint
+}
+.draw_footer:
     ldx #39
 .footer:
     lda editor_footer,x
@@ -627,10 +877,10 @@ paint_offset:
     jmp paint_hex
 
 position_caret:
-    lda #4
+    lda #>editor_text_start
     sta caret_read+2
     sta caret_write+2
-    lda #0
+    lda #<editor_text_start
     ldx caret_row
     beq .set_caret_low
 .caret_row_address:
@@ -648,6 +898,14 @@ position_caret:
 
 record_visible_row:
     ldx screen_row
+!ifdef editor_ide {
+    lda editor_lexer
+    sta editor_row_lexer,x
+    lda editor_word_color
+    sta editor_row_word_color,x
+    lda editor_asm_operand
+    sta editor_row_operand,x
+}
     lda ptr
     sta visible_row_lo,x
     lda ptr+1
@@ -661,10 +919,10 @@ record_visible_row:
 toggle_caret:
     ldx caret_column
 caret_read:
-    lda $0400,x
+    lda editor_text_start,x
     eor #$80
 caret_write:
-    sta $0400,x
+    sta editor_text_start,x
     rts
 
 paint_hex:
@@ -790,5 +1048,12 @@ visible_row_lo = load_stage
 visible_row_hi = visible_row_lo+24
 find_pending_text = visible_row_hi+24
 find_pending_length = find_pending_text+editor_find_capacity
+!ifdef editor_ide {
+editor_footer: !scr "cursors move  ^h/^j page  stop returns  "
+!if *-editor_footer <> 40 { !error "editor footer width differs from screen" }
+!source "src/editide.asm"
+!source "src/editidestyle.asm"
+} else {
 editor_footer: !scr "cursors move  del erases  stop returns  "
 !if *-editor_footer <> 40 { !error "editor footer width differs from screen" }
+}

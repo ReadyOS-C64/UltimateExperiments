@@ -16,5 +16,6 @@
 *.d81
 !/releases/runtimepascal.d81
 !/releases/module-session.d81
+!/releases/runtimepascal-desktop-preview.d81
 *.sym
 *.lst
