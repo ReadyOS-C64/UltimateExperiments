@@ -5,6 +5,7 @@
 ; Enter with I/O mapped. Claim the physical bank before calling Reset.
 
 rp_wide_slots = 8
+rp_wide_total_slots = rp_wide_slots+1
 rp_wide_err_size = 1
 rp_wide_err_slots = 2
 rp_wide_err_offset = 3
@@ -42,6 +43,16 @@ rp_wide_add:
     ldx rp_wide_count
     cpx #rp_wide_slots
     bcs .full
+    bcc .size
+
+; The bundled runtime library is appended after the user modules.
+rp_wide_add_provider:
+    php
+    cld
+    ldx rp_wide_count
+    cpx #rp_wide_total_slots
+    bcs .full
+.size:
     lda rp_wide_length
     ora rp_wide_length+1
     beq .bad_size
@@ -208,8 +219,8 @@ rp_wide_bank: !byte 0
 rp_wide_second: !byte 0
 rp_wide_patch: !word 0
 rp_wide_patch_kind: !byte 0
-rp_wide_module_lo: !fill rp_wide_slots,0
-rp_wide_module_hi: !fill rp_wide_slots,0
-rp_wide_module_length_lo: !fill rp_wide_slots,0
-rp_wide_module_length_hi: !fill rp_wide_slots,0
+rp_wide_module_lo: !fill rp_wide_total_slots,0
+rp_wide_module_hi: !fill rp_wide_total_slots,0
+rp_wide_module_length_lo: !fill rp_wide_total_slots,0
+rp_wide_module_length_hi: !fill rp_wide_total_slots,0
 rp_wide_link_data_end:

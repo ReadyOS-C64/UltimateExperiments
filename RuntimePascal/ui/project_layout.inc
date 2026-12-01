@@ -42,3 +42,5 @@ desktop_project_bad_code = $82
 desktop_project_bad_link = $83
 desktop_project_bad_dma = $84
 desktop_project_bad_signature = $85
+desktop_project_bad_reu_library = $86
+desktop_project_reu_library_full = $87

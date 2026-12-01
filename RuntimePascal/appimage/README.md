@@ -94,6 +94,34 @@ staging. ReadyOS needs a free bank for project staging and another free
 bank when installing an app snapshot. Build and installation release the
 temporary project bank on return.
 
+Add an `@REU` line to the manifest to include the app-owned REU library.
+The library appears as `AppReu` and leaves all eight source slots available.
+The export target selects the BASIC or ReadyOS implementation. Programs can
+then run independently and keep a ReadyOS lease across suspend and resume.
+The library occupies 816 bytes in a BASIC image or 1,275 bytes in a ReadyOS
+image. [Mixed Assembly and Pascal example](../examples/apps/reudemo.rpa)
+
+Assembly uses `AppReu.Init`, `Claim`, `Bank`, `Release`, `Fetch`, and `Stash`
+with the register and carry conventions in the app library. Set the three
+words at `AppReu.Addr`, `AppReu.Offset`, and `AppReu.Length` before a transfer.
+`AppReu.TailGet` and `AppReu.TailPut` use the ReadyOS snapshot tail and return
+error 2 in a BASIC build. [REU API](../applib/README.md)
+
+Pascal can call the same library through explicit declarations.
+
+```pascal
+function Init: byte; external AppReu.Init;
+function Acquire(Slot: word): word; external AppReu.Acquire;
+function Drop(Slot: word): word; external AppReu.Drop;
+function GetByte(Slot, Offset: word): word; external AppReu.GetByte;
+function PutByte(Slot, Offset, Value: word): word; external AppReu.PutByte;
+```
+
+`Init` returns zero on success or an REU error code. Call it on cold start
+and on ReadyOS resume. The other Pascal functions return a physical bank,
+a byte, or zero on success, according to the operation. On failure they
+return `$0100` plus the REU error code. `PutByte` accepts values through `$FF`.
+
 ## Emit a wide Pascal unit
 
 [rp_wide_pascal.asm](rp_wide_pascal.asm) can emit an already parsed Pascal

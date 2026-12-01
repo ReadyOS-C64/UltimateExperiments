@@ -10,7 +10,10 @@ rp_wide_export_limit = 32
 rp_wide_reference_limit = 128
 rp_wide_export_base = rp_image_max_size
 rp_wide_reference_base = rp_wide_export_base+rp_wide_slots*$200
+rp_wide_provider_exports = $fe00
 !if rp_wide_reference_base+rp_wide_reference_limit*32 > $10000 { !error "Wide symbols cross their REU bank" }
+!if rp_wide_reference_base+rp_wide_reference_limit*32 > rp_wide_provider_exports { !error "Library exports overlap wide references" }
+!if rp_wide_provider_exports+rp_wide_export_limit*16 > $10000 { !error "Library exports cross their REU bank" }
 !ifndef rp_wide_metadata {
 rp_wide_metadata: !fill 22,0
 }
@@ -146,10 +149,16 @@ rp_wide_export_address:
     asl
     asl
     sta rp_wide_metadata_offset
+    cpx #rp_wide_slots
+    beq .provider
     txa
     asl
     clc
     adc #>rp_wide_export_base
+    bne .page
+.provider:
+    lda #>rp_wide_provider_exports
+.page:
     sta rp_wide_metadata_offset+1
     pla
     lsr
@@ -349,6 +358,6 @@ rp_wide_query_module: !fill 8,0
 rp_wide_query_symbol: !fill 8,0
 rp_wide_reference_signature: !word 0
 rp_wide_export_signature: !word 0
-rp_wide_module_names: !fill rp_wide_slots*8,0
-rp_wide_export_counts: !fill rp_wide_slots,0
+rp_wide_module_names: !fill rp_wide_total_slots*8,0
+rp_wide_export_counts: !fill rp_wide_total_slots,0
 rp_wide_name_data_end:

@@ -23,12 +23,16 @@ rp_reu_fetch_command = $91
     php
     sei
     cld
+    jsr rp_reu_lock_port
+}
+
+rp_reu_lock_port:
     lda $00
     sta rp_reu_saved_ddr
     lda $01
     sta rp_reu_saved_port
     +rp_app_map
-}
+    rts
 
 !zone reu_init
 rp_reu_init:

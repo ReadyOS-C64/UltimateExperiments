@@ -50,6 +50,10 @@ data. Reserve the resident `$C600–$C9FF` shim in a ReadyOS build.
 
 ## REU storage
 
+For a desktop `.RPA` project, add `@REU` to link the library as `AppReu`.
+It exports Assembly entry points and scalar Pascal calls for bank claims and
+byte transfers. [Desktop project REU calls](../appimage/README.md#build-a-project-from-the-desktop)
+
 Include `applib/rp_reu.asm` once after the application routines. All REU
 calls are synchronous and use carry for failure. Call them from the foreground
 code path. They clobber A, X and Y, preserve the processor port and the CPU's

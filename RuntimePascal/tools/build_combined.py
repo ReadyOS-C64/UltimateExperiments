@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from build_editor_overlay import build_editor_overlay
+from build_project_reu import build_reu_payload
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,7 +80,8 @@ EXAMPLES = ("grid", "grid2", "gridbad", "rowread", "viewgrid", "lenlit",
 DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps", "rpprjs", "rpworks", "rppascs"),
                       ("rpmenh", "rpedith", "rpexph", "rpprjh", "rpworkh", "rppasch"))
 DESKTOP_INSTALLERS = ("rpinsh", "rpinph")
-DESKTOP_EXAMPLES = ("large.rpa", "largem.asm", "largeh.asm")
+DESKTOP_REU = (("rpreubs", "rpreuhs"), ("rpreubh", "rpreuhh"))
+DESKTOP_EXAMPLES = ("large.rpa", "largem.asm", "largeh.asm", "reudemo.rpa", "reudemo.asm", "reucode.pas")
 
 
 def patch_source(tree, patches):
@@ -172,6 +174,14 @@ def build_desktop_companions(tree, products, symbols, hosted, acme):
     installable(exporter, symbols, "app_export.asm", DESKTOP_INSTALLERS[0])
     overlay(worker, symbols, "project_worker.asm")
     worker_symbols = worker.with_suffix(".sym")
+    reu_options = []
+    for host_runtime, name in enumerate(DESKTOP_REU[hosted]):
+        payload = build_reu_payload(ROOT, tree, acme, host_runtime)
+        target = products / name
+        wrapper.write_text(f'!source "{worker_symbols}"\n!source "ui/project_reu.asm"\n' + payload)
+        subprocess.run([*command, "-o", target, wrapper], cwd=ROOT, check=True)
+        reu_options += descriptor_options("desktop_reu_host" if host_runtime else "desktop_reu_basic",
+                                          target.read_bytes())
     layout = dict(re.findall(r"^\s*(\w+)\s*=\s*(\$[0-9a-fA-F]+)", worker_symbols.read_text(), re.MULTILINE))
     overlay(pascal, symbols, "project_pascal.asm", (
         f'-Ddesktop_main_link={layout["rp_wide_length"]}',
@@ -179,7 +189,7 @@ def build_desktop_companions(tree, products, symbols, hosted, acme):
     ))
     installable(project, worker_symbols, "project_control.asm", DESKTOP_INSTALLERS[1],
                 descriptor_options("desktop_worker", worker.read_bytes())
-                + descriptor_options("desktop_pascal", pascal.read_bytes()))
+                + descriptor_options("desktop_pascal", pascal.read_bytes()) + reu_options)
     export_options = descriptor_options("desktop_app", exporter.read_bytes())
     project_options = descriptor_options("desktop_project", project.read_bytes())
     subprocess.run([*command, *export_options, *project_options, f"-Ddesktop_hosted={int(hosted)}",
@@ -326,6 +336,7 @@ def build(*, disk, base, output=None, packed_arrays=True, desktop=False):
             if desktop:
                 files = [products / name for group in DESKTOP_COMPANIONS for name in group]
                 files += [products / name for name in DESKTOP_INSTALLERS]
+                files += [products / name for group in DESKTOP_REU for name in group]
                 for name in DESKTOP_EXAMPLES:
                     source = common / name
                     source.write_bytes((ROOT / "examples/apps" / name).read_bytes().replace(b"\n", b"\r"))

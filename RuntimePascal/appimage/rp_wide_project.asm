@@ -4,6 +4,7 @@
 desktop_project_parse_manifest:
     lda #0
     sta .count
+    sta desktop_project_reu_requested
     lda #>source
     sta ptr+1
     ldx #0
@@ -11,9 +12,13 @@ desktop_project_parse_manifest:
     ldy #0
 .line:
     lda (ptr),y
-    beq .done
+    bne +
+    jmp .done
++
     cmp #13
     beq .newline
+    cmp #'@'
+    beq .library
     lda .count
     cmp #rp_wide_slots
     bcs .invalid
@@ -50,6 +55,31 @@ desktop_project_parse_manifest:
     jmp .line
 .newline:
     jsr .advance
+    jmp .line
+.library:
+    lda desktop_project_reu_requested
+    bne .invalid
+    ldy #1
+-   lda (ptr),y
+    and #$df
+    cmp .reu_name-1,y
+    bne .invalid
+    iny
+    cpy #4
+    bcc -
+    lda (ptr),y
+    beq .enable_library
+    cmp #13
+    bne .invalid
+.enable_library:
+    inc desktop_project_reu_requested
+    tya
+    clc
+    adc ptr
+    sta ptr
+    bcc +
+    inc ptr+1
++   ldy #0
     jmp .line
 .done:
     lda .count
@@ -89,6 +119,8 @@ desktop_project_read_next:
     rts
 
 .length: !byte 0
+.reu_name: !text "REU"
+desktop_project_reu_requested: !byte 0
 .count: !byte 0
 .offsets: !fill rp_wide_slots,0
 .names: !fill rp_wide_slots*(rp_image_max_name+1),0

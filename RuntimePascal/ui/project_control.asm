@@ -108,6 +108,17 @@ desktop_project_complete:
     lda #desktop_project_bad_dma
 +   cmp #0
     bne desktop_project_release
+    lda desktop_project_reu_requested
+    beq .format
+    jsr desktop_project_stage_reu
+    beq .format
+    cmp #rp_wide_err_size
+    bne +
+    lda #desktop_project_reu_library_full
+    bne desktop_project_release
++   lda #desktop_project_bad_reu_library
+    bne desktop_project_release
+.format:
     lda #rp_image_readyos
     ldx project_action
     cpx #desktop_project_basic
@@ -198,8 +209,8 @@ desktop_project_release:
     jsr $ffd2
     jmp desktop_project_done
 
-.project_failures_lo: !byte <.bad_list,<.input_error,<.code_error,<.link_error,<.dma_error,<.signature_error
-.project_failures_hi: !byte >.bad_list,>.input_error,>.code_error,>.link_error,>.dma_error,>.signature_error
+.project_failures_lo: !byte <.bad_list,<.input_error,<.code_error,<.link_error,<.dma_error,<.signature_error,<.reu_library_error,<.reu_library_full
+.project_failures_hi: !byte >.bad_list,>.input_error,>.code_error,>.link_error,>.dma_error,>.signature_error,>.reu_library_error,>.reu_library_full
 ; Disk writer status numbers. Success is shared with the installer.
 .outputs_lo: !byte <.success,<.write_error,<.write_error,<.dma_error,<.write_error,<.exists
 !if hosted { !byte <.slot,<.space,<.resources,<.write_error,<.full }
@@ -213,6 +224,8 @@ desktop_project_release:
 .link_error: !text 13,"PROJECT NEEDS MAIN AND ALL IMPORTS",13,0
 .dma_error: !text 13,"PROJECT REU TRANSFER ERROR",13,0
 .signature_error: !text 13,"PROJECT CALL SIGNATURE MISMATCH",13,0
+.reu_library_error: !text 13,"PROJECT REU LIBRARY UNAVAILABLE",13,0
+.reu_library_full: !text 13,"PROJECT REU LIBRARY DOES NOT FIT",13,0
 .write_error: !text 13,"PROJECT PRG WRITE ERROR",13,0
 .exists: !text 13,"APP FILE EXISTS",13,0
 .success: !text 13,"PROJECT BUILD COMPLETE",13,0
@@ -325,6 +338,39 @@ desktop_project_is_pascal:
 .other:
     lda #1
     rts
+
+!zone desktop_project_stage_reu
+desktop_project_stage_reu:
+    jsr host_source_drive
+    lda project_action
+    cmp #desktop_project_basic
+    beq .read
+    lda #<.hosted_file
+    sta .file_low
+    lda #>.hosted_file
+    sta .file_high
+    lda #<(desktop_project_pascal+desktop_reu_host_size)
+    sta .limit_low
+    lda #>(desktop_project_pascal+desktop_reu_host_size)
+    sta .limit_high
+    lda #desktop_reu_host_sum
+    sta .expected_sum
+.read:
+    +desktop_read_companion_patchable desktop_project_pascal, desktop_reu_basic_size, desktop_reu_basic_sum, .basic_file, .basic_end, 12, .run, .unavailable, ~.file_low, ~.file_high, ~.limit_low, ~.limit_high, ~.expected_sum
+.run:
+    +desktop_project_bank_in desktop_project_pascal_nmi
+    jsr desktop_project_pascal
+    +desktop_project_bank_out
+    cmp #0
+    rts
+.unavailable:
+    lda #err_source_io
+    rts
+.basic_file:
+!if hosted { !text "RPREUBH,S,R" } else { !text "RPREUBS,S,R" }
+.basic_end:
+.hosted_file:
+!if hosted { !text "RPREUHH,S,R" } else { !text "RPREUHS,S,R" }
 
 desktop_project_save_compiler:
     lda #>desktop_project_worker

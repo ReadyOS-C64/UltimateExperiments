@@ -80,4 +80,4 @@ desktop_project_source_pages: !byte 0
 !if * > rp_wide_metadata { !error "Project worker overlaps its metadata" }
 !if rp_wide_reference_base+rp_wide_reference_limit*32 > desktop_project_source_reu { !error "Saved source overlaps linker records" }
 !if desktop_project_source_reu+source_pages*$100 > desktop_project_control_reu { !error "Saved source overlaps controller" }
-!if desktop_project_control_reu+desktop_project_control_end-desktop_project_control > $10000 { !error "Saved controller crosses its bank" }
+!if desktop_project_control_reu+desktop_project_control_end-desktop_project_control > rp_wide_provider_exports { !error "Saved controller overlaps library exports" }
