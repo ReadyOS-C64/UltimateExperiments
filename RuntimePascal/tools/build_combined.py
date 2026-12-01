@@ -78,6 +78,7 @@ EXAMPLES = ("grid", "grid2", "gridbad", "rowread", "viewgrid", "lenlit",
             "rowcopy", "mixcopy", "ptrcopy", "frmcopy", "bigframe")
 DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps", "rpprjs", "rpworks", "rppascs"),
                       ("rpmenh", "rpedith", "rpexph", "rpprjh", "rpworkh", "rppasch"))
+DESKTOP_INSTALLERS = ("rpinsh", "rpinph")
 DESKTOP_EXAMPLES = ("large.rpa", "largem.asm", "largeh.asm")
 
 
@@ -159,7 +160,16 @@ def build_desktop_companions(tree, products, symbols, hosted, acme):
         subprocess.run([*command, *options, "-l", target.with_suffix(".sym"), "-o", target, wrapper],
                        cwd=ROOT, check=True)
 
-    overlay(exporter, symbols, "app_export.asm")
+    def installable(target, parent_symbols, source, installer, options=None):
+        options = [] if options is None else options
+        if hosted:
+            overlay(target, parent_symbols, source, options + descriptor_options("desktop_install", b""))
+            installer = products / installer
+            overlay(installer, target.with_suffix(".sym"), "install_companion.asm")
+            options += descriptor_options("desktop_install", installer.read_bytes())
+        overlay(target, parent_symbols, source, options)
+
+    installable(exporter, symbols, "app_export.asm", DESKTOP_INSTALLERS[0])
     overlay(worker, symbols, "project_worker.asm")
     worker_symbols = worker.with_suffix(".sym")
     layout = dict(re.findall(r"^\s*(\w+)\s*=\s*(\$[0-9a-fA-F]+)", worker_symbols.read_text(), re.MULTILINE))
@@ -167,9 +177,9 @@ def build_desktop_companions(tree, products, symbols, hosted, acme):
         f'-Ddesktop_main_link={layout["rp_wide_length"]}',
         f'-Ddesktop_main_names={layout["rp_wide_reference_count"]}',
     ))
-    overlay(project, worker_symbols, "project_control.asm",
-            descriptor_options("desktop_worker", worker.read_bytes())
-            + descriptor_options("desktop_pascal", pascal.read_bytes()))
+    installable(project, worker_symbols, "project_control.asm", DESKTOP_INSTALLERS[1],
+                descriptor_options("desktop_worker", worker.read_bytes())
+                + descriptor_options("desktop_pascal", pascal.read_bytes()))
     export_options = descriptor_options("desktop_app", exporter.read_bytes())
     project_options = descriptor_options("desktop_project", project.read_bytes())
     subprocess.run([*command, *export_options, *project_options, f"-Ddesktop_hosted={int(hosted)}",
@@ -315,6 +325,7 @@ def build(*, disk, base, output=None, packed_arrays=True, desktop=False):
             package_disk(common, products, base)
             if desktop:
                 files = [products / name for group in DESKTOP_COMPANIONS for name in group]
+                files += [products / name for name in DESKTOP_INSTALLERS]
                 for name in DESKTOP_EXAMPLES:
                     source = common / name
                     source.write_bytes((ROOT / "examples/apps" / name).read_bytes().replace(b"\n", b"\r"))

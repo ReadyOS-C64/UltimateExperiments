@@ -84,15 +84,15 @@ callbacks. An Assembly entry names these with `.export`. A Pascal entry
 declares them in the unit interface. [Example project](../examples/apps/large.rpa)
 
 In the Build menu, use **J** to export a BASIC PRG, **H** to export a
-ReadyOS PRG, or **S** to replace a ReadyOS slot. F1 browses `.RPA` files
-in the first dialog. Enter a new PRG filename or the configured slot
-filename in the second. Project builds read the saved module files and
-restore the open editor buffer, caret, and diagnostics on return.
+ReadyOS PRG, or **S** to install into the ReadyOS launcher. F1 browses `.RPA`
+files in the first dialog. Enter the output filename or launcher name in
+the second. An existing launcher name selects the same slot. Project builds
+read the saved module files and restore the editor buffer, caret, and diagnostics.
 
 Standalone needs at least 256 KiB of REU for the compiler and project
-staging. ReadyOS needs a free bank for project staging. Slot replacement
-also needs a free snapshot bank and an eligible loaded target. Build
-and installation release the temporary project bank on return.
+staging. ReadyOS needs a free bank for project staging and another free
+bank when installing an app snapshot. Build and installation release the
+temporary project bank on return.
 
 ## Emit a wide Pascal unit
 
@@ -150,7 +150,7 @@ defined beside the routines. A filename already on disk gives
 `rp_image_err_exists`. Close other IEC channels before calling this routine,
 which uses logical channels 14 and 15 and the caller's default memory map.
 
-## Replace a ReadyOS snapshot
+## Install a ReadyOS snapshot
 
 Include [rp_install_readyos.asm](rp_install_readyos.asm) alongside
 `rp_appimage.asm`. In a running Precog 0.5 app, claim an output staging bank
@@ -165,13 +165,16 @@ launcher app and has no resource records or manifest dependencies. Configure
 and load the target in the launcher first. The next launch goes through the
 new app's cold entry. Later switches resume that version's saved state.
 
-Set `rp_image_name_length` and `rp_image_name` to the unique configured
-PRG filename, up to 12 characters, to select a slot via
-`rp_image_install_named`. The desktop command uses this entry with the
-legacy image already linked in CPU RAM. To use the installer with that
-layout, define `rp_image_installer` before including the writer and give
-`rp_image_control_buffer` its own page. The CPU path needs one spare
-snapshot bank for the new version.
+Use `rp_image_install_named` with a name of up to 12 characters in
+`rp_image_name` and its length in `rp_image_name_length`. The same name
+fills an unloaded catalog slot or replaces its loaded snapshot. A new name
+adds an entry to the active launcher using `rp_image_drive` (drive 8–11).
+Returning to ReadyOS shows the new entry. The install lasts for the current
+ReadyOS session. Use PRG export to save a copy to disk.
+
+The desktop mounts the installer on demand in RAM under KERNAL. To include
+the installer with a linked CPU image, define `rp_image_installer` before
+including the writer and give `rp_image_control_buffer` its own page.
 
 ## Export a compiled unit
 

@@ -6,7 +6,6 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from appimage_export_vice import BASIC, assemble, run_vice
-from appimage_install_vice import TARGET
 from applib_vice import FAST_DRIVE
 from desktop_vice import ROOT, boot, check_frame, menu
 from readyos_vice import disk_action, disk_command, run_monitor, symbols_for
@@ -121,16 +120,10 @@ def verify_readyos(products, folder):
     for filename, text in zip(filenames, body):
         write_seq(disk, folder, filename, text.encode())
     write_seq(disk, folder, "eight.rpa", b"\r\n".join(name.encode() for name in filenames))
-    original = assemble(folder, "target", TARGET, rp_app_hosted=1, replacement=0, image_size=0)
-    disk_command(disk, "-write", original, "target")
     config = folder / "apps.cfg"
     disk_command(disk, "-read", "apps.cfg,s", config)
     content = config.read_bytes()
-    assert b"LOAD_ALL_TO_REU=0" in content
-    config.write_bytes(content.replace(b"LOAD_ALL_TO_REU=0", b"LOAD_ALL_TO_REU=1")
-                       + b"8:TARGET:TARGET APP\rREPLACEABLE TEST APP\r")
-    disk_command(disk, "-delete", "apps.cfg,s")
-    disk_command(disk, "-write", config, "apps.cfg,s")
+    assert b"EIGHTAPP" not in content
 
     image, state = expected_image(4096, 8)
     layout = symbols_for(products / "runtimepascal-readyos.prg")
@@ -142,19 +135,12 @@ def verify_readyos(products, folder):
         monitor.wait_for("PROJECT BUILD COMPLETE", last_line=True, timeout=25)
         monitor.wait_state(controller["rp_reu_slot_banks"], b"\xff")
 
-        monitor.keyboard(b"\x02")
-        monitor.wait_for("READY OS")
-        monitor.keyboard(b"\x11\r")
-        monitor.wait_for("OLD TARGET ACTIVE")
-        monitor.keyboard(b"\x02")
-        monitor.wait_for("READY OS")
-        monitor.keyboard(b"\x91\r")
-        monitor.wait_for("RUNTIME PASCAL RESUMED")
-        project(monitor, b"S", b"EIGHT.RPA", "REPLACE READYOS APP", b"TARGET")
+        project(monitor, b"S", b"EIGHT.RPA", "INSTALL READYOS APP", b"EIGHTAPP")
         monitor.wait_for("PROJECT BUILD COMPLETE", last_line=True, timeout=25)
         monitor.wait_state(controller["rp_reu_slot_banks"], b"\xff")
         monitor.keyboard(b"\x02")
         monitor.wait_for("READY OS")
+        monitor.wait_for("EIGHTAPP")
         for count, select in ((1, b"\x11\r"), (2, b"\r")):
             monitor.break_once(controller["rp_os_return"])
             monitor.keyboard(select)
@@ -163,13 +149,25 @@ def verify_readyos(products, folder):
             monitor.wait_state(symbols["readyos_token"], b"\0")
             monitor.wait_for("READY OS")
 
+        monitor.keyboard(b"\x91\r")
+        monitor.wait_for("RUNTIME PASCAL RESUMED")
+        project(monitor, b"S", b"EIGHT.RPA", "INSTALL READYOS APP", b"EIGHTAPP")
+        monitor.wait_for("PROJECT BUILD COMPLETE", last_line=True, timeout=25)
+        monitor.wait_state(controller["rp_reu_slot_banks"], b"\xff")
+        monitor.keyboard(b"\x02")
+        monitor.wait_for("READY OS")
+        assert monitor.screen().count("EIGHTAPP") == 1
+        monitor.break_once(controller["rp_os_return"])
+        monitor.keyboard(b"\x11\r")
+        monitor.wait_state(0x111F, bytes([state[0], state[1], 1]))
+        assert monitor.memory(symbols["readyos_token"]) == b"\x02"
+
     run_monitor(disk, None, layout, host_project, reu_kib=512, vice_args=FAST_DRIVE)
     prg = folder / "hosted.prg"
     disk_command(disk, "-read", "eight.prg,p", prg)
     assert prg.read_bytes()[258:] == image
-    target = folder / "unmodified.prg"
-    disk_command(disk, "-read", "target,p", target)
-    assert target.read_bytes() == original.read_bytes()
+    disk_command(disk, "-read", "apps.cfg,s", config)
+    assert config.read_bytes() == content
 
 
 def main():
@@ -181,7 +179,7 @@ def main():
     print("Desktop built 40 KiB + 4 KiB for BASIC and preserved unsaved source.", flush=True)
     with TemporaryDirectory(prefix="rp-project-") as directory:
         verify_readyos(args.products.resolve(), Path(directory))
-    print("Desktop built eight 4 KiB modules for ReadyOS and installed and resumed the app.", flush=True)
+    print("Desktop installed eight 4 KiB modules in a new ReadyOS slot, resumed, and replaced the app.", flush=True)
 
 
 if __name__ == "__main__":

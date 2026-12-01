@@ -1,20 +1,17 @@
 ; Optional ReadyOS Precog 0.5 snapshot installer for rp_appimage.asm.
-; A selects an existing launcher token other than the running app.
+; A selects an existing launcher token, or use the catalog filename entry.
 ; REU input requires an app-owned staging bank. A CPU-input build defines
 ; rp_image_installer before the writer and uses a separate control buffer.
 ; A free bank receives the new snapshot before the token moves to it.
 
 !source "applib/rp_app.inc"
+!source "appimage/rp_install_layout.inc"
 
 !ifdef rp_image_cpu_object {
     !if (<rp_image_control_buffer) | (rp_image_control_buffer = rp_image_buffer) | (rp_image_control_buffer = rp_image_cpu_object) | (rp_image_control_buffer = rp_image_cpu_object+$100) { !error "Installer control buffer must be a separate page" }
 } else {
     rp_image_control_buffer = rp_image_buffer
 }
-
-rp_image_err_slot = 6
-rp_image_err_space = 7
-rp_image_err_resources = 8
 
 rp_image_token_status = $b840
 rp_image_bank_snapshot = 1
@@ -45,17 +42,43 @@ rp_image_token_resumable = 7
 !zone rp_image_install
 rp_image_install:
     php
+    ldy #0
+    beq .enter
+
+; An existing catalog filename selects its slot. A new name appends a
+; session-local catalog row after the image has been staged successfully.
+rp_image_install_named:
+    php
+    ldy #1
+.enter:
     sei
     cld
-.install:
+    sty .named
     sta rp_image_target_token
+    lda #0
+    sta rp_image_new_slot
     jsr rp_image_validate_extent
     bcs .failed
     lda rp_image_format
     bne .slot_error
     jsr rp_image_probe_reu
     bcs .failed
+    jsr rp_image_check_catalog
+    bcs .failed
+    jsr rp_image_check_owner
+    bcs .failed
+    lda .named
+    beq .replace
+    jsr rp_image_find_slot
+    bcs .failed
+    lda rp_image_new_slot
+    bne .first_install
+.replace:
     jsr rp_image_check_target
+    jmp .checked
+.first_install:
+    jsr rp_image_prepare_new_target
+.checked:
     bcs .failed
     jsr rp_image_find_snapshot
     bcs .failed
@@ -65,9 +88,12 @@ rp_image_install:
     bcs .rollback_bank
     jsr rp_image_commit_snapshot
     bcs .rollback_bank
+    lda rp_image_new_slot
+    bne .complete
     lda rp_image_old_bank
     jsr rp_image_type_address
     jsr rp_image_store_control_byte
+.complete:
     lda #0
     plp
     clc
@@ -85,28 +111,29 @@ rp_image_install:
     plp
     sec
     rts
-
-; Resolve an existing slot by its unique catalog PRG filename.
-rp_image_install_named:
-    php
-    sei
-    cld
-    jsr rp_image_find_slot
-    bcs .failed
-    jmp .install
+.named: !byte 0
 
 !zone rp_image_find_slot
+.unknown:
+    lda #rp_image_err_slot
+    sec
+    rts
 rp_image_find_slot:
-    lda rp_image_name_length
-    beq .bad_length
-    cmp #rp_image_slot_filename_size
-    bcc .begin
-.bad_length:
-    jmp .unknown
-.begin:
-    jsr rp_image_probe_reu
-    +rp_image_return_on_dma_failure
-    jsr rp_image_check_catalog
+    jsr rp_image_validate_filename
+    bcs .unknown
+    lda rp_image_drive
+    cmp #12
+    bcs .unknown
+    ldx rp_image_name_length
+    cpx #rp_image_slot_filename_size
+    bcs .unknown
+-   dex
+    lda rp_image_name,x
+    and #$7f
+    sta rp_image_name,x
+    cpx #0
+    bne -
+    jsr rp_image_read_settings
     +rp_image_return_on_dma_failure
     lda #$ff
     sta .matched_index
@@ -149,54 +176,73 @@ rp_image_find_slot:
     inc rp_image_control_offset+1
 +   inc .index
     lda .index
-    cmp #rp_image_record_count
+    cmp rp_image_catalog_used
     bcc .entry
-    lda .matched_index
-    bmi .unknown
-    jsr rp_image_app_address
-    jsr rp_image_record_address
+    ldx .matched_index
+    bmi .append
+    cpx rp_image_owner
+    beq .ambiguous_name
+    stx rp_image_target_owner
+    jsr rp_image_read_record
+    bcs .done
+    lda rp_image_record
+    sta rp_image_target_token
+    beq .unbound
+    +rp_image_index_control rp_os_token_apps, rp_image_target_token
     lda #1
     jsr rp_image_read_control
     bcs .done
     lda rp_image_control_buffer
-    beq .unknown
-    sta .token
-    sta rp_image_control_offset
-    lda #>rp_os_token_apps
-    sta rp_image_control_offset+1
-    lda #1
-    jsr rp_image_read_control
-    bcs .done
-    lda rp_image_control_buffer
-    cmp .matched_index
-    bne .unknown
-    lda .token
+    cmp rp_image_target_owner
+    bne .ambiguous_name
     clc
 .done:
     rts
-.unknown:
+.unbound:
+    lda #rp_image_slot_unbound
+    sta rp_image_new_slot
+    clc
+    rts
+.append:
+    lda rp_image_catalog_used
+    sta rp_image_target_owner
+    jsr rp_image_check_catalog_room
+    bcs .done
+    lda #rp_image_slot_append
+    sta rp_image_new_slot
+    jmp rp_image_read_record
+.ambiguous_name:
+    jmp .unknown
+.index: !byte 0
+.matched_index: !byte 0
+
+!zone rp_image_check_owner
+rp_image_check_owner:
+    +rp_image_index_control rp_os_token_apps, rp_os_token
+    lda #1
+    jsr rp_image_read_control
+    +rp_image_return_on_dma_failure
+    lda rp_image_control_buffer
+    cmp #rp_image_record_count
+    bcs .slot
+    sta rp_image_owner
+    rts
+.slot:
     lda #rp_image_err_slot
     sec
     rts
-.index: !byte 0
-.matched_index: !byte 0
-.token: !byte 0
-rp_image_slot_filenames = $bf00
-rp_image_slot_filename_size = 13
 
 !zone rp_image_check_target
 rp_image_check_target:
     lda rp_image_target_token
     beq .slot
     cmp rp_os_token
-    bne .header
+    bne .token
 .slot:
     lda #rp_image_err_slot
     sec
     rts
-.header:
-    jsr rp_image_check_catalog
-    +rp_image_return_on_dma_failure
+.token:
     +rp_image_index_control rp_image_token_status, rp_image_target_token
     lda #1
     jsr rp_image_read_control
@@ -223,42 +269,44 @@ rp_image_check_target:
     lda rp_image_control_buffer
     cmp #rp_image_bank_snapshot
     bne .slot
-    +rp_image_index_control rp_os_token_apps, rp_os_token
-    lda #1
-    jsr rp_image_read_control
-    +rp_image_return_on_dma_failure
-    lda rp_image_control_buffer
-    cmp #rp_image_record_count
-    bcc +
-    jmp .slot
-+   sta rp_image_owner
     +rp_image_index_control rp_os_token_apps, rp_image_target_token
     lda #1
     jsr rp_image_read_control
     +rp_image_return_on_dma_failure
     lda rp_image_control_buffer
     cmp #rp_image_record_count
-    bcs .slot_jump
+    bcs .late_slot
     cmp rp_image_owner
-    beq .slot_jump
+    beq .late_slot
     sta rp_image_target_owner
+    jsr rp_image_read_record
+    +rp_image_return_on_dma_failure
+    lda rp_image_record
+    cmp rp_image_target_token
+    bne .late_slot
+    lda rp_image_record+1
+    cmp rp_image_old_bank
+    bne .late_slot
+    jmp rp_image_check_source_and_resources
+.late_slot:
+    jmp .slot
+
+rp_image_read_record:
+    lda rp_image_target_owner
     jsr rp_image_app_address
     jsr rp_image_record_address
     lda #rp_image_record_size
     jsr rp_image_read_control
     +rp_image_return_on_dma_failure
     ldx #rp_image_record_size-1
-.save_record:
-    lda rp_image_control_buffer,x
+-   lda rp_image_control_buffer,x
     sta rp_image_record,x
     dex
-    bpl .save_record
-    lda rp_image_record
-    cmp rp_image_target_token
-    bne .slot_jump
-    lda rp_image_record+1
-    cmp rp_image_old_bank
-    bne .slot_jump
+    bpl -
+    rts
+
+!zone rp_image_check_source_and_resources
+rp_image_check_source_and_resources:
     lda rp_image_record+5
     bne .resources
 !ifndef rp_image_cpu_object {
@@ -272,8 +320,6 @@ rp_image_check_target:
     bne .resources
 }
     jmp rp_image_check_resources
-.slot_jump:
-    jmp .slot
 .resources:
     lda #rp_image_err_resources
     sec
@@ -444,7 +490,26 @@ rp_image_stage_snapshot:
 
 !zone rp_image_commit_snapshot
 rp_image_commit_snapshot:
+    lda rp_image_new_slot
+    cmp #rp_image_slot_append
+    bne .replace
+    jsr rp_image_write_catalog_text
+    +rp_image_return_on_dma_failure
+    lda #0
+    ldx #rp_image_record_size-1
+-   sta rp_image_control_buffer,x
+    dex
+    bpl -
+    lda rp_image_drive
+    sta rp_image_control_buffer+3
+    lda #$ff
+    sta rp_image_control_buffer+7
+    bne .record
+.replace:
     jsr rp_image_load_record
+.record:
+    lda rp_image_target_token
+    sta rp_image_control_buffer
     lda rp_image_new_bank
     sta rp_image_control_buffer+1
     lda rp_image_control_buffer+2
@@ -460,14 +525,42 @@ rp_image_commit_snapshot:
     lda rp_image_new_bank
     jsr rp_image_store_control_byte
     bcs .restore_mapping
-    +rp_image_index_control rp_image_token_status, rp_image_target_token
+    lda rp_image_new_slot
+    beq .publish_token
+    lda rp_image_target_owner
+    jsr .write_owner
+    bcs .restore_owner_if_new
+.publish_token:
     lda #rp_image_token_resumable
-    jsr rp_image_store_control_byte
+    jsr .write_status
+    bcs .restore_status
+    lda rp_image_new_slot
+    cmp #rp_image_slot_append
+    beq .publish_count
+    clc
+    rts
+.publish_count:
+    lda rp_image_catalog_count
+    clc
+    adc #1
+    jsr rp_image_write_catalog_count
     bcc .done
     pha
-    lda rp_image_old_status
-    jsr rp_image_store_control_byte
+    lda rp_image_catalog_count
+    jsr rp_image_write_catalog_count
     pla
+.restore_status:
+    pha
+    lda rp_image_old_status
+    jsr .write_status
+    pla
+.restore_owner_if_new:
+    pha
+    lda rp_image_new_slot
+    beq +
+    lda #$ff
+    jsr .write_owner
++   pla
 .restore_mapping:
     pha
     +rp_image_index_control rp_os_map, rp_image_target_token
@@ -482,6 +575,16 @@ rp_image_commit_snapshot:
     sec
 .done:
     rts
+.write_status:
+    pha
+    +rp_image_index_control rp_image_token_status, rp_image_target_token
+    pla
+    jmp rp_image_store_control_byte
+.write_owner:
+    pha
+    +rp_image_index_control rp_os_token_apps, rp_image_target_token
+    pla
+    jmp rp_image_store_control_byte
 
 rp_image_load_record:
     ldx #rp_image_record_size-1
@@ -569,3 +672,5 @@ rp_image_destination: !byte 0
 rp_image_control_offset: !word 0
 rp_image_record_offset: !word 0
 rp_image_record: !fill rp_image_record_size
+
+!source "appimage/rp_install_catalog.asm"

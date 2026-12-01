@@ -134,7 +134,7 @@ desktop_project_complete:
     lda project_action
     cmp #desktop_project_install
     bne .save
-    jsr rp_image_install_named
+    jsr desktop_install_app
     jmp desktop_project_release
 .save:
 }
@@ -202,10 +202,10 @@ desktop_project_release:
 .project_failures_hi: !byte >.bad_list,>.input_error,>.code_error,>.link_error,>.dma_error,>.signature_error
 ; Disk writer status numbers. Success is shared with the installer.
 .outputs_lo: !byte <.success,<.write_error,<.write_error,<.dma_error,<.write_error,<.exists
-!if hosted { !byte <.slot,<.space,<.resources }
+!if hosted { !byte <.slot,<.space,<.resources,<.write_error,<.full }
 .outputs_end:
 .outputs_hi: !byte >.success,>.write_error,>.write_error,>.dma_error,>.write_error,>.exists
-!if hosted { !byte >.slot,>.space,>.resources }
+!if hosted { !byte >.slot,>.space,>.resources,>.write_error,>.full }
 .bad_list: !text 13,"PROJECT NEEDS 1-8 FILENAMES",13,0
 .input_error: !text 13,"CANNOT READ PROJECT FILE ",0
 .code_error: !text 13,"ASSEMBLY ERROR IN ",0
@@ -217,7 +217,8 @@ desktop_project_release:
 .exists: !text 13,"APP FILE EXISTS",13,0
 .success: !text 13,"PROJECT BUILD COMPLETE",13,0
 !if hosted {
-.slot: !text 13,"NEED A UNIQUE LOADED APP SLOT",13,0
+.slot: !text 13,"APP NAME OR SLOT IS INVALID",13,0
+.full: !text 13,"READYOS APP CATALOG IS FULL",13,0
 .space: !text 13,"NO FREE READYOS SNAPSHOT BANK",13,0
 .resources: !text 13,"APP SLOT HAS DEPENDENCIES",13,0
 }
@@ -347,7 +348,10 @@ desktop_project_restore_compiler:
 !source "appimage/rp_wide_source.asm"
 !source "appimage/rp_wide_app.asm"
 !source "applib/rp_reu.asm"
-!if hosted { !source "appimage/rp_install_readyos.asm" }
+!if hosted {
+    desktop_install_project = 1
+    !source "ui/install_mount.inc"
+}
 
 project_action: !byte 0
 project_output_length: !byte 0

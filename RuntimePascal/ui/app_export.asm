@@ -1,6 +1,10 @@
 ; Mounted over the menu after the file form has closed. The canonical DLL
 ; reader in Disk still owns $5600-$58ff and the relocated reader uses $5500.
 !source "ui/app_actions.inc"
+!if hosted {
+    !source "ui/companion.inc"
+    !source "ui/project_banking.inc"
+}
 
 rp_image_buffer = $5900
 rp_image_cpu_object = object
@@ -67,7 +71,7 @@ rp_image_cpu_object = object
     lda #rp_image_readyos
     jsr rp_image_prepare_named
     bcs .install_result
-    jsr rp_image_install_named
+    jsr desktop_install_app
     bcc .installed
 .install_result:
     cmp #rp_image_err_module
@@ -78,6 +82,8 @@ rp_image_cpu_object = object
     beq .space
     cmp #rp_image_err_resources
     beq .dependent
+    cmp #rp_image_err_catalog_full
+    beq .full
     ldx #<.install_error_message
     ldy #>.install_error_message
     bne .say
@@ -93,12 +99,17 @@ rp_image_cpu_object = object
     ldx #<.dependency_message
     ldy #>.dependency_message
     bne .say
+.full:
+    ldx #<.full_message
+    ldy #>.full_message
+    bne .say
 .installed:
     ldx #<.installed_message
     ldy #>.installed_message
     bne .say
 .installed_message: !text 13,"READYOS APP INSTALLED",13,0
-.slot_message: !text 13,"NEED A UNIQUE LOADED APP SLOT",13,0
+.slot_message: !text 13,"APP NAME OR SLOT IS INVALID",13,0
+.full_message: !text 13,"READYOS APP CATALOG IS FULL",13,0
 .space_message: !text 13,"NO FREE READYOS SNAPSHOT BANK",13,0
 .dependency_message: !text 13,"APP SLOT HAS DEPENDENCIES",13,0
 .install_error_message: !text 13,"READYOS INSTALL ERROR",13,0
@@ -112,5 +123,8 @@ rp_image_cpu_object = object
 
 !source "appimage/rp_appimage.asm"
 !source "appimage/rp_export_legacy.asm"
-!if hosted { !source "appimage/rp_install_readyos.asm" }
+!if hosted {
+    desktop_install_project = 0
+    !source "ui/install_mount.inc"
+}
 !if * > $5500 { !error "Application exporter overlaps its relocated reader" }

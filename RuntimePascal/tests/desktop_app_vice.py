@@ -49,8 +49,7 @@ def verify_desktop_install(products, folder):
     disk_command(disk, "-read", "apps.cfg,s", config)
     content = config.read_bytes()
     assert b"LOAD_ALL_TO_REU=0" in content
-    config.write_bytes(content.replace(b"LOAD_ALL_TO_REU=0", b"LOAD_ALL_TO_REU=1")
-                       + b"8:TARGET:TARGET APP\rREPLACEABLE TEST APP\r")
+    config.write_bytes(content + b"8:TARGET:TARGET APP\rREPLACEABLE TEST APP\r")
     disk_command(disk, "-delete", "apps.cfg,s")
     disk_command(disk, "-write", config, "apps.cfg,s")
     for filename, source in (("outapp.pas", SOURCE),
@@ -60,7 +59,6 @@ def verify_desktop_install(products, folder):
         disk_command(disk, "-write", local, filename + ",s")
     layout = symbols_for(products / "runtimepascal-readyos.prg")
     exporter = symbols_for(products / "rpexph")
-    original = symbols_for(target)
 
     def replace_launcher_slot(monitor, symbols):
         def build_source(filename):
@@ -88,29 +86,19 @@ def verify_desktop_install(products, folder):
 
         boot(monitor, symbols)
         build_source(b"OUTAPP.PAS")
-        leave_compiler()
-        monitor.keyboard(b"\x11\r")
-        monitor.wait_for("OLD TARGET ACTIVE")
-        monitor.wait_state(original["target_result"], b"\x11")
-        monitor.keyboard(b"\x02")
-        monitor.wait_for("READY OS")
-        back_to_compiler()
-
-        export(monitor, b"I", "REPLACE READYOS APP", b"UNKNOWN")
-        monitor.wait_for("NEED A UNIQUE LOADED APP SLOT", last_line=True)
-        export(monitor, b"I", "REPLACE READYOS APP", b"TARGET")
+        export(monitor, b"I", "INSTALL READYOS APP", b"RTPASCAL")
+        monitor.wait_for("APP NAME OR SLOT IS INVALID", last_line=True)
+        export(monitor, b"I", "INSTALL READYOS APP", b"TARGET")
         monitor.wait_for("READYOS APP INSTALLED", last_line=True)
-        first_bank = monitor.memory(exporter["rp_image_old_bank"])
-        assert monitor.memory(exporter["rp_image_new_bank"]) != first_bank
         leave_compiler()
+        assert monitor.screen().count("TARGET APP") == 1
         run_replacement(256, select_target=True)
         run_replacement(259, select_target=False)
         back_to_compiler()
 
         build_source(b"OUTAPP2.PAS")
-        export(monitor, b"I", "REPLACE READYOS APP", b"TARGET")
+        export(monitor, b"I", "INSTALL READYOS APP", b"TARGET")
         monitor.wait_for("READYOS APP INSTALLED", last_line=True)
-        monitor.wait_state(exporter["rp_image_new_bank"], first_bank)
         leave_compiler()
         run_replacement(512, select_target=True)
         run_replacement(515, select_target=False)
@@ -156,7 +144,7 @@ def main():
     print("Desktop PRGs booted independently in BASIC and ReadyOS.")
     with TemporaryDirectory(prefix="rp-desktop-install-") as temporary:
         verify_desktop_install(products, Path(temporary))
-    print("ReadyOS Build installed two versions in the same launcher slot and resumed both.")
+    print("ReadyOS Build installed into an unloaded slot, replaced it, and resumed both versions.")
 
 
 if __name__ == "__main__":

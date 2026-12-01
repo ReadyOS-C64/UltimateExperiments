@@ -57,7 +57,7 @@ Pascal `.PAS` units alongside Assembly `.ASM` files. [Project file format](../ap
 | --- | --- | --- |
 | [Clean signed D81](../releases/runtimepascal.d81) | Both launchers, compiler stock, Pascal and assembly examples | `75ee01091e49c24ee0ac9f7eea68138b68772def8450d8ec39c4d869a4b5b137` |
 | [Module session D81](../releases/module-session.d81) | Clean signed disk plus five saved DLLs for the live and cold-load lab | `ebb227266c8bfae20ec7c548c8e1de19d75a1d6d8a96bdcdbeac8bbfc145f5da` |
-| [Desktop preview D81](../releases/runtimepascal-desktop-preview.d81) | Both boot paths, desktop menu, file dialogs, highlighted editor, and project compiler | `3c7872503df7607e4fcc635132852c176a7a0d7790b8da68e227a3199e52b6ee` |
+| [Desktop preview D81](../releases/runtimepascal-desktop-preview.d81) | Both boot paths, desktop menu, file dialogs, highlighted editor, and project compiler | `f30f1d1d2cf95cd470bd807a64017c266475037ae04cec33e8fa9b9c2727a3f0` |
 
 The demo saves `A.RPD`, `B.RPD`, `C.RPD`, `D.RPD`, and `CHECKD.RPD`. In a clean session, Ctrl-L on `CHECKD.RPD` resolves the graph, and F3 displays `$42`. `D.RPD` contains the compatible replacement and `D.PAS` contains the original source. Follow the [live guide](guide.md#build-against-libraries-already-in-memory) to recreate both results yourself.
 

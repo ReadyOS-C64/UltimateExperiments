@@ -256,8 +256,8 @@ draw_file_heading:
 .readyos_app:  !scr " save readyos prg   "
 .project_title: !scr " open project       "
 !if desktop_hosted {
-.install_app: !scr " replace readyos app"
-.slot_help:   !scr " prg name  return: replace      "
+.install_app: !scr " install readyos app"
+.slot_help:   !scr " prg name  return: install      "
 }
 .help: !scr " f1: browse  return: ok  stop: x"
 .redirect: !byte $4c
