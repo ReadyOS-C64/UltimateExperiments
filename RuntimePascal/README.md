@@ -76,6 +76,14 @@ Assembly and Pascal using app-owned REU storage through `@REU`. Projects
 need a free 64 KiB REU bank during the build and preserve unsaved editor text.
 [Project format and supported Pascal features](appimage/README.md#build-a-project-from-the-desktop)
 
+`STARLOOM.RPA` is a ReadyOS graphics example. Its Pascal entry leases
+one 64 KiB REU bank and generates an 8,000-byte, two-colour bitmap in
+320-byte strips. The Assembly modules render the image, draw the counters,
+and install a raster IRQ for the border bars. Ctrl-B runs the suspend hook,
+returns to the launcher in text mode, and keeps the leased bank available.
+Select Star Loom again to restore the cached picture and update the counters.
+Build from the desktop with **H** to export or **S** to install as `STARLOOM`.
+
 ## Independent C64 applications
 
 The [native application library](applib/README.md) provides assembly

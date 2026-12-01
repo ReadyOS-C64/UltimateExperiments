@@ -81,7 +81,11 @@ DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps", "rpprjs", "rpworks", "rppas
                       ("rpmenh", "rpedith", "rpexph", "rpprjh", "rpworkh", "rppasch"))
 DESKTOP_INSTALLERS = ("rpinsh", "rpinph")
 DESKTOP_REU = (("rpreubs", "rpreuhs"), ("rpreubh", "rpreuhh"))
-DESKTOP_EXAMPLES = ("large.rpa", "largem.asm", "largeh.asm", "reudemo.rpa", "reudemo.asm", "reucode.pas")
+DESKTOP_EXAMPLES = (
+    "large.rpa", "largem.asm", "largeh.asm",
+    "reudemo.rpa", "reudemo.asm", "reucode.pas",
+    "starloom.rpa", "starloom.pas", "loombar.asm", "loomart.asm", "loomhud.asm",
+)
 
 
 def patch_source(tree, patches):
