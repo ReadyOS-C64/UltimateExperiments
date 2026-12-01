@@ -207,3 +207,4 @@ rp_wide_module_lo: !fill rp_wide_slots,0
 rp_wide_module_hi: !fill rp_wide_slots,0
 rp_wide_module_length_lo: !fill rp_wide_slots,0
 rp_wide_module_length_hi: !fill rp_wide_slots,0
+rp_wide_link_data_end:

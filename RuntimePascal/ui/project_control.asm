@@ -1,6 +1,7 @@
 !source "ui/app_actions.inc"
 !source "ui/project_layout.inc"
 !source "ui/companion.inc"
+!source "ui/project_banking.inc"
 
 rp_app_hosted = hosted
 rp_reu_slots = 1
@@ -10,6 +11,7 @@ rp_reu_first_local_bank = 2       ; compiler overlays occupy physical banks 0 an
     jmp desktop_project_start
     jmp desktop_project_read_next
     jmp desktop_project_complete
+    jmp desktop_project_select_compiler
 
 !zone desktop_project_start
 desktop_project_start:
@@ -34,6 +36,7 @@ desktop_project_start:
     sta project_manifest,x
     txa
     bne -
+    jsr desktop_project_save_compiler
     jsr host_source_drive
     jmp .read_worker
 .bad_name:
@@ -89,6 +92,8 @@ desktop_project_start:
 
 desktop_project_message:
     jsr say
+desktop_project_done:
+    jsr desktop_project_restore_compiler
     lda #desktop_app_consumed
     rts
 
@@ -162,13 +167,22 @@ desktop_project_release:
     tax
     jmp desktop_project_message
 .show_filename:
-    ldx #<.input_error
-    ldy #>.input_error
     cmp #desktop_project_bad_input
-    beq +
+    beq .show_input
+    jsr desktop_project_is_pascal
+    bne .show_assembly
+    ldx #<.pascal_error
+    ldy #>.pascal_error
+    bne .show_error
+.show_assembly:
     ldx #<.code_error
     ldy #>.code_error
-+   jsr say
+    bne .show_error
+.show_input:
+    ldx #<.input_error
+    ldy #>.input_error
+.show_error:
+    jsr say
     lda #0
     ldx rp_image_name_length
     sta rp_image_name,x
@@ -177,8 +191,7 @@ desktop_project_release:
     jsr say
     lda #13
     jsr $ffd2
-    lda #desktop_app_consumed
-    rts
+    jmp desktop_project_done
 
 .project_failures_lo: !byte <.bad_list,<.input_error,<.code_error,<.link_error,<.dma_error
 .project_failures_hi: !byte >.bad_list,>.input_error,>.code_error,>.link_error,>.dma_error
@@ -191,6 +204,7 @@ desktop_project_release:
 .bad_list: !text 13,"PROJECT NEEDS 1-8 FILENAMES",13,0
 .input_error: !text 13,"CANNOT READ PROJECT FILE ",0
 .code_error: !text 13,"ASSEMBLY ERROR IN ",0
+.pascal_error: !text 13,"PASCAL ERROR IN ",0
 .link_error: !text 13,"PROJECT NEEDS MAIN AND ALL IMPORTS",13,0
 .dma_error: !text 13,"PROJECT REU TRANSFER ERROR",13,0
 .write_error: !text 13,"PROJECT PRG WRITE ERROR",13,0
@@ -265,6 +279,63 @@ desktop_project_restore_editor:
 .saved_diagnostics: !fill diagnostic_bytes,0
 .saved_hint: !byte 0
 .saved_zp: !fill 4,0
+
+!zone desktop_project_compilers
+desktop_project_select_compiler:
+    jsr desktop_project_is_pascal
+    beq .pascal
+    jmp rp_wide_assemble
+.pascal:
+    jsr host_source_drive
+    +desktop_read_companion desktop_project_pascal, desktop_pascal_size, desktop_pascal_sum, .file, .file_end, 12, .run, .unavailable
+.run:
+    +desktop_project_bank_in desktop_project_pascal_nmi
+    jsr desktop_project_pascal
+    +desktop_project_bank_out
+    rts
+.unavailable:
+    lda #err_source_io
+    rts
+.file:
+!if hosted { !text "RPPASCH,S,R" } else { !text "RPPASCS,S,R" }
+.file_end:
+desktop_project_is_pascal:
+    ldx rp_image_name_length
+    cpx #5
+    bcc .other
+    lda rp_image_name-4,x
+    cmp #'.'
+    bne .other
+    lda rp_image_name-3,x
+    cmp #'P'
+    bne .other
+    lda rp_image_name-2,x
+    cmp #'A'
+    bne .other
+    lda rp_image_name-1,x
+    cmp #'S'
+    rts
+.other:
+    lda #1
+    rts
+
+desktop_project_save_compiler:
+    lda #>desktop_project_worker
+    ldy #>desktop_project_compiler_backup
+    bne .copy_pages
+desktop_project_restore_compiler:
+    +desktop_project_bank_in .nmi
+    lda #>desktop_project_compiler_backup
+    ldy #>desktop_project_worker
+    jsr .copy_pages
+    +desktop_project_bank_out
+    rts
+.copy_pages:
+    sta .from
+    sty .to
+    +desktop_project_copy_workspace ~.from, ~.to
+.nmi:
+    +desktop_project_nmi
 
 !source "appimage/rp_wide_project.asm"
 !source "appimage/rp_wide_source.asm"

@@ -68,11 +68,12 @@ over a loaded launcher app. Enter the target's configured PRG filename.
 The installer needs a spare snapshot bank and a target slot without
 resource dependencies. The next launch starts the replacement at `Main`.
 
-For a multi-module Assembly app, choose **J** for BASIC, **H** for ReadyOS,
-or **S** to install in a ReadyOS slot. Select a `.RPA` project in the first
-dialog, then enter the output filename or slot name. The included `LARGE.RPA`
-builds a 40 KiB main and a 4 KiB helper. A project needs a free 64 KiB REU
-bank during the build and preserves unsaved editor text. [Project format](appimage/README.md#build-a-project-from-the-desktop)
+For a multi-module app, choose **J** for BASIC, **H** for ReadyOS, or **S**
+to install in a ReadyOS slot. Select a `.RPA` project listing Assembly or
+Pascal files, then enter the output filename or slot name. The included
+`LARGE.RPA` builds a 40 KiB main and a 4 KiB helper. A project needs a free
+64 KiB REU bank during the build and preserves unsaved editor text.
+[Project format and supported Pascal features](appimage/README.md#build-a-project-from-the-desktop)
 
 ## Independent C64 applications
 

@@ -48,7 +48,8 @@ load its overlays. [Desktop preview D81](../releases/runtimepascal-desktop-previ
 
 The disk includes `LARGE.RPA`, which builds a 40 KiB main and 4 KiB helper.
 From the Build menu, J exports a BASIC PRG and H exports a ReadyOS PRG.
-Use S in ReadyOS to replace an eligible loaded slot. [Project file format](../appimage/README.md#build-a-project-from-the-desktop)
+Use S in ReadyOS to replace an eligible loaded slot. Projects can list
+Pascal `.PAS` units alongside Assembly `.ASM` files. [Project file format](../appimage/README.md#build-a-project-from-the-desktop)
 
 ## Release disks
 
@@ -56,7 +57,7 @@ Use S in ReadyOS to replace an eligible loaded slot. [Project file format](../ap
 | --- | --- | --- |
 | [Clean signed D81](../releases/runtimepascal.d81) | Both launchers, compiler stock, Pascal and assembly examples | `75ee01091e49c24ee0ac9f7eea68138b68772def8450d8ec39c4d869a4b5b137` |
 | [Module session D81](../releases/module-session.d81) | Clean signed disk plus five saved DLLs for the live and cold-load lab | `ebb227266c8bfae20ec7c548c8e1de19d75a1d6d8a96bdcdbeac8bbfc145f5da` |
-| [Desktop preview D81](../releases/runtimepascal-desktop-preview.d81) | Both boot paths, desktop menu, file dialogs, highlighted editor, and project compiler | `26a5d658ee2bd240e2698daba33779d0c5505a084f5988ff62c15bb514164a37` |
+| [Desktop preview D81](../releases/runtimepascal-desktop-preview.d81) | Both boot paths, desktop menu, file dialogs, highlighted editor, and project compiler | `412aa3ab75b4544c055d13618342e284b758b4b08c147cdb191acd8cb17b3ccc` |
 
 The demo saves `A.RPD`, `B.RPD`, `C.RPD`, `D.RPD`, and `CHECKD.RPD`. In a clean session, Ctrl-L on `CHECKD.RPD` resolves the graph, and F3 displays `$42`. `D.RPD` contains the compatible replacement and `D.PAS` contains the original source. Follow the [live guide](guide.md#build-against-libraries-already-in-memory) to recreate both results yourself.
 

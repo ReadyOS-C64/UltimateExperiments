@@ -76,8 +76,8 @@ EXAMPLES = ("grid", "grid2", "gridbad", "rowread", "viewgrid", "lenlit",
             "grouplen", "strcount", "strcnt2", "countuse", "byteseq", "bytelen", "catcmp",
             "recptr", "recrowp", "recframe", "locrec", "recasgn", "unitcopy",
             "rowcopy", "mixcopy", "ptrcopy", "frmcopy", "bigframe")
-DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps", "rpprjs", "rpworks"),
-                      ("rpmenh", "rpedith", "rpexph", "rpprjh", "rpworkh"))
+DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps", "rpprjs", "rpworks", "rppascs"),
+                      ("rpmenh", "rpedith", "rpexph", "rpprjh", "rpworkh", "rppasch"))
 DESKTOP_EXAMPLES = ("large.rpa", "largem.asm", "largeh.asm")
 
 
@@ -148,7 +148,7 @@ def descriptor_options(prefix, data):
 
 
 def build_desktop_companions(tree, products, symbols, hosted, acme):
-    menu, editor, exporter, project, worker = (products / name for name in DESKTOP_COMPANIONS[hosted])
+    menu, editor, exporter, project, worker, pascal = (products / name for name in DESKTOP_COMPANIONS[hosted])
     build_editor_overlay(symbols, editor, source_root=tree)
     wrapper = tree / "desktop-app.asm"
     command = [acme, "-f", "plain", "--strict-segments"]
@@ -160,8 +160,15 @@ def build_desktop_companions(tree, products, symbols, hosted, acme):
 
     overlay(exporter, symbols, "app_export.asm")
     overlay(worker, symbols, "project_worker.asm")
-    overlay(project, worker.with_suffix(".sym"), "project_control.asm",
-            descriptor_options("desktop_worker", worker.read_bytes()))
+    worker_symbols = worker.with_suffix(".sym")
+    layout = dict(re.findall(r"^\s*(\w+)\s*=\s*(\$[0-9a-fA-F]+)", worker_symbols.read_text(), re.MULTILINE))
+    overlay(pascal, symbols, "project_pascal.asm", (
+        f'-Ddesktop_main_link={layout["rp_wide_length"]}',
+        f'-Ddesktop_main_names={layout["rp_wide_reference_count"]}',
+    ))
+    overlay(project, worker_symbols, "project_control.asm",
+            descriptor_options("desktop_worker", worker.read_bytes())
+            + descriptor_options("desktop_pascal", pascal.read_bytes()))
     export_options = descriptor_options("desktop_app", exporter.read_bytes())
     project_options = descriptor_options("desktop_project", project.read_bytes())
     subprocess.run([*command, *export_options, *project_options, f"-Ddesktop_hosted={int(hosted)}",

@@ -17,7 +17,7 @@ rp_wide_metadata = $7ce0
     beq .finished
     cmp #0
     bne .finish
-    jsr rp_wide_assemble
+    jsr desktop_project_compile_module
     pha
     lda #$91
     jsr .transfer_controller

@@ -301,3 +301,4 @@ rp_wide_query_module: !fill 8,0
 rp_wide_query_symbol: !fill 8,0
 rp_wide_module_names: !fill rp_wide_slots*8,0
 rp_wide_export_counts: !fill rp_wide_slots,0
+rp_wide_name_data_end:

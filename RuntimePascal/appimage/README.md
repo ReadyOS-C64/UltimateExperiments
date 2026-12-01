@@ -77,9 +77,11 @@ state in the ReadyOS launcher.
 ## Build a project from the desktop
 
 A `.RPA` project is a SEQ text file containing one through eight source
-filenames, one per line, on the same disk. Empty lines are allowed. The
-first file provides `.module` and `.export Main`. Exports named `Resume`
-and `Suspend` in that file become ReadyOS callbacks. [Example project](../examples/apps/large.rpa)
+filenames, one per line, on the same disk. Empty lines are allowed. Use
+`.PAS` for Pascal units and `.ASM` for raw Assembly modules. The first
+module supplies a parameterless `Main` and optional `Resume` and `Suspend`
+callbacks. An Assembly entry names these with `.export`. A Pascal entry
+declares them in the unit interface. [Example project](../examples/apps/large.rpa)
 
 In the Build menu, use **J** to export a BASIC PRG, **H** to export a
 ReadyOS PRG, or **S** to replace a ReadyOS slot. F1 browses `.RPA` files
@@ -102,15 +104,19 @@ byte, word, and procedure exports can serve as app entry points. Linking
 requires an owned REU bank. The generated app can run without one.
 
 The emitter currently covers scalar arithmetic, parameters, local calls,
-and control flow. Imports and compiler-runtime providers report
-`rp_wide_pascal_err_provider`. The VICE harness mounts the Pascal emit
-worker between Parse and Emit. Desktop `.RPA` builds currently use the
-Assembly worker.
+and control flow. Assembly can call parameterless scalar exports in Pascal
+units in the same project by qualified name. Imports from Pascal source
+and operations that need compiler-runtime providers report
+`rp_wide_pascal_err_provider`. The desktop loads the Pascal worker on
+demand and returns the ordinary compiler's workspace after each build.
 
 `make test-app-wide` compiles a 6,400-byte Pascal app through the paged
 parser on the C64. It checks both PRGs, BASIC execution without REU,
 and ReadyOS suspend and resume with retained scalar state. It also runs
 an ordinary Pascal DLL build after the wide build.
+`make test-desktop` also builds and boots a project with an Assembly entry
+and two Pascal modules from disk on both desktop hosts. It checks recovery
+from a bad Pascal source and rebuilds a DLL after project export.
 
 ## Save a linked image
 

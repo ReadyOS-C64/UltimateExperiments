@@ -85,6 +85,9 @@ rp_wide_pascal_emit:
     lda #err_limit
     rts
 .overlay:
+    lda active_overlay
+    cmp #phase_emit
+    beq .mount
     lda #phase_emit
     jsr overlay_load
     bcc .mount
