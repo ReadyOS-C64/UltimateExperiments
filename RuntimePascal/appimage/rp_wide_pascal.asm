@@ -20,6 +20,7 @@ rp_wide_pascal_emit:
     lda #0
     sta .reserved
     sta .patched
+    sta .stage_runtime
     ldx rp_wide_count
     bne +
     sta rp_wide_reference_count
@@ -31,6 +32,12 @@ rp_wide_pascal_emit:
     beq .done
     lda .first_reference
     sta rp_wide_reference_count
+    lda .stage_runtime
+    beq +
+    lda #0
+    sta rp_wide_runtime
+    sta rp_wide_runtime+1
++
     lda .reserved
     beq .done
     dec rp_wide_count
@@ -122,6 +129,7 @@ rp_wide_pascal_emit:
     lda #0
     sta .writing
     sta .operand_bytes
+    sta .needs_runtime
     jsr window
     bcs .failed
     sty .state_offset
@@ -137,17 +145,33 @@ rp_wide_pascal_emit:
     lda .scratch_offset
     clc
     adc #2
+    tay
     lda .scratch_offset+1
     adc #0
-    bcc .round
-.failed:
-    rts
+    bcs .image_error
+    ldx .needs_runtime
+    beq .round
+    ldx rp_wide_runtime+1
+    bne .round
+    ; The runtime goes immediately after this module's two scratch bytes.
+    ; It may cross a page, and later modules address the same copy.
+    inc .stage_runtime
+    sty rp_wide_runtime
+    pha
+    clc
+    adc .base_page
+    sta rp_wide_runtime+1
+    tya
+    clc
+    adc #rp_wide_runtime_size
+    tay
+    pla
+    adc #0
+    bcs .image_error
 .round:
     ; If the exclusive end has a remainder, round up to a whole page.
     tax
-    lda .scratch_offset
-    clc
-    adc #2
+    cpy #0
     beq +
     inx
 +   stx rp_wide_length+1
@@ -168,6 +192,8 @@ rp_wide_pascal_emit:
     jsr .append_data
     bcs .failed
     jmp .publish_symbols
+.failed:
+    rts
 .changed:
     lda #err_syntax
     rts
@@ -201,6 +227,16 @@ rp_wide_pascal_emit:
     lda #0
     jsr .put
     jsr .put
+    lda .stage_runtime
+    beq .finish_data
+    ldx #0
+.copy_runtime:
+    lda rp_wide_runtime_start,x
+    jsr .put
+    inx
+    cpx #rp_wide_runtime_size
+    bcc .copy_runtime
+.finish_data:
     tya
     beq .data_done
     lda #0
@@ -370,7 +406,12 @@ rp_wide_pascal_emit:
     cmp #rel_local_call
     beq .ordinary
     cmp #0
-    bne .import
+    beq .ordinary
+    cmp #rel_multiply
+    bcc .import
+    cmp #rel_stack_guard+1
+    bcs .bad_relocation
+    sta .needs_runtime
 .ordinary:
     sta .operand_kind
     lda #2
@@ -575,6 +616,8 @@ rp_wide_pascal_emit:
     beq .scratch
     cmp #rel_local_call
     beq .body_address
+    cmp #rel_multiply
+    bcs .provider_address
     lda .operand_argument
     clc
     adc .state_offset
@@ -602,8 +645,26 @@ rp_wide_pascal_emit:
     adc .base_page
     sta .address_high
     rts
+.provider_address:
+    stx .saved_x
+    tax
+    lda .provider_entries-rel_multiply,x
+    clc
+    adc rp_wide_runtime
+    sta .address_low
+    lda rp_wide_runtime+1
+    adc #0
+    sta .address_high
+    ldx .saved_x
+    rts
+
+.provider_entries:
+    !byte rp_wide_multiply-rp_wide_runtime_start, rp_wide_divide-rp_wide_runtime_start
+    !byte rp_wide_modulo-rp_wide_runtime_start, rp_wide_stack_guard-rp_wide_runtime_start
 
 .writing: !byte 0
+.needs_runtime: !byte 0
+.stage_runtime: !byte 0
 .result: !byte 0
 .reserved: !byte 0
 .first_reference: !byte 0
@@ -629,3 +690,5 @@ rp_wide_pascal_emit:
 .address_low: !byte 0
 .address_high: !byte 0
 .saved_x: !byte 0
+
+!source "appimage/rp_wide_runtime.asm"

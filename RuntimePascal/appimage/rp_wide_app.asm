@@ -8,6 +8,7 @@ rp_wide_resume_jump = rp_image_start+$e3
 rp_wide_suspend_jump = rp_image_start+$e6
 rp_wide_no_callback = rp_image_start+$e9
 rp_wide_suspend_entry = rp_image_start+$f0
+!if rp_wide_suspend_entry+3 > rp_wide_runtime_error | rp_wide_runtime_work+7 > rp_image_start+$100 { !error "Native app runtime workspace overlaps launch code" }
 
 !zone rp_wide_prepare_app
 rp_wide_prepare_app:

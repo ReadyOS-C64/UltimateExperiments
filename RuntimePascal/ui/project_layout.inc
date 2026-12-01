@@ -16,10 +16,10 @@ desktop_project_name = desktop_project_name_length+1
 ; ordinary compiler pages stays under KERNAL while a project is active.
 desktop_project_pascal = $e000
 desktop_project_pascal_nmi = desktop_project_pascal+3
-desktop_project_pascal_end = $eb00
-desktop_project_compiler_backup = $eb00
-desktop_project_pascal_buffer = $f900
-desktop_project_pascal_metadata = $fa00
+desktop_project_pascal_end = $ec00
+desktop_project_compiler_backup = $ec00
+desktop_project_pascal_buffer = $fa00
+desktop_project_pascal_metadata = $fb00
 desktop_project_worker_backup = $d000
 desktop_project_worker_pages = (desktop_project_worker_end-desktop_project_worker)/$100
 !if desktop_project_pascal_end > desktop_project_compiler_backup { !error "Pascal code overlaps the compiler backup" }

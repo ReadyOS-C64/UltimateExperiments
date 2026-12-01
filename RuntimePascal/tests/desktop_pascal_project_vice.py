@@ -42,13 +42,18 @@ Saved:
 TAG = """unit Tag;
 interface function Code: byte;
 implementation
-var Sum: word;
 function Plus(a: word; b: byte): word; external Math.Plus;
 function Raw: byte; external Front.Helper;
 function Code: byte;
+var Sum: word;
 begin
     Sum := Plus($ff, 2);
     if Sum <> $0101 then Exit(0);
+    Sum := Sum mod 5;
+    if Sum <> 2 then Exit(0);
+    Sum := Sum - 2;
+    Sum := $1234 div Sum;
+    if Sum <> 0 then Exit(0);
     Code := Raw()
 end;
 end.
@@ -58,9 +63,11 @@ MATH = """unit Math;
 interface function Plus(a: word; b: byte): word;
 implementation
 function Plus(a: word; b: byte): word;
+var Scaled: word;
 begin
-    if b = 2 then Exit(a + 2);
-    Plus := 0
+    if b <> 2 then Exit(0);
+    Scaled := a * 5;
+    Plus := Scaled div 5 + 2
 end;
 end.
 """
@@ -142,16 +149,47 @@ def verify(products, folder, readyos_base):
     boot_prg = assemble(folder, "boot", BOOT)
     done = symbols_for(boot_prg)["done"]
     result = folder / "main-result"
-    run_vice(folder, [f'load "{basic}" 0', f'load "{boot_prg}" 0', f'break {done:04x}',
-                      'g 0200', f'bsave "{result}" 0 02a7 02a8'], "+reu")
-    assert result.read_bytes() == b"\x05\x02"
-
+    error = folder / "math-error"
     symbols = symbols_for(products / "rpprjh")
+    error_addr = symbols["rp_wide_runtime_error"]
+    run_vice(folder, [f'load "{basic}" 0', f'load "{boot_prg}" 0', f'break {done:04x}',
+                      'g 0200', f'bsave "{result}" 0 02a7 02a8',
+                      f'bsave "{error}" 0 {error_addr:04x} {error_addr:04x}'], "+reu")
+    assert result.read_bytes() == b"\x05\x02"
+    assert error.read_bytes() == b"\x10"
 
     def absolute_operand(address, opcode):
         index = address - 0x1000 + 2
         assert image[index] == opcode
         return int.from_bytes(image[index+1:index+3], "little")
+
+    front_main = absolute_operand(symbols["rp_wide_main_jump"], 0x4C)
+    tag = absolute_operand(front_main + 9, 0x20)
+    math = 0x1000 + len(image) - 2 - 256
+    # Both Pascal routines begin with JSR to the same frame guard.
+    guard = absolute_operand(tag, 0x20)
+    assert guard == absolute_operand(math, 0x20)
+    guard_boot = assemble(folder, "guard", f"""
+* = $0200
+    sei
+    ldx #$40
+    txs
+    jsr ${guard:04x}
+    sta $02a7
+    stx $02a8
+    php
+    pla
+    and #1
+    sta $02a9
+done:
+    jmp done
+""")
+    done = symbols_for(guard_boot)["done"]
+    run_vice(folder, [f'load "{basic}" 0', f'load "{guard_boot}" 0', f'break {done:04x}',
+                      'g 0200', f'bsave "{result}" 0 02a7 02a9',
+                      f'bsave "{error}" 0 {error_addr:04x} {error_addr:04x}'], "+reu")
+    assert result.read_bytes() == b"\0\0\0"
+    assert error.read_bytes() == b"\x18"
 
     front_resume = absolute_operand(symbols["rp_wide_resume_jump"], 0x4C)
     pascal_resume = absolute_operand(front_resume, 0x4C)
@@ -162,6 +200,7 @@ def verify(products, folder, readyos_base):
         monitor.break_once(symbols["rp_os_return"])
         basic_run(monitor, b"PREBOOT")
         monitor.wait_state(state, b"\x05\x02", timeout=25)
+        assert monitor.memory(error_addr) == b"\x10"
         token = monitor.memory(symbols["rp_os_token"])
         assert token != b"\0"
         monitor.wait_state(symbols["rp_os_token"], b"\0")
@@ -170,6 +209,7 @@ def verify(products, folder, readyos_base):
         monitor.keyboard(b"\r")
         monitor.wait_state(state, b"\x08\x02")
         assert monitor.memory(symbols["rp_os_token"]) == token
+        assert monitor.memory(error_addr) == b"\x10"
 
     run_monitor(disk, None, symbols, lifecycle, reu_kib=128, vice_args=FAST_DRIVE)
 

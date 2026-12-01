@@ -111,9 +111,16 @@ checks Pascal callers and exports for matching scalar parameter and result
 types before patching calls. Raw Assembly can reference Pascal exports by
 qualified name. A raw `.export` label has no type information, so an
 Assembly routine and its callers must follow the same calling convention.
-Operations that require compiler runtime providers report
-`rp_wide_pascal_err_provider`. The desktop loads the Pascal worker on
-demand and returns the ordinary compiler's workspace after each build.
+
+Runtime multiplication, `div`, `mod`, and scalar routine-local variables
+use one shared 212-byte helper block in the first module that needs it.
+The block uses eight bytes of the launch page for scratch and error
+status. For Assembly callers, `$10F3` records the first runtime error
+until cleared. Division by zero records `$10` and returns zero. A stack
+guard failure records `$18` and returns from the guarded routine. The
+app can read or clear the status byte. Other provider relocations report
+`rp_wide_pascal_err_provider` during compilation. The desktop loads the
+Pascal worker on demand and restores the ordinary compiler's workspace.
 
 `make test-app-wide` compiles a 6,400-byte Pascal app through the paged
 parser on the C64. It checks both PRGs, BASIC execution without REU,
@@ -122,6 +129,8 @@ an ordinary Pascal DLL build after the wide build.
 `make test-desktop` also builds and boots a mixed project on both hosts.
 It checks Pascal-to-Pascal and Pascal-to-Assembly calls, rejects a wrong
 parameter type and a parameterized `Main`, and rebuilds a DLL after export.
+It verifies arithmetic and local variables in independently launched PRGs
+and checks that two modules call the same stack guard.
 
 ## Save a linked image
 

@@ -12,6 +12,8 @@ rp_wide_err_dma = 4
 rp_wide_low = 0
 rp_wide_high = 1
 rp_wide_word = 2
+rp_wide_runtime_error = rp_image_start+$f3
+rp_wide_runtime_work = rp_wide_runtime_error+1
 
 !zone rp_wide_link
 
@@ -22,6 +24,8 @@ rp_wide_reset:
     sta rp_wide_count
     sta rp_wide_size
     sta rp_wide_size+1
+    sta rp_wide_runtime
+    sta rp_wide_runtime+1
     rts
 
 ; Reserve the launch page without consuming a module slot.
@@ -196,6 +200,7 @@ rp_wide_relocate_kind:
 rp_wide_length: !word 0
 rp_wide_offset: !word 0
 rp_wide_size: !word 0
+rp_wide_runtime: !word 0        ; native Pascal helpers, if a module needed them
 rp_wide_operand: !word 0
 rp_wide_symbol: !word 0
 rp_wide_count: !byte 0
