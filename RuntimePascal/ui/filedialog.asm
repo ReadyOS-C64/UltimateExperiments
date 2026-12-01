@@ -247,7 +247,7 @@ draw_file_heading:
 .titles: !word .open_title,.save_title,.load_dll,.load_library,.save_dll,.save_dll
     !word .basic_app,.readyos_app,.project_title
 !if desktop_hosted { !word .install_app }
-.open_title:   !scr " open pascal source "
+.open_title:   !scr " open source file   "
 .save_title:   !scr " save source as     "
 .load_dll:     !scr " load dll           "
 .load_library: !scr " load dll library   "

@@ -83,6 +83,10 @@ module supplies a parameterless `Main` and optional `Resume` and `Suspend`
 callbacks. An Assembly entry names these with `.export`. A Pascal entry
 declares them in the unit interface. [Example project](../examples/apps/large.rpa)
 
+File Open and Save As browse `.PAS`, `.ASM`, and `.RPA` files. To build raw
+Assembly modules, list their saved filenames in the manifest and use a
+Project build command.
+
 In the Build menu, use **J** to export a BASIC PRG, **H** to export a
 ReadyOS PRG, or **S** to install into the ReadyOS launcher. F1 browses `.RPA`
 files in the first dialog. Enter the output filename or launcher name in

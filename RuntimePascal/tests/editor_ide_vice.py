@@ -25,6 +25,8 @@ PASCAL_ROWS = [
     *(b"ROW %02d SAMPLE TEXT" % line for line in range(1, 49)),
 ]
 ASSEMBLY_ROWS = [b"assembly unit Demo;", b"  lda #$2a ; note", b"  .byte 'A'"]
+RAW_ROWS = [b"Entry:", *ASSEMBLY_ROWS[1:]]
+MANIFEST_ROWS = [b"rawtest.asm", b"@REU"]
 
 
 def source_text(rows):
@@ -189,6 +191,32 @@ def workflow(monitor, symbols):
     caret(3, len(source_text(ASSEMBLY_ROWS)))
     check_mark(unchanged)
 
+    def browse_source(name, rows, index=0):
+        menu(monitor, b"F", b"O")
+        monitor.wait_for("OPEN SOURCE FILE")
+        monitor.keyboard(b"\x85")
+        monitor.wait_for("RETURN: USE NAME")
+        monitor.wait_for(name)
+        monitor.keyboard(DOWN * index + b"\r")
+        monitor.wait_for("OPEN SOURCE FILE")
+        monitor.wait_for(name)
+        monitor.keyboard(b"\r")
+        monitor.wait_for("SOURCE LOADED", last_line=True)
+        monitor.wait_state(symbols["source"], source_text(rows) + b"\0")
+
+    monitor.keyboard(b"\x03")
+    browse_source("RAWTEST.ASM", RAW_ROWS)
+    monitor.keyboard(b"\x05\x13")
+    monitor.wait_for("STOP RETURNS")
+    assert colors(1, 2, 3) == [3] * 3
+    assert colors(1, 11, 6) == [13] * 6
+    monitor.keyboard(b"\x03")
+    menu(monitor, b"F", b"A")
+    monitor.wait_for("SAVE SOURCE AS")
+    monitor.keyboard(b"RAWCOPY.ASM\r")
+    monitor.wait_for("SOURCE SAVED", last_line=True)
+    browse_source("RAWTEST.RPA", MANIFEST_ROWS, index=1)
+
 
 def main():
     parser = ArgumentParser(description=__doc__)
@@ -204,7 +232,11 @@ def main():
         folder = Path(temporary)
         disk = folder / "runtimepascal.d81"
         copyfile(products / disk.name, disk)
-        for filename, rows in (("viewport.pas", PASCAL_ROWS), ("editasm.pas", ASSEMBLY_ROWS)):
+        # Use the first two source-directory entries for the browser fixture.
+        for filename in ("a.pas", "b.pas"):
+            disk_command(disk, "-delete", filename + ",s")
+        for filename, rows in (("rawtest.asm", RAW_ROWS), ("rawtest.rpa", MANIFEST_ROWS),
+                               ("viewport.pas", PASCAL_ROWS), ("editasm.pas", ASSEMBLY_ROWS)):
             source = folder / filename
             source.write_bytes(source_text(rows))
             disk_command(disk, "-write", source, filename + ",s")
@@ -212,6 +244,9 @@ def main():
         workflow.__name__ = f"editor_ide_{args.host}_{args.reu}"
         run_monitor(disk, None, symbols, workflow, reu_kib=args.reu,
                     vice_args=("-pal", "+drive8truedrive", "-trapdevice8"))
+        saved = folder / "rawcopy.asm"
+        disk_command(disk, "-read", "rawcopy.asm,s", saved)
+        assert saved.read_bytes() == source_text(RAW_ROWS)
     print(f"{args.host} {args.reu} KiB: incremental Edit, wrap, paging, and Pascal/Assembly color passed.")
 
 

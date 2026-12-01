@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EDITOR_IMPORTS = (
     "hosted", "window", "load_stage", "source", "source_cpu_limit", "ptr", "aux",
     "phase_scratch", "edit_length", "edit_cursor", "source_changed",
+    "source_filename", "max_filename",
     "source_diagnostic", "source_error_offset", "source_limit_page", "park_source_pairs",
     "key_edit", "key_update_source", "key_edit_error", "key_run_export",
     "key_editor_find_next", "find_shell_command", "editor_find_capacity",

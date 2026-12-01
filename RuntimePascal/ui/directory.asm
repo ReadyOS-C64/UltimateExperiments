@@ -153,17 +153,21 @@ read_directory:
 .check:
     ldx candidate_length
     cpx #5
-    bcc .skip
+    bcs +
+    jmp .skip
++
     lda #0
     sta dir_candidate,x
     lda dir_candidate-4,x
     cmp #'.'
-    bne .skip
+    beq +
+    jmp .skip
++
     lda file_action
     cmp #$89
-    beq .pas
+    beq .source
     cmp #$8a
-    beq .pas
+    beq .source
     cmp #desktop_app_basic
     beq .prg
     cmp #desktop_app_readyos
@@ -173,10 +177,18 @@ read_directory:
     lda #'R'
     ldy #2
     bne .suffix
-.pas:
+.source:
+    lda dir_candidate-3,x
+    cmp #'R'
+    beq .project
+    cmp #'A'
+    beq .assembly
     lda #'P'
     ldy #0
     beq .suffix
+.assembly:
+    ldy #8
+    bne .suffix
 .prg:
     lda #'P'
     ldy #4
@@ -234,7 +246,7 @@ read_directory:
     bne .skip_line
     rts
 .pattern: !text "$"
-.extension: !text "ASPDRGPA"
+.extension: !text "ASPDRGPASM"
 
 ; A is a list row. Each entry has sixteen bytes and its NUL.
 name_offset:

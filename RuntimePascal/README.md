@@ -40,11 +40,11 @@ as drive 8. Boot `RPSTAND` for standalone or `PREBOOT` for ReadyOS.
 Ctrl-A opens the top-row menu from the shell or over the highlighted source.
 Escape closes it and returns to the same editor view. The pull-downs and file
 dialogs use the ReadyOS PETSCII borders. Press **F**, then **O** for Open or
-**A** for Save As. Use the filename field or press F1 to browse matching
-files on the active disk. Cursor keys move within the directory and
-Return puts the selected name into the field. Press Return again to
-confirm the command, or RUN/STOP to cancel. The original shell hotkeys
-remain available.
+**A** for Save As. Use the filename field or press F1 to browse `.PAS`,
+`.ASM`, and `.RPA` files on the active disk. Move with the cursor keys
+and press Return to put the selected name into the field. Press Return
+again to confirm or RUN/STOP to cancel. The original shell hotkeys remain
+available.
 
 Ctrl-E opens the highlighted Pascal and Assembly editor. Cursor keys move
 through the 40-column wrapped source. Ctrl-H and Ctrl-J move a page at a
@@ -63,16 +63,17 @@ ReadyOS PRG. The exporter uses the selected compiled unit. Optional
 The current menu commands accept self-contained legacy units and work
 with the same 128 KiB REU as the desktop.
 
-In ReadyOS, choose **I** in the Build menu to install the selected unit
-over a loaded launcher app. Enter the target's configured PRG filename.
-The installer needs a spare snapshot bank and a target slot without
-resource dependencies. The next launch starts the replacement at `Main`.
+In ReadyOS, choose **I** in the Build menu to install the selected unit.
+Enter a new launcher name or use an existing name to replace that version.
+Installation needs a spare snapshot bank and lasts for the current
+ReadyOS session. The new version starts at `Main` on its first launch.
 
 For a multi-module app, choose **J** for BASIC, **H** for ReadyOS, or **S**
 to install in a ReadyOS slot. Select a `.RPA` project listing Assembly or
 Pascal files, then enter the output filename or slot name. The included
-`LARGE.RPA` builds a 40 KiB main and a 4 KiB helper. A project needs a free
-64 KiB REU bank during the build and preserves unsaved editor text.
+`LARGE.RPA` builds a 40 KiB main and a 4 KiB helper. `REUDEMO.RPA` shows
+Assembly and Pascal using app-owned REU storage through `@REU`. Projects
+need a free 64 KiB REU bank during the build and preserve unsaved editor text.
 [Project format and supported Pascal features](appimage/README.md#build-a-project-from-the-desktop)
 
 ## Independent C64 applications

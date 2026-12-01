@@ -105,8 +105,8 @@ advance_editor_syntax:
     rts
 
 !zone detect_ide_syntax
-; Assembly units declare their language in the header. Macro source starts
-; with an assembly comment or directive.
+; Assembly units declare their language in the header. Raw source can
+; start with an assembly directive, a comment, or an instruction.
 detect_editor_source_mode:
     ldx #0
     ldy #0
@@ -120,8 +120,31 @@ detect_editor_source_mode:
     iny
     bne .skip
 .pascal:
+    ldx #0
+.filename:
+    lda source_filename,x
+    beq .suffix
+    inx
+    cpx #max_filename+1
+    bcc .filename
+.default:
     lda #0
     rts
+.suffix:
+    cpx #5
+    bcc .default
+    lda source_filename-4,x
+    cmp #'.'
+    bne .default
+    ldy #2
+-   dex
+    lda source_filename,x
+    and #$df
+    cmp .asm_suffix,y
+    bne .default
+    dey
+    bpl -
+    bmi .assembler
 .first:
     cmp #';'
     beq .assembler
@@ -143,6 +166,7 @@ detect_editor_source_mode:
     lda #1
     rts
 .assembly: !text "ASSEMBLY"
+.asm_suffix: !text "ASM"
 
 !zone edit_color_cell
 store_editor_color:

@@ -56,7 +56,7 @@ def workflow(monitor, symbols):
     menu(monitor, b"F")
     monitor.wait_for("OPEN SOURCE")
     monitor.keyboard(b"O")
-    monitor.wait_for("OPEN PASCAL SOURCE")
+    monitor.wait_for("OPEN SOURCE FILE")
     check_frame(monitor, 0, 40, 8)
     monitor.keyboard(b"\x85")
     monitor.wait_for("RETURN: USE NAME")
@@ -68,7 +68,7 @@ def workflow(monitor, symbols):
     monitor.wait_for("A.PAS")
     monitor.keyboard(b"\x91" * 4)
     monitor.keyboard(b"\r")
-    monitor.wait_for("OPEN PASCAL SOURCE")
+    monitor.wait_for("OPEN SOURCE FILE")
     monitor.keyboard(b"\r")
     monitor.wait_for("SOURCE LOADED", last_line=True)
 
