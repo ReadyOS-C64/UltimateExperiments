@@ -5,6 +5,33 @@ filename_limit = 16
 
 !zone desktop_file_dialog
 maybe_file_dialog:
+    cmp #desktop_project_basic
+    bcc filename_dialog
+    pha
+    lda #desktop_project_basic
+    jsr filename_dialog
+    beq .stop_project
+    ldx file_name_length
+    stx project_name_length
+-   dex
+    lda file_name,x
+    sta project_name,x
+    txa
+    bne -
+    pla
+    pha
+    sec
+    sbc #desktop_project_basic-desktop_app_basic
+    jsr filename_dialog
+    beq .stop_project
+    pla
+    rts
+.stop_project:
+    pla
+    lda #0
+    rts
+
+filename_dialog:
     ldx #0
 -   cmp .file_commands,x
     beq .open
@@ -87,6 +114,8 @@ maybe_file_dialog:
     lda file_name_length
     beq .cancel
     lda file_action
+    cmp #desktop_project_basic
+    beq .action
     cmp #desktop_app_basic
     beq .app_name
     cmp #desktop_app_readyos
@@ -213,10 +242,10 @@ draw_file_heading:
     clc
     rts
 
-.file_commands: !byte $89,$8a,9,12,15,16,desktop_app_basic,desktop_app_readyos
+.file_commands: !byte $89,$8a,9,12,15,16,desktop_app_basic,desktop_app_readyos,desktop_project_basic
 !if desktop_hosted { !byte desktop_app_install }
 .titles: !word .open_title,.save_title,.load_dll,.load_library,.save_dll,.save_dll
-    !word .basic_app,.readyos_app
+    !word .basic_app,.readyos_app,.project_title
 !if desktop_hosted { !word .install_app }
 .open_title:   !scr " open pascal source "
 .save_title:   !scr " save source as     "
@@ -225,6 +254,7 @@ draw_file_heading:
 .save_dll:     !scr " save dll as        "
 .basic_app:    !scr " save basic prg     "
 .readyos_app:  !scr " save readyos prg   "
+.project_title: !scr " open project       "
 !if desktop_hosted {
 .install_app: !scr " replace readyos app"
 .slot_help:   !scr " prg name  return: replace      "
@@ -235,6 +265,8 @@ draw_file_heading:
 file_action: !byte 0
 file_name_length: !byte 0
 file_name: !fill filename_limit,0
+project_name_length: !byte 0
+project_name: !fill filename_limit,0
 .original: !fill 3,0
 prompt_lo: !byte 0
 prompt_hi: !byte 0

@@ -6,6 +6,7 @@
 !cpu 6510
 !source "ui/app_actions.inc"
 !source "ui/companion.inc"
+!source "ui/project_layout.inc"
 
 screen = $0400
 color = $d800
@@ -174,6 +175,8 @@ menu_entry:
     beq .export
     cmp #desktop_app_readyos
     beq .export
+    cmp #desktop_project_basic
+    bcs .export
 !if desktop_hosted {
     cmp #desktop_app_install
     beq .export
@@ -450,8 +453,9 @@ group_keys: !text "FEBRUS"
 group_count = *-group_keys
 group_cols: !byte 1,7,13,20,25,31
 group_widths: !byte 4,4,5,3,4,7
-group_offsets: !byte 0,5,8,11+desktop_hosted,13+desktop_hosted,21+desktop_hosted
-group_sizes: !byte 5,3,3+desktop_hosted,2,8,2
+build_items = 5+2*desktop_hosted
+group_offsets: !byte 0,5,8,8+build_items,10+build_items,18+build_items
+group_sizes: !byte 5,3,build_items,2,8,2
 
 !macro action .key, .command, .label {
     !byte .key,.command
@@ -470,6 +474,11 @@ group_sizes: !byte 5,3,3+desktop_hosted,2,8,2
 .build_ready:  +action 'R',desktop_app_readyos,"export readyos prg"
 !if desktop_hosted {
 .build_install: +action 'I',desktop_app_install,"install to slot"
+}
+.project_basic: +action 'J',desktop_project_basic,"project to basic"
+.project_host:  +action 'H',desktop_project_readyos,"project to readyos"
+!if desktop_hosted {
+.project_slot:  +action 'S',desktop_project_install,"project to slot"
 }
 .run:          +action 'R',$86,"run selected      f3"
 .run_export:   +action 'E',6,"run export    ctrl-f"
@@ -491,6 +500,10 @@ item_records:
 !if desktop_hosted {
     !word .build_install
 }
+    !word .project_basic,.project_host
+!if desktop_hosted {
+    !word .project_slot
+}
     !word .run,.run_export
     !word .unit_load,.unit_library,.unit_save,.unit_compact,.unit_list
     !word .unit_next,.unit_release,.unit_unload,.all_release,.session_quit,.session_host
@@ -498,4 +511,4 @@ item_records:
 !source "ui/directory.asm"
 !source "ui/app_mount.asm"
 menu_end:
-!if * > $5500 { !error "desktop menu overlaps its app reader" }
+!if * > dir_names { !error "desktop menu overlaps its directory scratch" }

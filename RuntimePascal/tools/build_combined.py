@@ -75,7 +75,9 @@ EXAMPLES = ("grid", "grid2", "gridbad", "rowread", "viewgrid", "lenlit",
             "grouplen", "strcount", "strcnt2", "countuse", "byteseq", "bytelen", "catcmp",
             "recptr", "recrowp", "recframe", "locrec", "recasgn", "unitcopy",
             "rowcopy", "mixcopy", "ptrcopy", "frmcopy", "bigframe")
-DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps"), ("rpmenh", "rpedith", "rpexph"))
+DESKTOP_COMPANIONS = (("rpmenu", "rpedit", "rpexps", "rpprjs", "rpworks"),
+                      ("rpmenh", "rpedith", "rpexph", "rpprjh", "rpworkh"))
+DESKTOP_EXAMPLES = ("large.rpa", "largem.asm", "largeh.asm")
 
 
 def patch_source(tree, patches):
@@ -137,16 +139,24 @@ def descriptor_options(prefix, data):
 
 
 def build_desktop_companions(tree, products, symbols, hosted, acme):
-    menu, editor, exporter = (products / name for name in DESKTOP_COMPANIONS[hosted])
+    menu, editor, exporter, project, worker = (products / name for name in DESKTOP_COMPANIONS[hosted])
     build_editor_overlay(symbols, editor, source_root=tree)
     wrapper = tree / "desktop-app.asm"
-    wrapper.write_text(f'!source "{symbols}"\n!source "ui/app_export.asm"\n')
     command = [acme, "-f", "plain", "--strict-segments"]
-    subprocess.run([*command, "-l", exporter.with_suffix(".sym"), "-o", exporter, wrapper],
-                   cwd=ROOT, check=True)
+
+    def overlay(target, parent_symbols, source, options=()):
+        wrapper.write_text(f'!source "{parent_symbols}"\n!source "ui/{source}"\n')
+        subprocess.run([*command, *options, "-l", target.with_suffix(".sym"), "-o", target, wrapper],
+                       cwd=ROOT, check=True)
+
+    overlay(exporter, symbols, "app_export.asm")
+    overlay(worker, symbols, "project_worker.asm")
+    overlay(project, worker.with_suffix(".sym"), "project_control.asm",
+            descriptor_options("desktop_worker", worker.read_bytes()))
     export_options = descriptor_options("desktop_app", exporter.read_bytes())
-    subprocess.run([*command, *export_options, f"-Ddesktop_hosted={int(hosted)}", "-o", menu,
-                    "ui/menu.asm"], cwd=ROOT, check=True)
+    project_options = descriptor_options("desktop_project", project.read_bytes())
+    subprocess.run([*command, *export_options, *project_options, f"-Ddesktop_hosted={int(hosted)}",
+                    "-o", menu, "ui/menu.asm"], cwd=ROOT, check=True)
     return (descriptor_options("desktop_overlay", menu.read_bytes())
             + descriptor_options("desktop_editor", editor.read_bytes()))
 
@@ -287,11 +297,15 @@ def build(*, disk, base, output=None, packed_arrays=True, desktop=False):
         if disk:
             package_disk(common, products, base)
             if desktop:
-                for companions in DESKTOP_COMPANIONS:
-                    for name in companions:
-                        subprocess.run([os.environ.get("C1541", "c1541"), products / "runtimepascal.d81",
-                                        "-write", products / name, name + ",s"], check=True,
-                                       stdout=subprocess.DEVNULL)
+                files = [products / name for group in DESKTOP_COMPANIONS for name in group]
+                for name in DESKTOP_EXAMPLES:
+                    source = common / name
+                    source.write_bytes((ROOT / "examples/apps" / name).read_bytes().replace(b"\n", b"\r"))
+                    files.append(source)
+                for source in files:
+                    subprocess.run([os.environ.get("C1541", "c1541"), products / "runtimepascal.d81",
+                                    "-write", source, source.name + ",s"], check=True,
+                                   stdout=subprocess.DEVNULL)
 
         for product in sorted(products.iterdir()):
             destination = output / product.name

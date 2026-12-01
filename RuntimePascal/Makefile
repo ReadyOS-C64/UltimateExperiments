@@ -42,6 +42,7 @@ desktop-disk:
 test-desktop: desktop-disk
 	$(PYTHON) tests/desktop_vice.py
 	$(PYTHON) tests/desktop_app_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+	$(PYTHON) tests/desktop_project_vice.py
 
 test-editor: desktop-disk
 	$(PYTHON) tests/editor_ide_vice.py

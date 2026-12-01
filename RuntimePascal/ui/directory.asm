@@ -168,6 +168,8 @@ read_directory:
     beq .prg
     cmp #desktop_app_readyos
     beq .prg
+    cmp #desktop_project_basic
+    beq .project
     lda #'R'
     ldy #2
     bne .suffix
@@ -178,6 +180,10 @@ read_directory:
 .prg:
     lda #'P'
     ldy #4
+    bne .suffix
+.project:
+    lda #'R'
+    ldy #6
 .suffix:
     cmp dir_candidate-3,x
     bne .skip
@@ -228,7 +234,7 @@ read_directory:
     bne .skip_line
     rts
 .pattern: !text "$"
-.extension: !text "ASPDRG"
+.extension: !text "ASPDRGPA"
 
 ; A is a list row. Each entry has sixteen bytes and its NUL.
 name_offset:

@@ -72,7 +72,25 @@ return to BASIC.
 It checks the emitted bytes,
 writes both PRG formats through IEC, and runs each BASIC build without an
 REU. It also checks cold launch, suspend, and warm resume with retained
-state in the ReadyOS launcher. Desktop project loading remains open.
+state in the ReadyOS launcher.
+
+## Build a project from the desktop
+
+A `.RPA` project is a SEQ text file containing one through eight source
+filenames, one per line, on the same disk. Empty lines are allowed. The
+first file provides `.module` and `.export Main`. Exports named `Resume`
+and `Suspend` in that file become ReadyOS callbacks. [Example project](../examples/apps/large.rpa)
+
+In the Build menu, use **J** to export a BASIC PRG, **H** to export a
+ReadyOS PRG, or **S** to replace a ReadyOS slot. F1 browses `.RPA` files
+in the first dialog. Enter a new PRG filename or the configured slot
+filename in the second. Project builds read the saved module files and
+restore the open editor buffer, caret, and diagnostics on return.
+
+Standalone needs at least 256 KiB of REU for the compiler and project
+staging. ReadyOS needs a free bank for project staging. Slot replacement
+also needs a free snapshot bank and an eligible loaded target. Build
+and installation release the temporary project bank on return.
 
 ## Save a linked image
 

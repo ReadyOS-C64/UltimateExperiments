@@ -92,8 +92,9 @@ rp_reu_probe:
     jmp rp_reu_write_scratch
 
 !zone reu_claim_local
+!ifndef rp_reu_first_local_bank { rp_reu_first_local_bank = 0 }
 rp_reu_claim_local:
-    ldx #0
+    ldx #rp_reu_first_local_bank
 .bank:
     cpx rp_reu_limit
     bcs .exhausted
