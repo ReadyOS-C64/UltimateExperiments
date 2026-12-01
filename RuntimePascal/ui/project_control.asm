@@ -1,3 +1,4 @@
+!source "ui/app_actions.inc"
 !source "ui/project_layout.inc"
 !source "ui/companion.inc"
 
@@ -36,7 +37,7 @@ desktop_project_start:
     jsr host_source_drive
     jmp .read_worker
 .bad_name:
-    lda #0
+    lda #desktop_app_consumed
     rts
 .read_worker:
     +desktop_read_companion desktop_project_worker, desktop_worker_size, desktop_worker_sum, .worker_name, .worker_name_end, 12, .mounted, .unavailable
@@ -88,7 +89,7 @@ desktop_project_start:
 
 desktop_project_message:
     jsr say
-    lda #0                       ; consumed the desktop command
+    lda #desktop_app_consumed
     rts
 
 !zone desktop_project_complete
@@ -176,7 +177,7 @@ desktop_project_release:
     jsr say
     lda #13
     jsr $ffd2
-    lda #0
+    lda #desktop_app_consumed
     rts
 
 .project_failures_lo: !byte <.bad_list,<.input_error,<.code_error,<.link_error,<.dma_error

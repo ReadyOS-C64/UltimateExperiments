@@ -61,6 +61,7 @@ test-app-export: combined
 
 test-app-wide: combined
 	$(PYTHON) tests/wide_asm_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
+	$(PYTHON) tests/wide_pascal_vice.py $(if $(READYOS_BASE),--readyos-base "$(READYOS_BASE)")
 
 release-standalone: combined-disk
 	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(ORDINAL_STOCK)/ordinal_callable_qualifier_build.py \

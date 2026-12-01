@@ -59,7 +59,7 @@ rp_image_cpu_object = object
     ldy #>.existing_message
 .say:
     jsr say
-    lda #0
+    lda #desktop_app_consumed
     rts
 
 !if hosted {

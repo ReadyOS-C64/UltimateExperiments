@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 from shutil import copytree, ignore_patterns
 import subprocess
 import sys
@@ -112,6 +113,11 @@ shell_help:
     substitute(main, '    !source "src/editor.asm"', '    !source "src/desktopeditmount.asm"')
     substitute(main, "edit_packed_end = run_dll_ram+((window+editor_size-run_dll_ram+$1ff)/$200)*$200",
                "edit_packed_end = run_dll_end")
+    # Edit is mounted from disk in this build. Use part of its unused
+    # packed capacity for the gateway without moving the DLL cache.
+    substitute(main, "shell_help_token_bytes = $9b", "shell_help_token_bytes = $9b+$30")
+    budget, = re.findall(r"^phase_token_budget = [^\n]+", content, re.MULTILINE)
+    substitute(main, budget, budget + "-$30")
     # The desktop admits its complete editor from disk. Keep the cold upload
     # for the Parse arena, which shares the classic editor's bootstrap code.
     substitute(main, "!word editor_boot_stage+editor_size, seed_edit_extension, end_edit_extension-seed_edit_extension\n",
@@ -130,6 +136,9 @@ shell_help:
                "    ldx #<desktop_ready\n    ldy #>desktop_ready\n    jsr say\n")
     substitute(shell, ".dispatch:\n    jsr find_shell_command",
                ".dispatch:\n    jsr desktop_command")
+    substitute(shell, "\n.edit:\n", "\n.edit:\ndesktop_edit_again = .edit\n")
+    substitute(shell, "    jsr window\n    cmp #$85",
+               "    jsr desktop_editor_window\n    cmp #$85")
     substitute(tree / "tools/pack_boot.py", 'symbols["load_stage"], data[help_start:help_end]',
                'symbols["desktop_entry"], data[help_start:help_end]')
 

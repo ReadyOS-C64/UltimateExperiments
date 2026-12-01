@@ -16,7 +16,8 @@ EDITOR_IMPORTS = (
     "key_edit", "key_update_source", "key_edit_error", "key_run_export",
     "key_editor_find_next", "find_shell_command", "editor_find_capacity",
     "editor_find_text", "editor_find_length", "last_error", "run_high", "run_type",
-    "type_procedure", "type_word", "export_source_lo",
+    "type_procedure", "type_word", "export_source_lo", "desktop_editor_top",
+    "desktop_editor_result",
 )
 
 

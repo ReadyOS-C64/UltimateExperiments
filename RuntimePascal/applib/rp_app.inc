@@ -103,10 +103,12 @@ rp_os_resources = $c240
     pha
     +rp_app_map
     jsr .cold
+    tay
     pla
     sta $01
     pla
     sta $00
+    tya
     cld
     clc
     rts

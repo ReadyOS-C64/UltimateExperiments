@@ -147,6 +147,9 @@ export:
 basic_name: !text "WIDE.PRG"
 hosted_name: !text "WIDEHOST"
 !source "appimage/rp_wide_app.asm"
+"""
+
+EXPORT_SOURCE_READER = """
 !source "appimage/rp_wide_source.asm"
 !if * > $5000 { !error "Wide finalizer overlaps compiler scratch" }
 """
@@ -250,7 +253,7 @@ def verify(runtime, folder, main_size, modules, readyos_base):
     imports = symbol_import(runtime)
     setup = assemble(folder, "setup", imports + BOOTSTRAP)
     worker = assemble(folder, "wide", imports + ASSEMBLE, test_modules=modules)
-    finalizer = assemble(folder, "export", symbol_import(worker) + EXPORT)
+    finalizer = assemble(folder, "export", symbol_import(worker) + EXPORT + EXPORT_SOURCE_READER)
     layout = symbols_for(setup) | symbols_for(worker) | symbols_for(finalizer)
     result = folder / "result"
     legacy_result = folder / "legacy-result"

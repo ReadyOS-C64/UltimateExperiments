@@ -73,9 +73,15 @@ editor_ide_input:
     jmp .redraw
 +
 !ifdef editor_ide {
-    cmp #$01                     ; Ctrl-A returns to the shell menu gateway
+    cmp #$01                     ; Keep the highlighted viewport under the menu.
     bne +
-    jmp .action
+    ldx top_offset
+    stx desktop_editor_top
+    ldx top_offset+1
+    stx desktop_editor_top+1
+    ldx editor_result
+    stx desktop_editor_result
+    rts
 +
     cmp #$08                     ; Ctrl-H, previous screen
     bne +
@@ -389,6 +395,28 @@ resume_editor_screen:
     jsr paint_result
     jmp .key
 }
+}
+
+!ifdef editor_ide {
+resume_editor_menu:
+    lda desktop_editor_result
+    sta editor_result
+    lda desktop_editor_top
+    sta top_offset
+    lda desktop_editor_top+1
+    sta top_offset+1
+    lda #1
+    sta viewport_valid
+    sta editor_menu_rebuild
+    jsr clear_editor_checkpoints
+    ; Restore the row and lexer state without writing over the cells the
+    ; menu just restored. These opcodes share the addressing modes of STA.
+    lda #$b1
+    sta paint_editor_cell
+    lda #$ad
+    sta store_editor_color
+    jmp .redraw
+editor_menu_rebuild: !byte 0
 }
 
 clear_screen:
@@ -836,6 +864,9 @@ paint_editor_rows:
 }
     lda #32
 .place:
+!ifdef editor_ide {
+paint_editor_cell:
+}
     sta (aux),y
     inc aux
     bne +
@@ -860,6 +891,18 @@ paint_editor_rows:
     bne .paint
 }
 .draw_footer:
+!ifdef editor_ide {
+    lda editor_menu_rebuild
+    beq +
+    lda #0
+    sta editor_menu_rebuild
+    lda #$91
+    sta paint_editor_cell
+    lda #$8d
+    sta store_editor_color
+    jmp position_caret
++
+}
     ldx #39
 .footer:
     lda editor_footer,x

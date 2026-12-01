@@ -183,6 +183,10 @@ menu_entry:
 }
     rts
 .export:
+    pha
+    lda #147
+    jsr $ffd2
+    pla
     jmp desktop_mount_app
 
 save_desktop:

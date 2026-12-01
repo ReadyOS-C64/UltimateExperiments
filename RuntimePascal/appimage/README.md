@@ -92,6 +92,26 @@ staging. ReadyOS needs a free bank for project staging. Slot replacement
 also needs a free snapshot bank and an eligible loaded target. Build
 and installation release the temporary project bank on return.
 
+## Emit a wide Pascal unit
+
+[rp_wide_pascal.asm](rp_wide_pascal.asm) can emit an already parsed Pascal
+unit directly into the wide linker. Its first pass computes body entry
+addresses. Its second writes code pages, resolves local calls and branches,
+and appends private scalar storage with its initial values. Parameterless
+byte, word, and procedure exports can serve as app entry points. Linking
+requires an owned REU bank. The generated app can run without one.
+
+The emitter currently covers scalar arithmetic, parameters, local calls,
+and control flow. Imports and compiler-runtime providers report
+`rp_wide_pascal_err_provider`. The VICE harness mounts the Pascal emit
+worker between Parse and Emit. Desktop `.RPA` builds currently use the
+Assembly worker.
+
+`make test-app-wide` compiles a 6,400-byte Pascal app through the paged
+parser on the C64. It checks both PRGs, BASIC execution without REU,
+and ReadyOS suspend and resume with retained scalar state. It also runs
+an ordinary Pascal DLL build after the wide build.
+
 ## Save a linked image
 
 Define `rp_image_buffer` as a free 256-byte CPU span visible with KERNAL and

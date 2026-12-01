@@ -5,7 +5,7 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
-from desktop_vice import boot
+from desktop_vice import boot, check_frame, menu
 from readyos_vice import ROOT, disk_action, disk_command, run_monitor, symbols_for
 
 
@@ -80,6 +80,24 @@ def workflow(monitor, symbols):
     assert colors(2, 7, 2) == [14] * 2
     assert colors(3, 1, 5) == colors(4, 0, 5) == [13] * 5
     assert colors(5, 10, 7) == [7] * 7
+
+    # The pull-down covers this mark. Escape restores the marked cells
+    # and the live editor, with no viewport repaint on re-entry.
+    inside_menu = mark_cell(3, 22)
+    screen = monitor.memory(0x0400, 1000)
+    color_ram = bytes(value & 15 for value in monitor.memory(0xD800, 1000))
+    menu(monitor, b"B")
+    monitor.wait_for("PROJECT TO BASIC")
+    check_frame(monitor, 12, 25, 9 if "readyos_token" in symbols else 7)
+    assert monitor.memory(SCREEN, 4) == screen[40:44]
+    assert colors(0, 0, 4) == [3] * 4
+    monitor.keyboard(b"\x1b" + RIGHT)
+    caret(0, 1)
+    check_mark(inside_menu)
+    monitor.keyboard(LEFT)
+    caret(0, 0)
+    assert monitor.memory(0x0400, 1000) == screen
+    assert bytes(value & 15 for value in monitor.memory(0xD800, 1000)) == color_ram
 
     unchanged = mark_cell(9, 35)
     monitor.keyboard(b"\x06EXIT\r")

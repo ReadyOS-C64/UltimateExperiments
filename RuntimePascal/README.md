@@ -36,8 +36,9 @@ The packaged editor and library workflows passed in PAL and NTSC VICE on standal
 ## Desktop preview
 
 Mount the [Desktop preview D81](releases/runtimepascal-desktop-preview.d81)
-as drive 8. Boot `RPSTAND` for standalone or `PREBOOT` for ReadyOS. At
-the shell, Ctrl-A opens the menu on the top row. The pull-downs and file
+as drive 8. Boot `RPSTAND` for standalone or `PREBOOT` for ReadyOS.
+Ctrl-A opens the top-row menu from the shell or over the highlighted source.
+Escape closes it and returns to the same editor view. The pull-downs and file
 dialogs use the ReadyOS PETSCII borders. Press **F**, then **O** for Open or
 **A** for Save As. Use the filename field or press F1 to browse matching
 files on the active disk. Cursor keys move within the directory and

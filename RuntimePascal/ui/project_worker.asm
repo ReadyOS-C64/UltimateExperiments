@@ -1,3 +1,4 @@
+!source "ui/app_actions.inc"
 !source "ui/project_layout.inc"
 
 rp_image_buffer = $7d00
@@ -38,7 +39,7 @@ rp_wide_metadata = $7ce0
     ldx #<.transfer_error
     ldy #>.transfer_error
     jsr say
-    lda #0
+    lda #desktop_app_consumed
     rts
 .transfer_error: !text 13,"PROJECT REU TRANSFER ERROR",13,0
 

@@ -10,6 +10,26 @@ desktop_command:
     jsr desktop_menu
 +   jmp find_shell_command
 
+desktop_editor_window:
+    jsr window
+    cmp #$01
+    bne .return
+    jsr desktop_menu
+    tax
+    beq .reopen
+    cpx #$ff                     ; the disk companion reported its result
+    beq .return
+    lda #147
+    jsr $ffd2
+    txa
+.return:
+    rts
+.reopen:
+    pla                          ; replace this call to the modal editor
+    pla
+    lda #$01
+    jmp desktop_edit_again
+
 desktop_menu:
     lda #phase_disk
     jsr overlay_load
@@ -82,3 +102,5 @@ desktop_menu:
 }
 .filename_end:
 desktop_ready: !text "CTRL-A",0
+desktop_editor_top: !word 0
+desktop_editor_result: !byte 0

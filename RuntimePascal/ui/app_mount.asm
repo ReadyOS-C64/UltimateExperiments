@@ -53,7 +53,8 @@ desktop_app_reader_seed:
     jsr $ffd2
     inx
     bne -
-+   rts
++   lda #desktop_app_consumed
+    rts
 .filename:
 !if desktop_hosted {
     !text "RPEXPH,S,R"

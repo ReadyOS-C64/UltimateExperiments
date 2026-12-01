@@ -1,6 +1,12 @@
 ; The C64 keyboard supplies upper case PETSCII for ordinary letters.
 ; Buffer is NUL-terminated and can contain multiple input lines.
 !zone editor_overlay
+!ifdef editor_ide {
+    cmp #$01
+    bne +
+    jmp resume_editor_menu
++
+}
     cmp #$86
     bne +
     jmp resume_editor_run
