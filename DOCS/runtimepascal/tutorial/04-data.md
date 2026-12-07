@@ -99,6 +99,6 @@ Build [RECPTR.PAS](../examples/recptr.pas) to trace a private record pointer thr
 1. **Open-array indexing.** Predict what happens if you pass the same three words with bounds `300..302` to the `Bump` signature. The callee still accesses index 0 and reaches the caller's index 300. Width stays part of the contract.
 2. **Text bounds.** Change a copied `TEXTDEMO.PAS` to assign through index 0, then use index 1. Check `$16` for the invalid access and a valid result for index 1. Use a fresh publication between attempts to reset the text to its declared value.
 3. **Record ownership.** In `RecAsgn`, create a second named declaration with the same fields and use it for `target`. You have changed the type of the copy destination. Use an alias of the original `Entry` to recover the compatible assignment.
-4. **Pointer validity.** In `PtrArray`, choose an invalid value of `first` on its initial publication, and run. Expect a bounds diagnostic at address-taking. Then make it valid again, assign the pointer once, change the index variable, and check that the pointer still refers to the chosen element.
+4. **Pointer validity.** In `PTRARRAY.PAS`, change `first: word = 4` to `first: word = 7`. Build and press F3 for `$16`. `@cells[first]` tries to take an address outside `4..6`. Restore the initializer and rebuild to recover `$1235`. In [chapter 17](17-grid-tune.md#write-a-sample-and-test-the-end-of-the-grid), you will use `$17` to recognize an out-of-range offset through a pointer that already has a target.
 
 [Next chapter](05-contracts.md)

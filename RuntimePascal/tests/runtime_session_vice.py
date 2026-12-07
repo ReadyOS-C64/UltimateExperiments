@@ -65,8 +65,9 @@ def capture_screen(monitor, path):
                      + chunk(b"PLTE", palette) + chunk(b"IDAT", compress(scanlines)) + chunk(b"IEND", b""))
 
 
-def replay(products, profile, standard, screenshots, demo_disk):
+def replay(products, profile, standard, screenshots, demo_disk, reu_kib=None):
     host, reu = PROFILES[profile]
+    reu = reu_kib or reu
     layout = symbols_for(products / host / "probe.prg")
     settings = dict(reu_kib=reu, vice_args=(f"-{standard}",))
     if screenshots:
@@ -176,6 +177,7 @@ if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("products", type=Path, nargs="?", default=ROOT / "build/release")
     cli.add_argument("--profile", choices=PROFILES, action="append")
+    cli.add_argument("--reu-kib", type=int)
     cli.add_argument("--standard", choices=("pal", "ntsc"), action="append")
     cli.add_argument("--screens", type=Path)
     cli.add_argument("--demo-disk", type=Path, help="save the first profile's demo sources and compiled DLLs")
@@ -186,7 +188,7 @@ if __name__ == "__main__":
               for profile in (args.profile or PROFILES)]
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(replay, args.products, profile, standard, args.screens,
-                            args.demo_disk if index == 0 else None)
+                            args.demo_disk if index == 0 else None, args.reu_kib)
                 for index, (profile, standard) in enumerate(matrix)]
         for job in jobs:
             job.result()

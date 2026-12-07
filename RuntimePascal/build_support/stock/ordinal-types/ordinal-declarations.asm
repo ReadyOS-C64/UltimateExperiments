@@ -38,7 +38,11 @@ declare_ordinal_or_ordinary_type:
     cmp #ordinal_constant_candidate
     beq .range
     pha
+!ifdef ordinal_public_names {
+    lda ordinal_decl_root
+} else {
     lda ordinal_decl_refs,x
+}
     ldx declaration_count
     sta ordinal_decl_refs,x
     pla
@@ -65,13 +69,28 @@ scan_ordinal_name:
     dex
     bpl -
     jsr name
+!ifdef ordinal_public_names {
+    jsr probe_qualified_ordinal_type
+    bcc .restore
+}
     jsr lookup_named_declaration
     bcs .rewind
     lda declaration_types,x
     cmp #ordinal_alias_byte
+!ifdef ordinal_public_names {
+    beq .descriptor
+    cmp #ordinal_alias_word
+    bne .ordinary
+.descriptor:
+    ldy ordinal_decl_refs,x
+    sty ordinal_decl_root
+    bne .restore
+.ordinary:
+} else {
     beq .restore
     cmp #ordinal_alias_word
     beq .restore
+}
     cmp #0
     bne .rewind
     jsr rewind_name
@@ -101,7 +120,6 @@ scan_ordinal_name:
 declare_ordinal_enum:
     jsr bump
     ldx declaration_count
-    stx ordinal_decl_root
     inc declaration_count           ; reserve the type's name before its members
     lda #ordinal_alias_byte
     sta declaration_types,x
@@ -375,7 +393,11 @@ read_ordinal_variable_type:
     bne .bad
     ldy variable_storage
     bne .bad
+!ifdef ordinal_public_names {
+    ldy ordinal_decl_root
+} else {
     ldy ordinal_decl_refs,x
+}
     sty ordinal_var_type
     and #signature_type_mask
     rts

@@ -5,6 +5,7 @@ from os import environ
 from pathlib import Path
 from runpy import run_path
 from shutil import copyfile
+from subprocess import run as run_command
 from tempfile import TemporaryDirectory
 
 from acceptance_vice import enter, run
@@ -64,9 +65,55 @@ def main():
                      help="include the checked aggregate Record Run companion files")
     cli.add_argument("--ordinal-link-stock", action="store_true",
                      help="include the checked ordinal Link and qualifier companions")
+    cli.add_argument("--macro-library", action="append", default=[], metavar="NAME=FILE",
+                     help="stage an Assembly macro source library when the REU archive boots")
     args = cli.parse_args()
     standalone = symbols_for(args.standalone / "probe.prg")
     readyos = symbols_for(args.readyos / "probe.prg")
+    cache_profiles = tuple(host for host, layout in (("standalone", standalone), ("readyos", readyos))
+                           if "stock_cache_bank" in layout)
+    ordinal_archives = tuple(host + "_ordinal" for host, layout in (("standalone", standalone), ("readyos", readyos))
+                             if "ordinal_archive_profile" in layout)
+    if ordinal_archives and (len(ordinal_archives) != 2 or len(cache_profiles) != 2):
+        cli.error("ordinal stock requires a boot-admitted archive on both hosts")
+    public_ordinals = "stock_rpolnk_page" in standalone
+    ordinal_syntax = "stock_rposyn_page" in standalone
+    record_selectors = "stock_rprsel_page" in standalone
+    if any((name in standalone) != (name in readyos)
+           for name in ("stock_rpolnk_page", "stock_rposyn_page", "stock_rprsel_page")):
+        cli.error("both builds must agree on the supplemental stock profiles")
+    if bool(ordinal_archives) != (public_ordinals or ordinal_syntax or record_selectors):
+        cli.error("the supplemental stock profile is missing its host archive")
+    named_ordinals = "stock_rpoqln_page" in standalone
+    ordinal_var = "ordinal_var_stock" in standalone
+    var_symbols = ("ordinal_var_stock", "stock_rpovar_page", "stock_rpovar_capacity")
+    if any((symbol in layout) != ordinal_var for layout in (standalone, readyos)
+           for symbol in var_symbols) or (ordinal_var and not named_ordinals):
+        cli.error("both named ordinal builds must agree on private checked references")
+    ordinal_steps = "ordinal_step_stock" in standalone
+    step_symbols = ("ordinal_step_stock", "stock_rpostp_page", "stock_rpostp_capacity")
+    if any((symbol in layout) != ordinal_steps for layout in (standalone, readyos)
+           for symbol in step_symbols) or (ordinal_steps and not named_ordinals):
+        cli.error("both named ordinal builds must agree on the checked step stock")
+    ordinal_arrays = "stock_rpoarr_page" in standalone
+    array_symbols = ("stock_rpoarr_page", "stock_rpoarr_capacity", "ordinal_array_domains")
+    if any((symbol in layout) != ordinal_arrays for layout in (standalone, readyos)
+           for symbol in array_symbols) or (ordinal_arrays and not named_ordinals):
+        cli.error("both named ordinal builds must agree on the boot-admitted array domains")
+    if bool(standalone.get("ordinal_array_nominal")) != bool(readyos.get("ordinal_array_nominal")):
+        cli.error("both builds must agree on private enum-indexed arrays")
+    named_stock = ("stock_rpoqln_page", "stock_rpopar_page", "ordinal_public_parse_extension_enabled")
+    if any((symbol in layout) != named_ordinals
+           for layout in (standalone, readyos) for symbol in named_stock) or (named_ordinals and not public_ordinals):
+        cli.error("both builds must agree on the boot-admitted named ordinal qualifier and Parse extension")
+    if any(("ordinal_loop_shared_scope" in layout) != (named_ordinals and ordinal_syntax)
+           for layout in (standalone, readyos)):
+        cli.error("both builds must agree on the shared ordinal compiler scope")
+    ordinal_gateway = "stock_rpordg_page" in readyos
+    if ordinal_gateway and not public_ordinals:
+        cli.error("the immutable ReadyOS ordinal gateway needs a boot-admitted archive")
+    if args.macro_library and not cache_profiles:
+        cli.error("--macro-library requires a boot-time stock cache")
     if "readyos_token" in standalone or "readyos_token" not in readyos:
         cli.error("expected standalone products followed by ReadyOS products")
     if any("asm_field_worker_ram" not in layout for layout in (standalone, readyos)):
@@ -227,17 +274,47 @@ def main():
             })
         if "bankless_record_seed_stage" in readyos:
             install_record_refill(folder, disk, args.readyos, readyos)
+        if cache_profiles:
+            from stock_cache import archive_disk, assemble_loader, macro_inputs
+
+            if "readyos" in cache_profiles:
+                cache_profiles += ("readyos_assembly",)
+
+            try:
+                macros = (macro_inputs(args.macro_library) if args.macro_library
+                          else {"SAMPLE.MAC": ROOT / "examples/sample.mac"})
+                products = {"standalone": args.standalone, "readyos": args.readyos}
+                archives = tuple(archive_disk(disk, Path(folder), cache_profiles + ordinal_archives, macro_files=macros,
+                                              decoded_products=products, named_ordinals=named_ordinals,
+                                              ordinal_gateway=ordinal_gateway, public_ordinals=public_ordinals,
+                                              ordinal_syntax=ordinal_syntax, record_selectors=record_selectors,
+                                              ordinal_arrays=ordinal_arrays, ordinal_steps=ordinal_steps, ordinal_var=ordinal_var))
+            except ValueError as error:
+                cli.error(str(error))
+            for archive in archives:
+                disk_command(disk, "-write", archive, archive.name + ",s")
+            loader = Path(folder) / "rpstage.prg"
+            record_stock = (args.readyos / "probe.record-value").read_bytes() if "readyos" in cache_profiles else None
+            nested_stock = (args.readyos / "probe.nested").read_bytes() if "readyos" in cache_profiles else None
+            assemble_loader(ROOT / "src/stockarchive-loader.asm", loader,
+                            record_stock=record_stock, nested_stock=nested_stock,
+                            ordinal_archives=public_ordinals, named_ordinals=named_ordinals,
+                            ordinal_gateway=ordinal_gateway, ordinal_syntax=ordinal_syntax,
+                            record_selectors=record_selectors, ordinal_arrays=ordinal_arrays, ordinal_steps=ordinal_steps, ordinal_var=ordinal_var)
+            disk_command(disk, "-write", loader, "rpstage,p")
         if args.verify:
             standard = environ.get("RP_TEST_STANDARD", "pal")
+            standalone_memory = 256 if "standalone" in cache_profiles else 128
+            hosted_memory = 256 if "readyos" in cache_profiles else 128
             with TemporaryDirectory(prefix="rp-signed-disk-verify-") as temporary:
                 check = Path(temporary) / "verify.d81"
-                for label, layout, memory in (("standalone", standalone, 128),
-                                               ("ReadyOS bankless", readyos, 128),
-                                               ("ReadyOS backed", readyos, 1024)):
+                for label, layout, memory in (("standalone", standalone, standalone_memory),
+                                               ("ReadyOS", readyos, hosted_memory),
+                                               ("ReadyOS", readyos, 1024)):
                     copyfile(disk, check)
                     verify.__name__ = f"verify_signed_disk_{standard}_{memory}"
-                    run_monitor(check, None, layout, verify, reu_kib=memory)
-                    print(f"{label} ran field replacement, Build rollback, and prepared child addresses",
+                    run_monitor(check, None, layout, verify, reu_kib=memory, vice_args=(f"-{standard}",))
+                    print(f"{label} at {memory} KiB ran field replacement, Build rollback, and prepared child addresses",
                           flush=True)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         copyfile(disk, args.output)

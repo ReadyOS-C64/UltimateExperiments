@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Work through the disk's typed reference labs · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Work through the disk's typed reference labs"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../architecture/timing.html">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#what-runs-on-the-module-session-disk">What runs on the module session disk</a></li><li><a href="#read-a-private-child-record">Read a private child Record</a></li><li><a href="#lend-a-record-field-to-assembly">Lend a Record field to Assembly</a></li><li><a href="#lend-an-owned-child-to-pascal">Lend an owned child to Pascal</a></li><li><a href="#forward-a-caller-owned-borrow">Forward a caller-owned borrow</a></li><li><a href="#read-the-macro-used-by-the-typed-call-scanner">Read the macro used by the typed-call scanner</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="disk-examples.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="work-through-the-disks-typed-reference-labs">Work through the disk&#39;s typed reference labs</h1>
+<p><a href="examples.html">Example finder</a> · <a href="assembly.html#owned-state-references-and-typed-values">Assembly references and typed values</a></p>
+<p>The signed <a href="../../downloads/runtimepascal-module-session.d81">module session D81</a> carries 36 extra sources that test typed references between Pascal and Assembly. You can use the same files on the boot-time REU demo. To compile one, press <strong>F2</strong>, type its filename, and press <strong>RETURN</strong>. Then press <strong>F1</strong> and wait for the result. If the example calls through a separate unit, press <strong>F8</strong> until that caller is selected before you press <strong>F3</strong>.</p>
+<h2 id="what-runs-on-the-module-session-disk">What runs on the module session disk</h2>
+<table>
+<thead>
+<tr>
+<th>Start here</th>
+<th>Demo standalone</th>
+<th>Demo ReadyOS</th>
+<th>Current source build, both launchers</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="#read-a-private-child-record">Read a word from a private child Record</a></td>
+<td><code>$6319</code></td>
+<td><code>$6319</code></td>
+<td><code>$6319</code></td>
+</tr>
+<tr>
+<td><a href="#lend-a-record-field-to-assembly">Lend a field to Assembly and change it</a></td>
+<td>Working sequence</td>
+<td>See Build diagnostics below</td>
+<td>Working sequence and the intentional rejection cases</td>
+</tr>
+<tr>
+<td><a href="#lend-an-owned-child-to-pascal">Lend a whole child to Pascal</a></td>
+<td>Use the alias version for <code>$6319</code>.</td>
+<td>See Build diagnostics below</td>
+<td>Use the alias version for <code>$6319</code>.</td>
+</tr>
+<tr>
+<td><a href="#forward-a-caller-owned-borrow">Forward a scalar address through an Assembly DLL</a></td>
+<td>Use the word version for <code>$D15E</code>.</td>
+<td>See Build diagnostics below</td>
+<td>Use the word version for <code>$D15E</code>.</td>
+</tr>
+<tr>
+<td><a href="#read-the-macro-used-by-the-typed-call-scanner">Follow a call introduced by a macro</a></td>
+<td>Run <code>$17</code></td>
+<td>Run <code>$17</code></td>
+<td>Run <code>$17</code> with <code>SCAN.MAC</code> staged at boot.</td>
+</tr>
+</tbody></table>
+<p>The two demo columns cover the published module session disk and the earlier boot-time REU demo. The published disk was checked in PAL VICE on standalone with 128 KiB REU and ReadyOS with 128 KiB and 1 MiB. The earlier REU demo was checked on both launchers at 256 KiB.</p>
+<p>For a source build with the qualified Record alias fix, use the <strong>Standalone</strong> outcome in each fixture table for the separately started lab sequences below. The tested build reproduced those outcomes for the 35 <code>.PAS</code> files in PAL VICE on standalone at 256 KiB, ReadyOS at 512 KiB, and ReadyOS at 256 KiB with its optional compiler work bank reserved. The combined verifier sequence for <code>CHILDPRE.PAS</code> is described below. For the macro exercise, the default archive stages <code>SAMPLE.MAC</code>. Stage <code>SCAN.MAC</code> as well to run that exercise. <a href="../build.html#rebuild-the-signed-disk">Build the current disk</a></p>
+<p>Each table distinguishes a <strong>Build</strong> diagnostic from a <strong>Run</strong> diagnostic. A Build error leaves the previous DLL available if the unit already had a published version. A Run error means the source built and the checked operation failed during execution. The older <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/build_support/stock/public-record-abi/implicit-assembly-handoff/borrowed_field_probe.py">field</a> and <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/build_support/stock/public-record-abi/implicit-assembly-handoff/child_address_probe.py">child-address development probes</a> explain the intended operations for variants that stop at Build on the two demo disks.</p>
+<h2 id="read-a-private-child-record">Read a private child Record</h2>
+<p>Try this first in either launcher. You need only <code>LOCALCH.PAS</code> for the positive check.</p>
+<ol>
+<li>Load and build <strong><code>LOCALCH.PAS</code></strong>. The shell publishes <code>LOCCHILD</code>.</li>
+<li>Press <strong>F3</strong> for <strong><code>RESULT $6319</code></strong>. Press <strong>F6</strong> to release the linked code, then <strong>F3</strong> to get the same word from the registered DLL.</li>
+<li>Open <code>LOCALCH.PAS</code> with <strong>Ctrl-E</strong> and find <code>.call ReadIt, @item.inside</code>. The nested initializer <code>(1, (2, $6319))</code> packs the bytes <code>01 02 19 63</code>. A byte named <code>lead</code> comes first, and the child begins at byte 1 with its own <code>tag</code> and little-endian <code>data</code>. The call borrows the child. The private routine reads its word using <code>.loadref p^.data</code>.</li>
+<li>Press <strong>RUN/STOP</strong> to return to the shell, then build <strong><code>CHILDOWN.PAS</code></strong> and <strong><code>LOCALBAD.PAS</code></strong>. The second Build gives <strong><code>ERROR $02 0167</code></strong>. It tries the same address with <code>ChildOwn.Read</code>, whose parameter points to the <code>Child</code> declared in another DLL. The private <code>Leaf</code> and the public <code>Child</code> have the same fields, yet each has its own nominal identity. Select <code>LocChild</code> with <strong>F8</strong>. After <strong>F6</strong>, <strong>F3</strong> still returns <code>$6319</code> from its last successful Build.</li>
+</ol>
+<p>Use <a href="../tutorial/13-report-record.html#check-a-same-size-type-mismatch">the Record chapter</a> for a second way to observe the same type-identity rule through a Pascal managed value.</p>
+<h2 id="lend-a-record-field-to-assembly">Lend a Record field to Assembly</h2>
+<p>Start a fresh session using the demo on <strong>standalone</strong> or the <strong>current source build</strong> on either launcher. Build <code>FIELDOWN.PAS</code>, <code>FIELDASM.PAS</code>, and <code>FIELDUSE.PAS</code> in that order. <code>FieldOwn</code> publishes the nominal type <code>Part</code>. <code>FieldUse</code> owns an instance called <code>item</code> with a word initially set to <code>$4321</code>. The layout places the two bytes of that word on adjacent arena pages. The first provider returns a literal <code>$1234</code>, which establishes that the call connects before you change what it does.</p>
+<p>On the current ReadyOS build, the same Pascal caller returns <code>$5678</code> after <code>WORDSET.PAS</code> replaces the provider and F6 restores the linked modules. Both the decoded work-bank path and the stock-only path passed this check.</p>
+<pre><code class="language-text">FieldUse owns item  ── @item ──►  FieldAsm.Peek(p)
+                                     │
+FieldOwn.Part defines                ├── p^.tag     byte
+the shared Record shape.             └── p^.data    little-endian word
+</code></pre>
+<ol>
+<li>Build <strong><code>PROJECT.PAS</code></strong>. Select <code>FieldUse</code> and run for <code>$4321</code>. The replacement now uses <code>.loadref p^.data</code> to read the caller&#39;s word.</li>
+<li>Build and run <strong><code>FIELDALT.PAS</code></strong>. It owns a second <code>Part</code> and returns <code>$7789</code> through the same provider.</li>
+<li>Build <strong><code>WORDSET.PAS</code></strong> and run <code>FieldUse</code> for <code>$5678</code>. The provider writes A and X to the word with <code>.storeref p^.data</code> and reads it back. Build <strong><code>BYTESET.PAS</code></strong> next. It writes <code>$A5</code> to the adjacent byte field and clears X, so <code>FieldUse</code> returns <code>$00A5</code>.</li>
+<li>Build <strong><code>PROJECT.PAS</code></strong> again. <code>FieldUse</code> still returns the updated word <code>$5678</code>. <code>FieldAlt</code> still returns <code>$7789</code>. The replacements act on the Record supplied by the selected caller.</li>
+<li>Build <strong><code>FORWARD.PAS</code></strong>, <strong><code>PREPARED.PAS</code></strong>, and <strong><code>LOCALVAR.PAS</code></strong>, one at a time. After each, select <code>FieldUse</code>, press <strong>F6</strong>, then press <strong>F3</strong> for <code>$5678</code>. Each version lends the scalar field to a <code>var</code> parameter using a different call form.</li>
+<li>Build <strong><code>PROJECT.PAS</code></strong> to put the direct reader back, then build and run <strong><code>FIELDNIL.PAS</code></strong> for <strong><code>ERROR $17</code></strong>. Build <strong><code>PENDING.PAS</code></strong> and run <code>FieldUse</code> to see the same error. It tries to store <code>$CAFE</code> after a nil dereference. Rebuild <code>PROJECT.PAS</code> and check that <code>FieldUse</code> still returns <code>$5678</code>. The pending error suppressed the later write.</li>
+</ol>
+<p>The table records results for the previously published demo disk. A bare <strong>Builds</strong> means the source is a prerequisite, or that its Run goes through the caller stated in the same row.</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>What the source exercises</th>
+<th>Standalone</th>
+<th>ReadyOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>FIELDOWN.PAS</code></td>
+<td>Publish <code>Part</code> and its scalar <code>var</code> reader <code>Refer</code>.</td>
+<td>Builds</td>
+<td>Builds</td>
+</tr>
+<tr>
+<td><code>FIELDASM.PAS</code></td>
+<td>Establish a pointer parameter and a literal result.</td>
+<td><code>FieldUse</code> returns <code>$1234</code>.</td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>FIELDUSE.PAS</code></td>
+<td>Own a Record and pass its address as <code>@item</code>.</td>
+<td>Returns the current provider result.</td>
+<td>Build <code>$02 00D1</code></td>
+</tr>
+<tr>
+<td><code>FIELDALT.PAS</code></td>
+<td>Call with a second, independent Record.</td>
+<td><code>$7789</code> with <code>PROJECT.PAS</code>.</td>
+<td>Build <code>$02 00D1</code></td>
+</tr>
+<tr>
+<td><code>PROJECT.PAS</code></td>
+<td>Read a word field with <code>.loadref p^.data</code>.</td>
+<td><code>$4321</code> initially and <code>$5678</code> after <code>WORDSET.PAS</code>.</td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>WORDSET.PAS</code></td>
+<td>Write and reread a word field.</td>
+<td><code>$5678</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>BYTESET.PAS</code></td>
+<td>Write the adjacent byte field and return it as a word.</td>
+<td><code>$00A5</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>FORWARD.PAS</code></td>
+<td>Use <code>.call FieldOwn.Refer, p^.data</code>.</td>
+<td><code>$5678</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>PREPARED.PAS</code></td>
+<td>Use <code>.prepref p^.data</code> and <code>.callprep FieldOwn.Refer</code>.</td>
+<td><code>$5678</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>LOCALVAR.PAS</code></td>
+<td>Pass the same field to a private Assembly routine with a <code>var</code> parameter.</td>
+<td><code>$5678</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>FIELDNIL.PAS</code></td>
+<td>Supply nil to the provider that dereferences its input.</td>
+<td>Run <code>$17</code></td>
+<td>Build <code>$02 0070</code></td>
+</tr>
+<tr>
+<td><code>PENDING.PAS</code></td>
+<td>Attempt a write after a nil dereference.</td>
+<td>Run <code>$17</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>UNKNOWN.PAS</code></td>
+<td>Ask for a field named <code>unknown</code>.</td>
+<td>Build <code>$02 00AF</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+<tr>
+<td><code>WHOLE.PAS</code></td>
+<td>Ask <code>.loadref</code> to put a complete Record into scalar result registers.</td>
+<td>Build <code>$02 00A7</code></td>
+<td>Build <code>$02 0058</code></td>
+</tr>
+</tbody></table>
+<p>Try the last two Build failures after reinstalling <code>PROJECT.PAS</code> in standalone. After either rejection, select <code>FieldUse</code> and run for <code>$5678</code> again. <strong>Ctrl-G</strong> takes you to the Build diagnostic when you want to inspect the rejected operand.</p>
+<h2 id="lend-an-owned-child-to-pascal">Lend an owned child to Pascal</h2>
+<p>Start a fresh session with the demo on standalone or the current build on either launcher. Build <strong><code>CHILDOWN.PAS</code></strong>, <strong><code>CHILDASM.PAS</code></strong>, and <strong><code>CHILDUSE.PAS</code></strong>. <code>ChildOwn</code> declares a public <code>Child</code> and a <code>Parent</code> that contains it. <code>ChildAsm</code> owns a <code>Parent</code>. <code>ChildUse</code> calls the Assembly export and gives <code>$1234</code> with the original provider.</p>
+<p>Build <strong><code>CHILDALS.PAS</code></strong>. It still publishes <code>ChildAsm</code>. Select <code>ChildUse</code>, press <strong>F6</strong>, then <strong>F3</strong> for <strong><code>$6319</code></strong>. The <code>external ChildOwn.Read</code> declaration gives the assembler a local name and typed signature. The call queues the address of the whole child and invokes that alias.</p>
+<pre><code class="language-asm">    .prepref @item.inside
+    .callprep Read
+    .return
+</code></pre>
+<p>Here <code>@item.inside</code> supplies a checked handle into the parent. The Pascal callee reads the word from the child using its own declared type. The other forms below are useful for studying Build diagnostics on these disks. In particular, the two out-of-bounds variants stop at Build here. The child-address development probe checks Run <code>$16</code> for those forms when they compile.</p>
+<p>In a fresh three-unit ReadyOS session on the tested source build, <code>CHILDPRE.PAS</code> gave <code>$06</code>. The same disk ran it for <code>$6940</code> when the three field DLLs were already registered from the packer&#39;s verification sequence. That sequence builds <code>FIELDOWN</code>, <code>FIELDASM</code>, <code>FIELDUSE</code>, then replaces <code>FieldAsm</code> with <code>WORDSET.PAS</code> and checks the <code>UNKNOWN.PAS</code> rejection before adding the child DLLs. Use <code>CHILDALS.PAS</code> for the fresh-session exercise. <a href="../build.html#verify-qualified-record-pointer-calls">Extended verifier</a></p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>What the source exercises</th>
+<th>Standalone</th>
+<th>ReadyOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CHILDOWN.PAS</code></td>
+<td>Publish the nominal child, parent, and their typed readers.</td>
+<td>Builds</td>
+<td>Builds</td>
+</tr>
+<tr>
+<td><code>CHILDASM.PAS</code></td>
+<td>Declare owned parent state and return a baseline literal.</td>
+<td><code>ChildUse</code> returns <code>$1234</code>.</td>
+<td>Build <code>$02 0093</code></td>
+</tr>
+<tr>
+<td><code>CHILDUSE.PAS</code></td>
+<td>Call the Assembly provider without arguments.</td>
+<td>Returns the current provider result.</td>
+<td>Build <code>$04 005F</code> with <code>ChildAsm</code> missing.</td>
+</tr>
+<tr>
+<td><code>CHILDAT.PAS</code></td>
+<td>Call the qualified Pascal reader directly with <code>@item.inside</code>.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 0093</code></td>
+</tr>
+<tr>
+<td><code>CHILDPRE.PAS</code></td>
+<td>Queue two child addresses before calling <code>ChildOwn.Pair</code>.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 00B7</code></td>
+</tr>
+<tr>
+<td><code>CHILDALS.PAS</code></td>
+<td>Pass one child address through a prepared call to a local external alias.</td>
+<td><code>$6319</code></td>
+<td>Build <code>$02 00C8</code></td>
+</tr>
+<tr>
+<td><code>CHILDROW.PAS</code></td>
+<td>Choose <code>@rows[#1].inside</code> with an immediate row index.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 00E0</code></td>
+</tr>
+<tr>
+<td><code>CHDYNA.PAS</code></td>
+<td>Choose <code>@rows[offset].inside</code> with a local word index initialized to 1.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 00E0</code></td>
+</tr>
+<tr>
+<td><code>CHILDIDX.PAS</code></td>
+<td>Request an immediate index outside the three rows.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 00E0</code></td>
+</tr>
+<tr>
+<td><code>CHDOUT.PAS</code></td>
+<td>Request a local word index outside the three rows.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 00E0</code></td>
+</tr>
+<tr>
+<td><code>ALIENOWN.PAS</code></td>
+<td>Publish another <code>Child</code> with the same field layout and distinct nominal identity.</td>
+<td>Builds</td>
+<td>Builds</td>
+</tr>
+<tr>
+<td><code>CHILDBAD.PAS</code></td>
+<td>Send a child from <code>AlienOwn</code> to <code>ChildOwn.Read</code>.</td>
+<td>Build <code>$02 00C5</code></td>
+<td>Build <code>$02 0093</code></td>
+</tr>
+<tr>
+<td><code>CHILDREF.PAS</code></td>
+<td>Attempt a scalar load of a whole child.</td>
+<td>Build <code>$02 00B8</code></td>
+<td>Build <code>$02 0093</code></td>
+</tr>
+<tr>
+<td><code>LOCALCH.PAS</code></td>
+<td>Borrow a private child through its own type and private reader.</td>
+<td><code>$6319</code></td>
+<td><code>$6319</code></td>
+</tr>
+<tr>
+<td><code>LOCALBAD.PAS</code></td>
+<td>Send a private child to a reader with another nominal pointee type.</td>
+<td>Build <code>$02 0167</code></td>
+<td>Build <code>$02 0167</code></td>
+</tr>
+</tbody></table>
+<h2 id="forward-a-caller-owned-borrow">Forward a caller-owned borrow</h2>
+<p>In the field lab the caller lent one Record to the provider. Here the Pascal caller lends a parent, and an Assembly routine forwards a scalar address inside that parent to a third DLL. The caller continues to own every byte.</p>
+<ol>
+<li>Start fresh with the demo on standalone or the current build on either launcher. Build <strong><code>CHILDOWN.PAS</code></strong>, <strong><code>WORDSINK.PAS</code></strong>, and <strong><code>HOPWORD.PAS</code></strong> in order. <code>HOPWORD.PAS</code> publishes <code>ChildHop</code> and uses <code>.call WordSink.Follow, @p^.inside.data</code>.</li>
+<li>Build <strong><code>PIPEUSE.PAS</code></strong>. The caller passes <code>@item</code> to <code>ChildHop.Value</code>. Press <strong>F6</strong> and <strong>F3</strong> for <strong><code>$D15E</code></strong>.</li>
+<li>Build <strong><code>HOPBAD.PAS</code></strong>. Its <code>.setptr</code> tries to keep the borrow in a pointer slot. Expect <strong><code>ERROR $02 00E6</code></strong>. Select <code>PipeUse</code> and run for <code>$D15E</code> again.</li>
+<li>Build <strong><code>NILPIPE.PAS</code></strong>. It calls the same provider with nil. Press <strong>F3</strong> for <strong><code>ERROR $17</code></strong>, then select and run <code>PipeUse</code> for the positive check again.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>What the source exercises</th>
+<th>Standalone</th>
+<th>ReadyOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WORDSINK.PAS</code></td>
+<td>Accept and dereference a scalar pointer in Pascal.</td>
+<td>Builds</td>
+<td>Builds</td>
+</tr>
+<tr>
+<td><code>HOPWORD.PAS</code></td>
+<td>Forward the address of a scalar field in the borrowed parent.</td>
+<td><code>PipeUse</code> returns <code>$D15E</code>.</td>
+<td>Build <code>$02 0062</code></td>
+</tr>
+<tr>
+<td><code>PIPEUSE.PAS</code></td>
+<td>Borrow the caller&#39;s parent with <code>@item</code>.</td>
+<td><code>$D15E</code> after <code>HOPWORD.PAS</code>. Build <code>$02 00B0</code> before the provider is registered.</td>
+<td>Build <code>$02 00B0</code> in this sequence.</td>
+</tr>
+<tr>
+<td><code>HOPBAD.PAS</code></td>
+<td>Try to keep the forwarded pointer using <code>.setptr</code>.</td>
+<td>Build <code>$02 00E6</code></td>
+<td>Build <code>$02 0062</code></td>
+</tr>
+<tr>
+<td><code>NILPIPE.PAS</code></td>
+<td>Pass nil in place of the original borrow.</td>
+<td>Run <code>$17</code> after <code>HOPWORD.PAS</code>. Build <code>$02 00B3</code> before the provider is registered.</td>
+<td>Build <code>$02 00B3</code> in this sequence.</td>
+</tr>
+<tr>
+<td><code>CHILDHOP.PAS</code></td>
+<td>Queue <code>@p^.inside</code> and forward the whole child to <code>ChildOwn.Read</code>.</td>
+<td>Build <code>$06 0000</code></td>
+<td>Build <code>$02 0062</code></td>
+</tr>
+</tbody></table>
+<h2 id="read-the-macro-used-by-the-typed-call-scanner">Read the macro used by the typed-call scanner</h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>What the source exercises</th>
+<th>Standalone</th>
+<th>ReadyOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SCAN.MAC</code></td>
+<td>Supply a macro that introduces a typed call.</td>
+<td>F2 loads the source library.</td>
+<td>F2 loads the source library.</td>
+</tr>
+</tbody></table>
+<p>Open the source with <strong>Ctrl-E</strong>. Its macro receives one argument, uses it as the target of <code>.call</code>, and supplies nil.</p>
+<pre><code class="language-asm">.macro Relay 1
+    .call \1, nil
+.endmacro
+</code></pre>
+<p>To exercise it, build <code>WORDSINK.PAS</code>, then use the following as the body of a zero-argument Assembly function returning <code>word</code>, before its <code>.endroutine</code>. The typed scanner discovers the dependency after expansion. F3 gives <strong><code>ERROR $17</code></strong> on either launcher because <code>WordSink.Follow</code> dereferences the nil argument.</p>
+<pre><code class="language-asm">    .mlib SCAN.MAC
+    .mcall Relay, WordSink.Follow
+    .return
+</code></pre>
+<p>The original demo reads the SEQ file during Build. The earlier boot-time REU demo used for these checks stages it at startup. On a cache disk with only <code>SAMPLE.MAC</code> staged, F2 can still open the <code>SCAN.MAC</code> file, and F1 reports <code>$0C</code> at <code>.mlib SCAN.MAC</code>. Adding <code>SCAN.MAC</code> to the boot archive let both current launchers build the call and report the intended Run error <code>$17</code>. For a first macro exercise with a successful result, follow <a href="../tutorial/08-assembly-tools.html#share-a-seq-macro-library">chapter 8</a>. <a href="../build.html#stage-two-macro-libraries">Package both macro libraries</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

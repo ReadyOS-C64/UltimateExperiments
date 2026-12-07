@@ -94,6 +94,16 @@ cli.add_argument("--readyos-retain-record-cache", action="store_true",
                  help="retain the overwritten Record stock pages in the ReadyOS compiler bank")
 cli.add_argument("--readyos-bankless-record-refill", action="store_true",
                  help="read only the missing Record stock pages during a warm bankless Build")
+cli.add_argument("--readyos-stock-cache", action="store_true",
+                 help="boot an app-owned cache of signed ReadyOS system-code packets")
+cli.add_argument("--standalone-stock-cache", action="store_true",
+                 help="boot a signed standalone system-code cache in REU bank two")
+cli.add_argument("--public-ordinal-stock", action="store_true",
+                 help="boot the signed public-ordinal phase workers in their own REU stock bank")
+cli.add_argument("--public-ordinal-abi", action="store_true",
+                 help="stage the experimental public ordinal DLL interface")
+cli.add_argument("--public-ordinal-names", action="store_true",
+                 help="stage the experimental compiler for qualified public ordinal names")
 cli.add_argument("--probe-stage", type=Path, help="export assembled symbols and staged sources for native probes")
 cli.add_argument("--frame-record-spans", action="store_true",
                  help="emit one checked frame span copy for a local Record assignment")
@@ -109,6 +119,8 @@ cli.add_argument("--assembly-record-value-forwarding", action="store_true",
                  help="install the checked Assembly Record frame-copy worker")
 cli.add_argument("--record-result-abi", action="store_true",
                  help="enable signed Record results, native returns and direct Assembly calls")
+cli.add_argument("--record-value-selectors", action="store_true",
+                 help="compile scalar selectors on Record value results")
 cli.add_argument("--fixed-array-run-stock", action="store_true",
                  help="pack the checked fixed-array Run companion files")
 cli.add_argument("--fixed-array-values", action="store_true",
@@ -126,6 +138,24 @@ cli.add_argument("--standalone-private-ordinals", action="store_true",
 cli.add_argument("--readyos-private-ordinals", action="store_true",
                  help="enable the checked ReadyOS private ordinal Build preview")
 args = cli.parse_args()
+ordinal_syntax = environ.get("SIGNED_RUNTIME_ORDINAL_LOOPS") == "1"
+ordinal_steps = environ.get("SIGNED_RUNTIME_ORDINAL_STEPS") == "1"
+ordinal_var = environ.get("SIGNED_RUNTIME_ORDINAL_VAR") == "1"
+if ordinal_var and not (args.public_ordinal_names and environ.get("SIGNED_RUNTIME_ORDINAL_NOMINAL") == "1"):
+    cli.error("Private checked ordinal references require the named ordinal compiler")
+if ordinal_steps and not (args.public_ordinal_names and environ.get("SIGNED_RUNTIME_ORDINAL_NOMINAL") == "1"):
+    cli.error("Checked ordinal steps require the named ordinal compiler")
+ordinal_array_domains = any(environ.get(option) == "1" for option in (
+    "SIGNED_RUNTIME_ORDINAL_ARRAYS", "SIGNED_RUNTIME_ORDINAL_ENUM_ARRAYS",
+))
+if ordinal_array_domains and not args.public_ordinal_names:
+    cli.error("ordinal array domains require the checked Parse stock from --public-ordinal-names")
+if args.public_ordinal_abi and not (args.public_ordinal_stock and args.record_aggregate_stock):
+    cli.error("--public-ordinal-abi requires --public-ordinal-stock and --record-aggregate-stock")
+if args.public_ordinal_names and not args.public_ordinal_abi:
+    cli.error("--public-ordinal-names requires --public-ordinal-abi")
+if args.record_value_selectors and not (args.record_aggregate_stock and args.record_result_abi):
+    cli.error("--record-value-selectors requires --record-aggregate-stock and --record-result-abi")
 if args.standalone_private_ordinals:
     if not args.standalone:
         cli.error("--standalone-private-ordinals only applies to standalone")
@@ -693,6 +723,11 @@ indexed_stock_seal = ${seal:04x}
     wire = pack("<H", target) + boot["pack_block"](gateway)
     if boot["check_in_place"](wire, layout["indexed_gateway_stage"], target) != gateway:
         raise ValueError("Indexed checkout changes decoded bytes")
+    if layout.get("ordinal_readyos_modal_scope"):
+        from ordinal_public_link_stock import readyos_modal_gateway_padding
+
+        wire = readyos_modal_gateway_padding(stage, layout, wire, environ.get("ACME", "acme"))
+        return stock + boot["checked_header"](wire, 256, 0)
     if args.indexed_bankless_build:
         emit_bytes = layout["indexed_gateway_emit_bytes"]
         emit_offset = layout["indexed_gateway_emit_offset"]
@@ -1418,12 +1453,19 @@ def assemble_value_stock(stage, boot):
     worker.write_text('!source "layout.sym"\n!source "native-asm-bounded.asm"\n')
     assemble_graph_file(stage, worker.name, worker.with_suffix(".bin"))
     code = worker.with_suffix(".bin").read_bytes()
-    wire = pack("<H", layout["asm_bounded_worker_ram"]) + boot["pack_block"](code)
-    if boot["check_in_place"](wire, layout["asm_bounded_stock_stage"],
-                              layout["asm_bounded_worker_ram"]) != code:
-        raise ValueError("Assembly bounded worker changes during packing")
-    tail_bytes = layout["asm_bounded_stock_end"] - layout["asm_bounded_stock_stage"]
-    tail = boot["checked_header"](wire, tail_bytes, 0)
+    if ("asm_banked_constant_lookup" in layout
+            and layout["asm_bounded_worker_ram"] + len(code) > layout["asm_constant_lookup_ram"]):
+        raise ValueError("Assembly bounded worker overlaps constant lookup")
+    if "stock_cache_enabled" in layout:
+        tail_bytes = layout["asm_bounded_stock_end"] - layout["asm_bounded_worker_ram"]
+        tail = boot["checked_header"](code, tail_bytes, 0)
+    else:
+        wire = pack("<H", layout["asm_bounded_worker_ram"]) + boot["pack_block"](code)
+        if boot["check_in_place"](wire, layout["asm_bounded_stock_stage"],
+                                  layout["asm_bounded_worker_ram"]) != code:
+            raise ValueError("Assembly bounded worker changes during packing")
+        tail_bytes = layout["asm_bounded_stock_end"] - layout["asm_bounded_stock_stage"]
+        tail = boot["checked_header"](wire, tail_bytes, 0)
     installer.write_text('!source "layout.sym"\n'
                          f'asm_bounded_stock_seal = ${int.from_bytes(tail[-2:], "little"):04x}\n'
                          '!source "asm-bounded-stock-unpack.asm"\n')
@@ -1453,10 +1495,21 @@ def assemble_with_graph_stock(stage, readyos):
         copyfile(experiment / name, stage / name)
     if macro_spill:
         macro_spill["configure"](stage)
+        if args.readyos_stock_cache:
+            configure_readyos_encoder_loan(stage)
+    if args.readyos_stock_cache or args.standalone_stock_cache:
+        configure_cached_macro_libraries(stage / "src")
+        configure_assembly_opcode_lookup(stage / "src")
+        configure_assembly_source_reader(stage / "src")
+        configure_assembly_line_scan(stage / "src")
+    if args.readyos_stock_cache or args.standalone_stock_cache:
+        configure_plain_assembly(stage, readyos)
     if args.readyos_private_ordinals:
         from ordinal_private_emit_transport import configure_readyos_suffix
 
         configure_readyos_suffix(stage)
+    if args.readyos_stock_cache:
+        configure_readyos_decoded_phases(stage)
     seal = stage / "src" / "asmgraphseal.asm"
     features = "asm_graph_warm_cache = 1\n" if args.graph_cache else ""
     if args.graph_qualify:
@@ -1512,6 +1565,1055 @@ def assemble_with_graph_stock(stage, readyos):
         if assemble_value_stock(stage, boot) != (value_packet, value_tail):
             raise ValueError("Installing the graph and value seals changed the value stock")
         (output / "asm-value-stock.bin").write_bytes(value_packet + value_tail)
+
+
+def write_stock_cache_layout(stage, profile, *, public_ordinals=False, named_ordinals=False,
+                             ordinal_gateway=False, ordinal_syntax=False, record_selectors=False):
+    from stock_cache import write_layout
+
+    source = stage / "src"
+    write_layout(profile, source / "stock-cache-layout.asm", ordinal_archives=public_ordinals,
+                 named_ordinals=named_ordinals, ordinal_gateway=ordinal_gateway,
+                 ordinal_syntax=ordinal_syntax, record_selectors=record_selectors)
+    main = source / "main.asm"
+    main.write_text('!source "src/stock-cache-layout.asm"\n' + main.read_text())
+    return source
+
+
+def configure_cached_macro_libraries(source):
+    loader = source / "asmmacrolibrary.asm"
+    body = loader.read_text()
+    start = body.index("macro_library_read_page:\n")
+    end = body.index("!zone macro_library_open\n", start)
+    body = body[:start] + "macro_library_read_page:\n    +read_cached_macro_page\n\n" + body[end:]
+    start = body.index(".open:\n", body.index("!zone macro_library_open\n"))
+    loader.write_text('!source "src/macrolibcache.asm"\n' + body[:start]
+                      + ".open:\n    +open_cached_macro\n")
+
+
+def configure_assembly_opcode_lookup(source):
+    encoder = source / "asmencode.asm"
+    body = encoder.read_text()
+    scan = """    lda #<asm_modes
+    sta .row+1
+    lda #>asm_modes
+    sta .row+2
+.loop:
+    ldy #0
+    jsr .row
+    beq .syntax
+    tax
+    ldy #3
+.compare:
+    jsr .row
+    cmp asm_name-1,y
+    bne .advance
+    dey
+    bne .compare
+    ldy #0
+    sty asm_opcode_bias+1
+"""
+    indexed_scan = """    ; The encoder does not keep a live pointer in aux while scanning rows.
+    jsr asm_opcode_group
+    sta aux+1
+    bne .loop
+.advance:
+    txa
+    asl
+    bcc .counted
+    lda #0                      ; compact row is four bytes, including carry
+.counted:
+    adc #3
+    adc aux
+    sta aux
+    bcc .loop
+    inc aux+1
+.loop:
+    ldy #0
+    lda (aux),y
+    beq .syntax
+    tax
+    ldy #2
+.compare:
+    lda (aux),y
+    cmp asm_name,y
+    bne .advance
+    dey
+    bne .compare
+    sty asm_opcode_bias+1
+    lda aux
+    sta .row+1
+    lda aux+1
+    sta .row+2
+"""
+    advance = """.advance:
+    txa
+    bmi .family
+    asl
+    clc
+    adc #4
+    bcc .next_row
+.family:
+    lda #5
+    clc
+.next_row:
+    adc .row+1
+    sta .row+1
+    bcc +
+    inc .row+2
++   jmp .loop
+"""
+    lookup = ".lookup:\n    jsr asm_before_code\n"
+    assert body.count(lookup + scan) == body.count(advance) == 1
+    begin = body.index(".label:\n", body.index("!zone asm_statement\n"))
+    end = body.index(advance, begin)
+    label = body[begin:end]
+    body = body[:begin] + body[end:]
+    body = body.replace(lookup + scan, label + lookup + indexed_scan)
+    body = body.replace("    bne +\n    jmp .label\n+   cpx #3\n",
+                        "    beq .label\n    cpx #3\n")
+    body = body.replace("    ldy #4\n    jsr .row\n    cpx #$80\n",
+                        "    ldy #3\n    lda (aux),y\n    cpx #$80\n")
+    encoder.write_text(body.replace(advance, ""))
+    configure_opcode_directory(source / "asmopcodes.asm")
+    main = source / "main.asm"
+    layout = main.read_text()
+    if "asm_opcode_token_bytes = $2a7\n" in layout:
+        layout = layout.replace("asm_opcode_token_bytes = $2a7\n",
+                                "asm_opcode_token_bytes = $2ad\n")
+    else:
+        assert layout.count("asm_opcode_token_bytes = $28a+hosted\n") == 1
+        layout = layout.replace("asm_opcode_token_bytes = $28a+hosted\n",
+                                "asm_opcode_token_bytes = $292+hosted\n")
+    main.write_text(layout)
+
+
+def configure_opcode_directory(opcodes):
+    body = opcodes.read_text()
+    source = body.index("asm_modes:\n") + len("asm_modes:\n")
+    end = body.index("    !byte 0\n", source) + len("    !byte 0\n")
+    rows = {}
+    for line in body[source:end].splitlines()[:-1]:
+        match = re.fullmatch(r'    !byte (.+?) : !text "([a-z]{3})" : !byte (.+)', line)
+        if match is None:
+            raise ValueError(f"Unexpected opcode table row: {line}")
+        count, name, operands = match.groups()
+        rows.setdefault(name[0], []).append((count, name[1:], operands))
+
+    table = ["asm_empty_group: !byte 0"]
+    starts = []
+    offset = 1
+    empty_label, empty_offset = "asm_empty_group", 0
+    second_page = ord('z') + 1
+    # asm_read_name admits ASCII a-z and underscore as first characters.
+    # Every missing initial uses the nearest preceding group's terminator.
+    for code in range(ord('_'), ord('z') + 1):
+        letter = chr(code)
+        if letter in rows:
+            label = f"asm_group_{letter}"
+            start_offset = offset
+            table.append(label + ":")
+            for count, suffix, operands in rows[letter]:
+                table.append(f'    !byte {count} : !text "{suffix}" : !byte {operands}')
+                offset += 4 if count.startswith("$80|") else 3 + 2 * int(count)
+            empty_label, empty_offset = label + "_end", offset
+            table.append(empty_label + ": !byte 0")
+            offset += 1
+        else:
+            label, start_offset = empty_label, empty_offset
+        if start_offset >= 256:
+            second_page = min(second_page, code)
+        starts.append(label)
+    if offset > 512:
+        raise ValueError("Opcode groups exceed two pages")
+    table.append("asm_group_offsets:")
+    table.append("    !byte " + ",".join("<" + name for name in starts))
+    table.append(f"asm_group_second_page = {second_page}")
+    table.append('!if <asm_modes <> 0 { !error "Opcode groups need a page-aligned start" }')
+
+    body = body[:source] + "\n".join(table) + "\n" + body[end:]
+    body = body.replace("start at index four", "start at index three")
+    body = body.replace("asm_family_modes-3", "asm_family_modes-2")
+    body = body.replace("asm_family_store-3", "asm_family_store-2")
+    body = body.replace("    ldy #3\n    jsr asm_mode_row", "    ldy #2\n    jsr asm_mode_row")
+    body = body.replace("    ldy #4\n.mode:", "    ldy #3\n.mode:")
+    opcodes.write_text(body + """
+; Select a known first-letter group and return its page. Missing letters
+; resolve to a group terminator and follow the normal syntax diagnostic.
+asm_opcode_group:
+    ldx asm_name
+    lda asm_group_offsets-'_',x
+    sta aux
+    lda #>asm_modes
+    cpx #asm_group_second_page
+    adc #0
+    rts
+""")
+
+
+def configure_assembly_source_reader(source):
+    encoder = source / "asmencode.asm"
+    body = encoder.read_text()
+    end_check = """asm_read:
+    ldy asm_cursor
+    cpy asm_end
+    lda asm_cursor+1
+    sbc asm_end+1
+    bcs .end
+    lda asm_cursor+1
+    cmp asm_page
+"""
+    assert body.count(end_check) == 1
+    body = body.replace(end_check, """asm_read:
+    ldy asm_cursor
+    lda asm_cursor+1
+    cmp asm_end+1
+    bcc .check_page
+    bne .end
+    cpy asm_end
+    bcs .end
+.check_page:
+    cmp asm_page
+""")
+    space = "asm_space:\n    jsr asm_read\n"
+    assert body.count(space) == 1
+    body = body.replace(space, space + "asm_space_at_byte:\n")
+    opening = "asm_body:\n    jsr asm_space\n"
+    endings = (".newline:\n    jsr asm_step\n    bne asm_body\n.done:\n",
+               ".newline:\n    jsr asm_step\n    jmp asm_body\n.done:\n")
+    closing, = (ending for ending in endings if ending in body)
+    assert body.count(opening) == body.count(closing) == 1
+    body = body.replace(opening, opening + ".line:\n")
+    body = body.replace(closing, """.newline:
+    jsr asm_step
+    jsr asm_space_at_byte
+    bne .line
+.done:
+""")
+    statement = "    jsr asm_read_name\n    ldx asm_name_length\n"
+    assert body.count(statement) >= 1
+    body = body.replace(statement, statement.replace("asm_read_name", "asm_read_name_at_byte"), 1)
+    encoder.write_text(body)
+
+    names = source / "asmsymbols.asm"
+    body = names.read_text()
+    entry = "asm_read_name:\n    ldx #0\n    jsr asm_read\n"
+    assert body.count(entry) == 1
+    names.write_text(body.replace(entry, """asm_read_name:
+    jsr asm_read
+asm_read_name_at_byte:
+    ldx #0
+"""))
+
+
+def configure_assembly_line_scan(source):
+    graph = source / "asmreach.asm"
+    body = graph.read_text()
+    position = ".position:\n    ldx #1\n"
+    assert body.count(position) == 1
+    graph.write_text(body.replace(position, """.position:
+    ldx macro_body
+    lda body_types,x
+    beq +
+    jsr macro_graph_skip_mnemonic
+    bcc .line
++   ldx #1
+"""))
+
+    macro = source / "asmmacro.asm"
+    body = macro.read_text()
+    start = body.index("macro_skip_line:\n")
+    tail = "\n.done:\n    rts\n"
+    end = body.index(tail, start) + len(tail)
+    body = body[:start] + "macro_skip_line:\n    jmp macro_skip_mapped_line\n" + body[end:]
+    original = ".copy:\n    jsr macro_read\n    beq .line_done\n"
+    assert body.count(original) == 1
+    macro.write_text(body.replace(original, original.replace("macro_read", "macro_copy_run")))
+    # The mapped physical page changes only at a normal source checkout.
+    control = source / "asmmacrocontrol.asm"
+    body = control.read_text()
+    page_route = "    sta .read+2\n.read:\nmacro_source_operand_page"
+    assert body.count(page_route) == 1
+    body = body.replace(page_route, "    sta macro_skip_page+2\n"
+                        "    sta macro_graph_peek+2\n"
+                        "    sta macro_graph_separator+2\n" + page_route)
+    control.write_text(body + """
+!zone macro_skip_mapped_line
+macro_skip_mapped_line:
+.page:
+    jsr macro_read
+    beq .end
+.next:
+macro_skip_mapped_byte:
+    cmp #13
+    beq .newline
+    cmp #10
+    beq .newline
+    iny
+    beq .crossed_page
+    cpy macro_end
+    beq .check_end
+macro_skip_page:
+    lda source,y
+    bne .next
+    sty macro_input
+.end:
+    rts
+.check_end:
+    lda macro_input+1
+    cmp macro_end+1
+    bne macro_skip_page
+    sty macro_input
+    lda #0
+    rts
+.crossed_page:
+    sty macro_input
+    inc macro_input+1
+    jmp .page
+.newline:
+    sty macro_input
+    jmp macro_step
+
+; The graph only needs labels and directives. Skip a three-letter token
+; followed by a normal separator in a code body. The encoder still
+; validates the mnemonic and operands. Leave all other forms to the graph.
+!zone macro_graph_skip_mnemonic
+macro_graph_skip_mnemonic:
+    cpy #$fd
+    bcs .fallback
+    tya
+    clc
+    adc #3
+    cmp macro_end
+    bcc .letters
+    lda macro_input+1
+    cmp macro_end+1
+    beq .fallback
+.letters:
+    ldx #3
+.letter:
+macro_graph_peek:
+    lda source,y
+    ora #$20
+    cmp #'a'
+    bcc .fallback
+    cmp #'z'+1
+    bcs .fallback
+    iny
+    dex
+    bne .letter
+macro_graph_separator:
+    lda source,y
+    cmp #' '
+    beq .skip
+    cmp #9
+    beq .skip
+    cmp #13
+    beq .skip
+    cmp #10
+    beq .skip
+    cmp #';'
+    bne .fallback
+.skip:
+    jsr macro_skip_mapped_byte
+    clc
+    rts
+.fallback:
+    sec
+    rts
+; The packed loan uses the ordinary reader. The raw stock can redirect
+; this entry to the extra mapped copier at the end of its image.
+macro_copy_run:
+    jmp macro_read
+""")
+    copyfile(experiment / "asm-mapped-copy.asm", source / "asm-mapped-copy.asm")
+    main = source / "main.asm"
+    body = main.read_text()
+    inclusion = '    !source "src/asmreach.asm"\n'
+    assert body.count(inclusion) == 1
+    main.write_text(body.replace(inclusion, inclusion + '    !source "src/asm-mapped-copy.asm"\n'))
+
+
+def configure_cached_assembly_constants(source, hosted):
+    with (source / "stock-cache-layout.asm").open("a") as layout:
+        layout.write("asm_constant_lookup_wire = asm_owned_ram+$1b0\n")
+        if hosted:
+            layout.write("asm_banked_constant_lookup = 1\nasm_constant_lookup_ram = $fbc0\n"
+                         "asm_constant_lookup_gate = asm_macro_map_ram-8\n")
+        else:
+            layout.write("asm_constant_lookup_ram = asm_opcode_ram+$318\n")
+    symbols = source / "asmsymbols.asm"
+    body = symbols.read_text()
+    original = "    jsr lookup_constant\n    bcs asm_label_value\n"
+    assert body.count(original) == 1
+    if hosted:
+        start = body.index("    ldx #7\n.copy:\n", body.index("asm_constant:\n"))
+        end = body.index(original, start) + len(original)
+        body = body[:start] + """    php
+    sei
+    jsr asm_constant_lookup_gate
+    pla
+    and #4
+    bne +
+    cli
++   bcs asm_label_value
+""" + body[end:]
+    else:
+        body = body.replace(original, "    jsr asm_constant_lookup_ram\n    bcs asm_label_value\n")
+    symbols.write_text(body)
+
+
+def configure_readyos_decoded_phases(stage):
+    source = stage / "src"
+    resident = source / "resident.asm"
+    body = resident.read_text()
+    packed_tail = """    cpx #phase_emit
+    bne +
+    ldx #dispatch_emit_tail
+    jsr stage_gateway_emit_tail
+    ldx #phase_emit
++   jsr overlay_descriptor
+"""
+    phase_dispatch = """    cpx #phase_parse
+    beq .stock
+    cpx #phase_emit
+    bne +
+.stock:
+    jmp load_admitted_compiler_phase
++   jsr overlay_descriptor
+"""
+    assert body.count(packed_tail) == 1
+    body = body.replace(packed_tail, phase_dispatch)
+    descriptor = """    sta dma_reu+2
+    lda #0
+    sta dma_reu
+    sta dma_c64
+    lda .cache_pages,x
+"""
+    assert body.count(descriptor) == 1
+    body = body.replace(descriptor, "overlay_cache_descriptor_bank:\n" + descriptor)
+    body = body.replace(">edit_cache_reu,>parse_cache_reu,>emit_cache_reu",
+                        ">edit_cache_reu,stock_rppraw_page,stock_rperaw_page")
+    start = body.index("; This fragment was saved with the gateway")
+    end = body.index("managed_run_demands:", start)
+    resident.write_text(body[:start] + """; Parse and Emit checkout preserves the same window and phase handoffs.
+load_admitted_compiler_phase:
+    lda stock_cache_bank
+    jsr overlay_cache_descriptor_bank
+    jmp load_window
+    !fill 14-(*-load_admitted_compiler_phase),0
+""" + body[end:])
+
+    # Keep the fixed seed offsets and check all generated suffixes.
+    # The main Parse and Emit images come from the decoded boot archive.
+    packer = stage / "tools/pack_boot.py"
+    text = packer.read_text()
+    placement = '        placements[symbols[f"phase_{name}"]] = stage, len(phases), len(tokens)'
+    assert text.count(placement) == 1
+    assemble_phase = "        tokens, stage = pack_phase(name, [(window, data[begin:end])])"
+    assert text.count(assemble_phase) == 1
+    text = text.replace(assemble_phase, """        if name == "edit":
+            tokens, stage = pack_phase(name, [(window, data[begin:end])])
+        else:
+            tokens = struct.pack("<H", window) + pack_block(data[begin:end])
+            stage = symbols[f"{name}_packed_end"] - len(tokens)""")
+    packed_suffix = '        if name == "emit" and symbols.get("emit_tail_bytes"):\n'
+    assert text.count(packed_suffix) == 1
+    text = text.replace(packed_suffix, """        if name == "emit" and symbols.get("ordinal_readyos_modal_scope"):
+            # Keep the fixed snapshot fragment. The modal gateway occupies
+            # the old indexed suffix slot and Emit comes from decoded stock.
+            emit_tail = tokens[-symbols["emit_tail_bytes"]:]
+        elif name == "emit" and symbols.get("emit_tail_bytes"):
+""")
+    packer.write_text(text.replace(placement, """        if name in ("parse", "emit"):
+            tokens = b""
+""" + placement))
+
+
+
+def configure_readyos_encoder_loan(stage):
+    # The checked graph prepares the gate before returning its pages.
+    # The macro map's idle Pascal key loan remains available during Emit.
+    source = stage / "src"
+    graph = source / "asmgraphstock.asm"
+    body = graph.read_text()
+    anchor = "    jsr macro_graph_commit\n"
+    assert body.count(anchor) == 1
+    graph.write_text(body.replace(anchor, "    jsr stage_readyos_asm_encoder\n") + """
+stage_readyos_asm_encoder = asm_graph_end+$60
+""")
+
+    packet = stage / "graph-stock.asm"
+    body = packet.read_text()
+    anchor = "    !fill macro_graph_commit-*,0\n"
+    assert body.count(anchor) == 1
+    packet.write_text(body.replace(anchor, """    !fill stage_readyos_asm_encoder-*,0
+    !source "readyos-raw-encoder.asm"
+""" + anchor))
+    copyfile(experiment / "readyos-raw-encoder.asm", stage / "readyos-raw-encoder.asm")
+    copyfile(experiment / "readyos-encoder-reader.asm", source / "readyos-encoder-reader.asm")
+
+    callers = source / "publicarraycallers.asm"
+    body = callers.read_text()
+    anchor = ".load_encoder:\n    ldx #1\n    jmp load_asm_seed\n"
+    assert body.count(anchor) == 1
+    callers.write_text(body.replace(anchor, anchor.replace("jmp load_asm_seed", "jmp load_readyos_asm_encoder")))
+
+
+
+def configure_plain_assembly(stage, readyos):
+    source = stage / "src"
+    copyfile(experiment / "asm-plain-preflight.asm", source / "asm-plain-preflight.asm")
+    bridge = source / "asmmacrobridge.asm"
+    body = bridge.read_text()
+    preload = "    ldx #0\n    jsr load_asm_seed\n" if readyos else "asm_macro_prepass:\n"
+    assert body.count(preload) == 1
+    admission = ("    jmp asm_try_plain\nasm_full_prepass:\n" if readyos else
+                 "    jsr asm_try_plain\n    bcs +\n    rts\n+\n")
+    bridge.write_text(body.replace(preload, preload + admission))
+
+    main = source / "main.asm"
+    body = main.read_text()
+    if readyos:
+        # ReadyOS already replaces the packed Parse/Emit streams with
+        # boot-admitted images, leaving space in the main REU seed.
+        source_budget = re.search(r"(?m)^asm_opcode_token_bytes = (.+)$", body)
+        assert source_budget is not None
+        body = body.replace(source_budget[0], "asm_opcode_token_bytes = $490", 1)
+        body = body.replace("asm_opcode_packed_ram = compiler_key_ram-asm_opcode_token_bytes",
+                            "asm_opcode_packed_ram = asm_opcode_ram")
+        body += """
+asm_try_plain = asm_macro_map_ram
+load_readyos_asm_encoder = asm_macro_map_ram+$120
+!if asm_opcode_ram+asm_opcode_token_bytes > string_assignment_delimiter {
+    !error "plain Assembly checkout exceeds the native map loan"
+}
+"""
+    else:
+        body += """
+asm_try_plain = asm_constant_lookup_ram
+asm_opcode_checkout_bytes = compiler_key_ram-asm_opcode_ram-2
+!if asm_opcode_checkout_bytes+2 > stock_rpaops_pages*$100 {
+    !error "decoded Assembly opcode stock exceeds its REU packet"
+}
+"""
+    main.write_text(body)
+
+
+def configure_decoded_assembly_stock(stage):
+    source = stage / "src"
+    emit = source / "asmemit.asm"
+    body = emit.read_text()
+    if args.standalone_stock_cache:
+        bank = "    cpx #1\n    bcc +\n    lda #1\n+\n"
+        assert body.count(bank) == 1
+        body = body.replace(bank, """    cpx #2
+    bcc .stock
+    cpx #4
+    beq .stock
+    lda #1
+    bne .bank
+.stock:
+    lda #2                 ; standalone startup always reserves bank 2
+.bank:
+""")
+        first = body.index(".targets_lo:")
+        table = body[first:]
+        table = table.replace("asm_opcode_packed_ram", "asm_opcode_ram")
+        table = table.replace("asm_opcode_reu", "(stock_rpaops_page*$100)")
+        table = table.replace("asm_opcode_token_bytes", "(asm_opcode_checkout_bytes+2)")
+        table = table.replace("asm_encoder_packed_ram", "asm_encoder_ram")
+        table = table.replace("asm_encoder_reu", "(stock_rpaenc_page*$100)")
+        table = table.replace("asm_encoder_token_bytes", "(asm_encoder_size+2)")
+        table = table.replace("asm_macro_packed_ram", "asm_macro_ram")
+        table = table.replace("<asm_macro_reu,", "<asm_prewarm_macro_reu,")
+        table = table.replace(">asm_macro_reu,", ">asm_prewarm_macro_reu,")
+        table = table.replace("asm_macro_token_bytes", "(asm_macro_size+2)")
+        body = body[:first] + table
+    checked = "    jsr verify_asm_seed\n    bne asm_tool_unavailable\n    jmp unpack_staged_block\n"
+    assert body.count(checked) == 1
+    verify = """    jsr verify_asm_seed
+    bne asm_tool_unavailable
+!if hosted = 0 {
+    cpx #2
+    bcc .ready
+    cpx #4
+    beq .ready
+} else {
+    cpx #0
+    beq .ready
+}
+    cpx #asm_seed_macro_control
+    beq .control
+    jmp unpack_staged_block
+.control:
+    jmp asm_raw_control_gate
+.ready:
+    rts
+"""
+    emit.write_text(body.replace(checked, verify))
+    main = source / "main.asm"
+    layout = main.read_text()
+    if args.standalone_stock_cache:
+        layout += """
+asm_prewarm_macro_pages = 7
+asm_prewarm_macro_reu = (stock_rpaops_page+stock_rpaops_pages)*$100
+asm_prewarm_scratch_reu = $f800
+!if asm_macro_size+2 > asm_prewarm_macro_pages*$100 {
+    !error "decoded macro exceeds its prewarm REU extent"
+}
+"""
+    main.write_text(layout + """
+!if <asm_encoder_ram { !error "decoded encoder must start at a page boundary" }
+!if asm_encoder_ram+asm_encoder_size+2 > emitter_imports {
+    !error "decoded encoder seal overlaps live imports"
+}
+!if asm_encoder_size+2 > stock_rpaenc_pages*$100 {
+    !error "decoded encoder exceeds its REU stock packet"
+}
+
+asm_raw_control_gate_bytes = 50
+asm_raw_control_gate = asm_macro_control_packed_ram+asm_macro_control_token_bytes-asm_raw_control_gate_bytes
+!if asm_raw_control_gate < asm_macro_control_ram+asm_macro_control_size+2 {
+    !error "macro control DMA overwrites its own gate"
+}
+!if asm_macro_control_size+2 > stock_rpamct_pages*$100 {
+    !error "decoded macro control exceeds its boot stock"
+}
+!if hosted {
+    !if (stock_rpamct_page-1)*$100 < emit_cache_reu | (stock_rpamct_page+stock_rpamct_pages)*$100 > edit_cache_reu-$100 {
+        !error "decoded Assembly archive overlaps ReadyOS work-bank helpers"
+    }
+}
+""")
+
+    packer = stage / "tools/pack_boot.py"
+    body = packer.read_text()
+    packed = '    control, _ = pack_phase("asm_macro_control", ['
+    start = body.index(packed)
+    end = body.index("], fixed=True)", start) + len("], fixed=True)")
+    stage_target = '(symbols["asm_macro_control_ram"], macro_control)'
+    assert body[start:end].count(stage_target) == 1
+    body = body[:start] + """
+    mapped_tail = symbols["macro_copy_mapped_run"] - symbols["asm_macro_control_ram"]
+    packed_control = macro_control[:mapped_tail]
+""" + body[start:end].replace(stage_target, stage_target.replace("macro_control)", "packed_control)")) + """
+    gate = (Path(__file__).resolve().parent.parent / "asm-raw-control-gate.bin").read_bytes()
+    _, used = unpack_stream_block(control, 2)
+    if len(gate) != symbols["asm_raw_control_gate_bytes"] or used > len(control)-len(gate):
+        raise ValueError("Macro control gate overlaps packed data")
+    control = control[:-len(gate)] + gate
+    raw_control = bytearray(macro_control)
+    entry = symbols["macro_copy_run"] - symbols["asm_macro_control_ram"]
+    if raw_control[entry:entry+3] != b"\\x4c" + struct.pack("<H", symbols["macro_read"]):
+        raise ValueError("Mapped copy entry is missing from macro control")
+    raw_control[entry+1:entry+3] = struct.pack("<H", symbols["macro_copy_mapped_run"])
+    write_decoded_assembly_stock("control", raw_control, control, symbols["stock_rpamct_pages"])""" + body[end:]
+    encoder = '    assembly, _ = pack_phase("asm_encoder", [(symbols["asm_encoder_ram"], data[asm_start:asm_end])], fixed=True)\n'
+    assert body.count(encoder) == 1
+    body = body.replace(encoder, encoder + """
+    write_decoded_assembly_stock("encoder", data[asm_start:asm_end], assembly,
+                                 symbols["stock_rpaenc_pages"])
+""")
+    opcode = '    opcode, _ = pack_phase("asm_opcode", [(symbols["asm_opcode_ram"], data[asm_end:opcode_end])], fixed=True)\n'
+    assert body.count(opcode) == 1
+    image = """
+    plain = (Path(__file__).resolve().parent.parent / "asm-plain-preflight.bin").read_bytes()
+    base = data[asm_end:opcode_end]
+    offset = symbols["asm_try_plain"] - symbols["asm_opcode_ram"]
+    if len(base) > offset:
+        raise ValueError("Assembly preflight overlaps the opcode worker")
+    plain_opcodes = base.ljust(offset, b"\\0") + plain
+"""
+    if args.readyos_stock_cache:
+        body = body.replace(opcode, image + """
+    size = symbols["asm_opcode_token_bytes"]
+    if len(plain_opcodes) > size:
+        raise ValueError("Decoded Assembly opcodes exceed the ReadyOS seed")
+    opcode = plain_opcodes.ljust(size, b"\\0")
+""")
+    if args.standalone_stock_cache:
+        body = body.replace(opcode, image + opcode + """
+    size = symbols["asm_opcode_checkout_bytes"]
+    if len(plain_opcodes) > size:
+        raise ValueError("Assembly preflight crosses the standalone compiler keys")
+    write_decoded_assembly_stock("opcode", plain_opcodes.ljust(size, b"\\0"), opcode,
+                                 symbols["stock_rpaops_pages"])
+""")
+        macro = '    macro, _ = pack_phase("asm_macro", [(symbols["asm_macro_ram"], data[record_end:macro_end])],'
+        start = body.index(macro)
+        # Find this packed block's closing line, independent of its line wrapping.
+        end = body.index("fixed=True)", start) + len("fixed=True)")
+        body = body[:end] + """
+    # Keep the compressed seed's normal decoder and put the raw seal in
+    # its unused tail. Both representations now have the same zero sums.
+    _, used = unpack_stream_block(macro, 2)
+    if used > len(macro)-4:
+        raise ValueError("Macro prewarm seal exceeds packed padding")
+    image = data[record_end:macro_end]
+    raw_seal = checked_header(image, len(image)+2, -(len(image)+2) & 255)[-2:]
+    macro = checked_header(macro[:-4] + raw_seal, len(macro), -len(macro) & 255)
+""" + body[end:]
+    start = body.index("def pack_main_seed(")
+    body = body[:start] + """def write_decoded_assembly_stock(name, image, packed, pages):
+    # The existing guard has one checksum per worker. The decoded form
+    # carries two balancing bytes so it can use the same linked guard.
+    expected_low, expected_high = rolling_sum(packed, -len(packed) & 255)
+    salt = -(len(image) + 2) & 255
+    low, high = rolling_sum(image, salt)
+    balance = (expected_high - high - low - expected_low) & 255
+    decoded = image + bytes((balance, (expected_low - low - balance) & 255))
+    capacity = pages * 256
+    if len(decoded) > capacity:
+        raise ValueError(f"Decoded Assembly {name} exceeds its stock packet")
+    if rolling_sum(decoded, salt) != (expected_low, expected_high):
+        raise ValueError(f"Decoded Assembly {name} does not match its linked seal")
+    stock = Path(__file__).resolve().parent.parent / f"asm-raw-{name}.bin"
+    stock.write_bytes(decoded.ljust(capacity, b"\\0"))
+
+
+""" + body[start:]
+    packer.write_text(body)
+
+
+def configure_readyos_nested_record_checkout(source):
+    path = source / "loadnestedrecord.asm"
+    body = path.read_text()
+    start = body.index("    lda nested_record_cached\n")
+    end = body.index("    ldx #parse_gate_save-parse_record_dma\n", start)
+    body = body[:start] + """    jsr load_nested_record_file
+    bcs .discard
+    jsr check_nested_record_stock
+    bcs .discard
+""" + body[end:]
+    start = body.index("    lsr nested_record_cached\n")
+    end = body.index("nested_record_transfer:\n", start)
+    body = body[:start] + """select_implicit_record_tool:
+    ldx #>record_implicit_ram
+    ldy #record_implicit_pages
+    bne nested_record_select
+
+""" + body[end:]
+    body = body.replace("    ldx #>nested_record_ram\n.pages:\n", "    ldx #>nested_record_ram\n", 1)
+
+    body = body.replace("    lda #0\n    jsr stage_record_pages\n", "    jsr stage_record_pages\n", 1)
+    start = body.index("    sta .warm\n", body.index("stage_record_pages:\n"))
+    end = body.index("    ldx .row\n    lda .pages,x\n", start)
+    body = body[:start] + """    lda #0
+    sta .row
+    sta .check_index
+.next:
+    ldx .row
+    lda .pages,x
+    clc
+    adc #>nested_record_ram
+    tax
+    lda #>nested_record_ram
+    jsr read_record_pages_at
+    bcs .read_error
+    tya
+    beq .compare
+.read_error:
+    sec
+    rts
+.compare:
+    lda nested_record_mirror
+    cmp #$ff
+    beq .software
+    sta dma_reu+2
+    lda .check_index
+    clc
+    adc #stock_nested_mirror_page
+    sta dma_reu+1
+    lda #$93
+    jsr dma
+    lda $df00
+    and #$60
+    cmp #$40
+    bne .bad
+    lda .check_index
+    clc
+    adc dma_len+1
+    sta .check_index
+    jmp .checked
+.software:
+""" + body[end:]
+    warm_check = "    lda .warm\n    bne .advance\n    jsr .stage\n"
+    assert body.count(warm_check) == 1
+    body = body.replace(warm_check, ".checked:\n    jsr .stage\n")
+    body = body.replace(".warm = nested_page_work\n", "")
+    body = body.replace("; The raw packets share a staging loan but have separate warm caches.",
+                        "; Stage admitted rows in the normal compile loans.")
+    body = body.replace("    cmp #.end-.pages\n    bcc .next\n",
+                        "    cmp #.end-.pages\n    bcs +\n    jmp .next\n+\n")
+    path.write_text(body)
+
+    path = source / "recordcompilation.asm"
+    body = path.read_text()
+    cached = "nested_record_cached: !byte 0\n"
+    assert body.count(cached) == 1
+    path.write_text(body.replace(cached, "nested_record_mirror: !byte $ff\n"))
+
+
+def configure_readyos_stock_cache(stage, *, public_ordinals=False, named_ordinals=False,
+                                  ordinal_gateway=False, ordinal_syntax=False, record_selectors=False):
+    source = write_stock_cache_layout(stage, "readyos", public_ordinals=public_ordinals,
+                                      named_ordinals=named_ordinals, ordinal_gateway=ordinal_gateway,
+                                      ordinal_syntax=ordinal_syntax, record_selectors=record_selectors)
+    use_auxiliary = public_ordinals or ordinal_syntax or record_selectors
+    configure_cached_assembly_constants(source, hosted=True)
+    configure_decoded_assembly_stock(stage)
+    record = source / "recordcompilation.asm"
+    body = record.read_text()
+    owned = "    !word local_record_stock_ram,owned_local_record_reu,local_record_stock_bytes"
+    assert body.count(owned) == 1
+    record.write_text(body.replace(
+        owned, "    !word local_record_stock_ram,stock_rprgat_page*$100,stock_rprgat_pages*$100"))
+    install = source / "installcomparison.asm"
+    body = install.read_text()
+    route = "    cmp host_reu_bank\n    beq .fragment\n    ldx #record_packed_app_end\n.fragment:"
+    assert body.count(route) == 1 and body.endswith("    rts\n")
+    body = body.replace(route, "    cmp host_reu_bank\n    bne .done\n.fragment:")
+    install.write_text(body.removesuffix("    rts\n") + ".done:\n    rts\n")
+    with (source / "main.asm").open("a") as layout:
+        layout.write("""
+!if (stock_rpaenc_page+stock_rpaenc_pages)*$100 > edit_cache_reu-$100 {
+    !error "decoded assembly boot stock overlaps ReadyOS work-bank caches"
+}
+!if stock_rprgat_pages*$100 > local_record_stock_bytes {
+    !error "decoded Record gate crosses the packed staging loan"
+}
+""")
+
+    adapter = source / "readyos.asm"
+    body = adapter.read_text()
+    if use_auxiliary:
+        # This byte survives the packed resident restore during launcher resume.
+        # host_reu_claim can reuse host_reu_page until it validates the snapshot.
+        scratch = "mapped_type: !byte 0\n"
+        assert body.count(scratch) == 1
+        body = body.replace(scratch, "mapped_type = host_reu_page\nordinal_stock_bank: !byte $ff\n")
+    adapter.write_text(body + "\nstock_cache_bank = resume_cookie\n")
+
+    bootstrap = source / "bootstrap.asm"
+    allocation = "    jsr allocate_parser_bank\n    sta parser_helpers_bank\n"
+    ordinal_bank = """    jsr allocate_parser_bank
+    sta ordinal_boot_bank
+    cmp #$ff
+    beq .set_compiler_bank
+""" if use_auxiliary else ""
+    assert bootstrap.read_text().count(allocation) == 1
+    bootstrap.write_text(bootstrap.read_text().replace(allocation, f"""    jsr allocate_parser_bank
+    cmp #$ff
+    beq .set_compiler_bank
+    sta stock_cache_bank
+{ordinal_bank}    jsr allocate_parser_bank
+.set_compiler_bank:
+    sta parser_helpers_bank
+"""))
+
+    shell = source / "standalone.asm"
+    body = shell.read_text()
+    resume = "    lda resume_cookie\n    cmp #$a7\n    beq .resume\n"
+    cookie = "    lda #$a7\n    sta resume_cookie\n"
+    assert body.count(resume) == body.count(cookie) == 1
+    # Keep the snapshot boundaries at the same CPU addresses. REU
+    # fragments elsewhere in the image are placed relative to them.
+    shell.write_text(body.replace(resume, "    lda stock_cache_bank\n    cmp #0\n    bne .resume\n")
+                         .replace(cookie, "    lda #$a7\n    bit stock_cache_bank\n"))
+
+    reader = source / "recordstockio.asm"
+    reader_body = reader.read_text()
+    following = "note_public_record_bound:"
+    assert reader_body.count(following) == 1
+    reader.write_text('record_stock_reader_begin:\n'
+                      '!source "src/stockarchive-reader.asm"\n'
+                      '!fill record_stock_reader_begin+77-*,0\n'
+                      'read_record_pages_at = read_cached_stock_pages\n'
+                      'close_record_stock = close_cached_stock\n\n'
+                      + following + reader_body.split(following, 1)[1])
+
+    for filename, packet, end in (("loadnestedrecord.asm", "rpnest2", ".end_name"),
+                                  ("qualifiedgateway.asm", "rptype", ".name_end")):
+        path = source / filename
+        body = path.read_text()
+        legacy = (f"    lda #{end}-.name\n"
+                  "    ldx #<.name\n    ldy #>.name\n    jsr open_record_stock\n")
+        assert body.count(legacy) == 1
+        path.write_text(body.replace(legacy, f"    lda #stock_{packet}_page\n"
+                                            f"    ldx #stock_{packet}_pages\n"
+                                            "    jsr open_cached_stock\n"))
+
+    configure_readyos_nested_record_checkout(source)
+
+    publisher = source / "schemapublishload.asm"
+    body = publisher.read_text()
+    legacy = ("    lda #.name_end-.name\n    ldx #<.name\n"
+              "    ldy #>.name\n    jsr open_record_stock\n")
+    publisher_name = '.name: !text "RPSCOM"\nschema_stock_kind: !text "P,S"\n.name_end:\n'
+    assert body.count(legacy) == body.count(publisher_name) == 1
+    publisher.write_text(body.replace(legacy, """    lda #stock_rpscomp_page
+    ldx #stock_rpscomp_pages
+    ldy schema_stock_kind
+    cpy #'P'
+    beq +
+    lda #stock_rpscomn_page
+    ldx #stock_rpscomn_pages
++   jsr open_cached_stock
+""").replace(publisher_name, "schema_stock_kind: !byte 0\n"))
+
+    comparison = source / "comparisonfile.asm"
+    comparison.write_text("""; Install the checked compiler and native companion from boot stock.
+!zone comparison_file
+load_comparison_file:
+    lda #stock_rpcmpz_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>comparison_disk_stage
+    sta dma_c64+1
+    lda #>comparison_disk_bytes
+    sta dma_len+1
+    lda #$91
+    jsr dma
+    ldx #>comparison_disk_end
+    jsr checksum_through_page
+    bne .done
+    jsr install_comparison_stock
+    jmp resume_asm_loader_ram
+.done:
+    rts
+!if stock_rpcmpz_pages <> (comparison_disk_bytes+resume_asm_disk_end-resume_asm_disk_stage)/$100 {
+    !error "Compiler companion cache and checkout use different extents"
+}
+""")
+
+    native = source / "resumeasmstock.asm"
+    body = native.read_text()
+    start = body.index(".next:\n")
+    end = body.index("    lda #0\n    sta dma_c64\n", start)
+    native.write_text(body[:start] + """    lda #stock_rpcmpz_page+>comparison_disk_bytes
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>resume_asm_disk_stage
+    sta dma_c64+1
+    lda #>(resume_asm_disk_end-resume_asm_disk_stage)
+    sta dma_len+1
+    lda #$91
+    jsr dma
+    ldx #>resume_asm_disk_end
+""" + body[end:].replace("    bne .aborted\n", "    beq +\n    rts\n+\n", 1))
+
+    seed = source / "bootseedfile.asm"
+    boot = "    jsr seed_runtime\n    bcc .ready\n"
+    assert seed.read_text().count(boot) == 1
+    seed_runtime = "" if use_auxiliary else "    jsr seed_runtime\n    bcs .failed\n"
+    admit = seed_runtime + "    jsr boot_system_stock\n    bcc .ready\n.failed:\n"
+    seed.write_text(seed.read_text().replace(boot, admit) + '\n!source "src/stockarchive-boot.asm"\n')
+
+
+def configure_standalone_stock_cache(stage, *, public_ordinals=False, named_ordinals=False,
+                                     ordinal_syntax=False, record_selectors=False):
+    source = write_stock_cache_layout(stage, "standalone", public_ordinals=public_ordinals,
+                                      named_ordinals=named_ordinals, ordinal_syntax=ordinal_syntax,
+                                      record_selectors=record_selectors)
+    use_auxiliary = public_ordinals or ordinal_syntax or record_selectors
+    with (source / "stock-cache-layout.asm").open("a") as layout:
+        layout.write("stock_cache_bank = standalone_seeded\n")
+        if use_auxiliary:
+            layout.write("ordinal_stock_bank = 3\n")
+    configure_cached_assembly_constants(source, hosted=False)
+    configure_decoded_assembly_stock(stage)
+    # The named-index packer links the cold loader independently, so the
+    # extra startup code does not consume addresses in the raw ACME image.
+    signature = stage / "named-index-signature.asm"
+    body = signature.read_text()
+    stock_error = "STOCK ERR" if named_ordinals or ordinal_syntax or record_selectors else "RPSTKS CACHE ERROR"
+    body = body.replace("    beq .byte\n    bne .close_bad\n",
+                        "    beq .byte\n    jmp .close_bad\n")
+    finish = "    lda #$91\n    jsr .workspace\n    jmp finish_cold_seed\n"
+    assert body.count(finish) == 1
+    signature.write_text(body.replace(finish, """    jsr boot_system_stock
+    bcc .stock_ready
+    ldx #<.stock_error
+    ldy #>.stock_error
+    jsr say
+    lda #$80
+    bne .mark_stock
+.stock_ready:
+    lda #2
+.mark_stock:
+    sta standalone_seeded
+""" + finish.replace("jmp finish_cold_seed", "jmp .prewarm"))
+                         + f"""
+.prewarm:
+    lda standalone_seeded
+    bmi .finish_seed
+    ; The boot PRG has already installed these compact images in REU.
+    ; Populate the existing decoded cache before returning to runtime_init.
+    ldx #phase_parse
+    jsr load_packed_overlay
+    ldx #phase_emit
+    jsr load_packed_overlay
+.finish_seed:
+    jmp finish_cold_seed
+.stock_error: !text 13,"{stock_error}",13,0
+!source "src/stockarchive-boot.asm"
+!source "src/asmprewarm.asm"
+""")
+
+    loader = source / "recordstockloader.asm"
+    body = loader.read_text()
+    start = body.index("    lda #.name_end-.name\n", body.index("!zone read_standalone_record_stock"))
+    checksum = body.index("    eor .crc_high\n", start)
+    after_crc = body.index("    sta .crc_high\n", checksum) + len("    sta .crc_high\n")
+    verify = body.index("    lda .crc_low\nrecord_stock_crc_lo", after_crc)
+    end = body.index('!source "src/ordinal-record-cold-mapper.asm"', verify)
+    verified = body[verify:end].replace("    jmp .finish\n", "    rts\n")
+    loader.write_text(body[:start] + """    !if record_file_pages <> stock_rprstj_pages { !error "Record archive extent changed" }
+    lda stock_cache_bank
+    cmp #2
+    bne .bad
+    lda #$ff
+    sta .crc_low
+    sta .crc_high
+    lda #1
+    sta .page
+    lda #stock_rprstj_page
+    sta .archive_page
+.load:
+    lda .archive_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>load_stage
+    sta dma_c64+1
+    inc dma_len+1
+    lda #$91
+    jsr dma
+    lda #0
+    sta .offset
+.read:
+    ldx .offset
+    lda load_stage,x
+""" + body[checksum:after_crc] + """    inc .offset
+    bne .read
+    ldx .page
+    beq .check
+    jsr .transfer_page
+    inx
+    cpx #record_file_pages
+    bcc +
+    ldx #0
++   stx .page
+    inc .archive_page
+    bne .load
+.bad:
+    sec
+    rts
+.check:
+""" + verified + ".archive_page: !byte 0\n\n" + body[end:])
 
 
 def assemble_with_experiment(stage, readyos):
@@ -1741,7 +2843,74 @@ def assemble_with_experiment(stage, readyos):
                 configure_compact(stage / "src", readyos)
                 emit_page = None if readyos else configure_standalone_emit_backing(stage, compact=True)
                 configure_private_emit(stage, readyos, reu_page=emit_page)
+    # Named ReadyOS Parse borrows the selector's low Emit range for its
+    # scalar-reference path. Keep the two packaged archive profiles paired.
+    selector_stock = args.record_value_selectors or args.public_ordinal_names
+    use_auxiliary = args.public_ordinal_stock or ordinal_syntax or selector_stock
+    if use_auxiliary and not (args.readyos_stock_cache or args.standalone_stock_cache):
+        raise ValueError("Supplemental compiler workers require a boot-admitted stock cache")
+    if args.readyos_stock_cache:
+        if not readyos:
+            raise ValueError("ReadyOS stock caching requires the hosted profile")
+        configure_readyos_stock_cache(stage, public_ordinals=args.public_ordinal_stock,
+                                      named_ordinals=args.public_ordinal_names,
+                                      ordinal_gateway=args.public_ordinal_abi,
+                                      ordinal_syntax=ordinal_syntax, record_selectors=selector_stock)
+    if args.standalone_stock_cache:
+        if readyos:
+            raise ValueError("Standalone stock caching requires the standalone profile")
+        configure_standalone_stock_cache(stage, public_ordinals=args.public_ordinal_stock,
+                                         named_ordinals=args.public_ordinal_names, ordinal_syntax=ordinal_syntax,
+                                         record_selectors=selector_stock)
     output.mkdir(parents=True, exist_ok=True)
+    if args.public_ordinal_abi:
+        from ordinal_public_link_stock import configure_public_ordinal_link
+
+        link_options = {"compiler": True, "named": True} if args.public_ordinal_names else {}
+        if args.public_ordinal_names and ordinal_syntax:
+            from ordinal_typed_loop_stage import configure_shared_scope
+
+            configure_shared_scope(stage / "src" / "main.asm")
+        configure_public_ordinal_link(stage, emitter=True, qualify=True,
+                                      scope_via_shell=True, readyos_modal=readyos,
+                                      private_vars=ordinal_var, **link_options)
+        if args.public_ordinal_names and not readyos:
+            main = stage / "src" / "main.asm"
+            source = main.read_text()
+            budget = next(line for line in source.splitlines() if line.startswith("phase_token_budget = "))
+            main.write_text(source.replace(budget + "\n", budget + "+4\n", 1))
+        if readyos:
+            # The extra Link opcodes grow the compressed resident head.
+            # Move four bytes from its adjacent tail without moving RAM.
+            resident = stage / "src" / "readyos_resident.asm"
+            source = resident.read_text()
+            head = "host_resident_head_bytes = $d0f"
+            tail = "host_resident_tail_bytes = $cf9"
+            assert source.count(head) == source.count(tail) == 1
+            resident.write_text(source.replace(head, "host_resident_head_bytes = $d13")
+                                .replace(tail, "host_resident_tail_bytes = $cf5"))
+        display = "ordinal-public-display.asm"
+        copyfile(stage / display, output / display)
+    selector_checkout = args.record_value_selectors or (readyos and args.public_ordinal_names)
+    if selector_stock:
+        selector = run_path(str(experiment.parent.parent / "record-value-frames/record_selector_stock.py"))
+    if selector_checkout:
+        selector["configure_record_value_selectors"](stage, readyos, selectors=args.record_value_selectors)
+    if ordinal_steps:
+        from ordinal_step_stage import configure_steps
+
+        configure_steps(stage / "src", readyos)
+    if ordinal_var:
+        from stock_cache import ORDINAL_VAR_PACKET
+
+        _, page, pages = ORDINAL_VAR_PACKET
+        main = stage / "src/main.asm"
+        main.write_text(f"ordinal_var_stock = 1\nstock_rpovar_page = ${page:02x}\n"
+                        f"stock_rpovar_capacity = {pages}\n" + main.read_text())
+        if not readyos:
+            from ordinal_var_standalone_stage import configure_standalone_var_transport
+
+            configure_standalone_var_transport(stage / "src")
     if args.graph_stock:
         assemble_with_graph_stock(stage, readyos)
         if args.indexed_run_checkout:
@@ -1779,15 +2948,55 @@ def assemble_with_experiment(stage, readyos):
         index["assemble_standalone_index"](stage)
     if args.readyos_named_index:
         index["assemble_readyos_index"](stage, bankless=args.readyos_bankless_named_index)
+    if args.readyos_stock_cache or args.standalone_stock_cache:
+        plain = stage / "asm-plain-preflight.asm"
+        plain.write_text('!source "app.sym"\n!source "src/asm-plain-preflight.asm"\n')
+        run([environ.get("ACME", "acme"), "-f", "plain", "--strict-segments",
+             "-o", "asm-plain-preflight.bin", plain.name], cwd=stage, check=True)
+        gate = stage / "asm-raw-control-gate.asm"
+        gate.write_text('!source "app.sym"\n* = asm_raw_control_gate\n!source "src/asmrawcontrol.asm"\n')
+        run([environ.get("ACME", "acme"), "-f", "plain", "--strict-segments",
+             "-o", "asm-raw-control-gate.bin", gate.name], cwd=stage, check=True)
+    if args.readyos_stock_cache:
+        from stock_cache import write_decoded_phases
+
+        boot = run_path(str(stage / "tools" / "pack_boot.py"))
+        write_decoded_phases((stage / "app.raw.prg").read_bytes(),
+                             boot["read_symbols"](stage / "app.sym"), output)
     if args.readyos_private_record_values:
         copyfile(stage / "record-value-stock.bin", output / "probe.record-value")
         copyfile(stage / "record-value-emit-stock.bin", output / "probe.record-value-emit")
+    if ordinal_syntax:
+        copyfile(stage / "ordinal-syntax.bin", output / "probe.ordinal-syntax")
+    if ordinal_steps:
+        copyfile(stage / "ordinal-step-stock.bin", output / "probe.ordinal-step")
+    if selector_checkout:
+        selector["build_record_selector_stock"](stage, output, readyos)
+    elif selector_stock:
+        selector["build_unused_record_selector_stock"](output)
     if args.fixed_array_run_stock and not args.fixed_array_values:
         fixed_arrays = experiment.parent.parent / "fixed-array-values"
         stock_tools = run_path(str(fixed_arrays / "run_stock.py"))
         read_symbols = stock_tools["read_symbols"]
         layout = read_symbols(stage / "app.sym") | read_symbols(stage / "string-value-worker.sym")
         stock_tools["build_run_stock"](output / "array-run", layout, readyos, environ.get("ACME", "acme"))
+    if ordinal_array_domains:
+        from ordinal_array_stage import assemble_array_domains
+        from ordinal_signed_link_stock import symbols
+
+        layout = symbols(stage / "app.sym")
+        reader = None
+        parse = None
+        if layout.get("ordinal_array_nominal"):
+            parse = symbols(stage / "native-ordinal-callable-routing.sym")
+            reader = parse["read_nominal_ordinal_name"]
+        assemble_array_domains(output, layout, environ.get("ACME", "acme"),
+                               nominal_reader=reader, native_parse=parse)
+    if ordinal_var:
+        from ordinal_private_var_stock import assemble_private_ordinal_var
+        from ordinal_signed_link_stock import symbols
+
+        assemble_private_ordinal_var(output, symbols(stage / "app.sym"), environ.get("ACME", "acme"))
     if args.probe_stage:
         sources = args.probe_stage / "src"
         copytree(stage / "src", sources, dirs_exist_ok=True, ignore=ignore_patterns("*.orig", "*.rej"))
@@ -1862,11 +3071,81 @@ def pack_readyos_with_schema_backing(stage, products, **kwargs):
     readyos_packer(stage, products, **kwargs)
 
 
-build["BUILD"]["pack_readyos"] = pack_readyos_with_schema_backing if args.record_aggregate_stock else readyos_packer
+def pack_readyos_release(stage, products, **kwargs):
+    pack = pack_readyos_with_schema_backing if args.record_aggregate_stock else readyos_packer
+    pack(stage, products, **kwargs)
+    if args.readyos_stock_cache:
+        copyfile(stage / "asm-raw-control.bin", products / "probe.rpamct")
+        copyfile(stage / "asm-raw-encoder.bin", products / "probe.rpaenc")
+        pack_decoded_record_workspace(stage, products)
+
+
+def pack_decoded_record_workspace(stage, products):
+    boot = run_path(str(stage / "tools" / "pack_boot.py"))
+    symbols = boot["read_symbols"](stage / "record-stock.sym")
+    wire = (products / "probe.compare").read_bytes()
+    offset = (symbols["record_pointer_disk_stage"] - symbols["comparison_disk_stage"]
+              + symbols["record_pointer_disk_bytes"])
+
+    def unpack_stock(kind, base, start):
+        target = int.from_bytes(wire[start:start + 2], "little")
+        image, end = boot["unpack_stream_block"](wire, start + 2)
+        capacity = symbols[f"stock_{kind}_pages"] * 256
+        if target != symbols[base] or not image or len(image) + 2 > capacity:
+            raise ValueError(f"{kind} does not match the linked Record workspace")
+        return image, boot["checked_header"](image, capacity, 0), end
+
+    _, workspace, offset = unpack_stock("rprwks", "local_record_tool_ram", offset)
+    array, arrays, _ = unpack_stock("rprary", "local_record_array_ram", offset)
+    if symbols["compile_record_phases"] != symbols["local_record_tool_ram"]:
+        raise ValueError("Record entry must be at the start of its decoded workspace")
+    checkout = stage / "decoded-record-workspace.asm"
+    helper = experiment.parent.parent / "record-value-frames/readyos-record-workspace.asm"
+    checkout.write_text(f'''!source "record-stock.sym"
+workspace_sum = {workspace[-2]}
+workspace_rolling = {workspace[-1]}
+workspace_array_sum = {arrays[-2]}
+workspace_array_rolling = {arrays[-1]}
+workspace_array_bytes = {len(array)}
+!source "{helper}"
+''')
+    gate_bin = checkout.with_suffix(".bin")
+    run([environ.get("ACME", "acme"), "-f", "plain", "--strict-segments",
+         "-o", gate_bin, checkout], cwd=stage, check=True)
+    entry = symbols["record_parse_packet_ram"]
+    worker = gate_bin.read_bytes()
+    gate = bytearray()
+    gate_capacity = symbols["stock_rprgat_pages"] * 256
+    for target, block in ((symbols["compile_record_phases"], b"\x4c" + pack("<H", entry)),
+                          (entry, worker)):
+        gate.extend(pack("<H", target))
+        start = len(gate)
+        gate.extend(boot["pack_block"](block))
+        if boot["unpack_stream_block"](gate, start) != (block, len(gate)):
+            raise ValueError("Decoded Record checkout gate does not round trip")
+    if len(gate) > gate_capacity:
+        raise ValueError("Decoded Record checkout gate exceeds its REU extent")
+    for name, packet in (("rprgat", gate.ljust(gate_capacity, b"\0")),
+                         ("rprwks", workspace), ("rprary", arrays)):
+        (products / f"probe.{name}").write_bytes(packet)
+
+
+build["BUILD"]["pack_readyos"] = pack_readyos_release
 profile = "--standalone-assembly-records" if args.standalone else "--readyos-assembly-records"
 argv[1:] = [profile, str(output)]
 build["main"]()
-if args.ordinal_link_stock:
+if args.public_ordinal_abi:
+    from ordinal_public_emit_stock import build_ordinal_publish_stock
+    from ordinal_public_link_stock import build_ordinal_coordinator
+    from ordinal_signed_link_stock import build_ordinal_link_stock
+
+    acme = environ.get("ACME", "acme")
+    layout = output / "probe.sym"
+    build_ordinal_link_stock(layout, output, acme)
+    build_ordinal_publish_stock(layout, output, acme)
+    build_ordinal_coordinator(layout, output, acme,
+                              display_source=output / "ordinal-public-display.asm")
+elif args.ordinal_link_stock:
     ordinal_path = experiment.parent.parent / "ordinal-types/ordinal_signed_link_stock.py"
     ordinal = run_path(str(ordinal_path))
     ordinal["build_ordinal_link_stock"](output / "probe.sym", output, environ.get("ACME", "acme"))

@@ -310,14 +310,22 @@ def acceptance_reload(monitor, symbols):
         run(monitor, "42")
 
 
-def enter(monitor, symbols):
+def enter(monitor, symbols, *, ready_timeout=None):
     program = b"PREBOOT" if "readyos_token" in symbols else b"RPSTAND"
+    if ready_timeout is None:
+        # True-drive startup admits stock before the first shell prompt.
+        if "stock_rpocor_page" in symbols:
+            ready_timeout = 90
+        elif "stock_cache_enabled" in symbols and "readyos_token" in symbols:
+            ready_timeout = 60
+        else:
+            ready_timeout = 25
     monitor.wait_for("READY.")
     monitor.keyboard(b'LOAD"' + program + b'",8\r')
     monitor.wait_for("LOADING")
     monitor.wait_for("READY.")
     monitor.keyboard(b"RUN\r")
-    monitor.wait_for("CTRL-L LOAD LIBRARY")
+    monitor.wait_for("CTRL-L LOAD LIBRARY", timeout=ready_timeout)
 
 
 def array_parameters_save(monitor, symbols):

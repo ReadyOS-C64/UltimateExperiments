@@ -210,17 +210,25 @@ check_indexed_stock:
     lda indexed_stock_end-1
     cmp #>indexed_stock_seal
     bne .bad
-!if hosted & indexed_string_stock {
-    !ifndef native_fixed_array_admission {
+!ifdef stock_cache_enabled {
+    indexed_checksum_address_ready = indexed_string_stock & (hosted = 0)
+} else {
+    indexed_checksum_address_ready = 0
+}
+; Both standalone REU read routes leave the packet address in the DMA shadow.
+!if indexed_checksum_address_ready = 0 {
+    !if hosted & indexed_string_stock {
+        !ifndef native_fixed_array_admission {
+            lda #0
+            sta dma_c64
+        }
+    } else {
         lda #0
         sta dma_c64
     }
-} else {
-    lda #0
-    sta dma_c64
-}
     lda #>indexed_stock_ram
     sta dma_c64+1
+}
     ldx #>indexed_stock_end
     jsr checksum_through_page
     bne .bad

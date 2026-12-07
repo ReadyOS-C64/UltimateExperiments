@@ -36,7 +36,7 @@ STANDALONE_ASSIGNMENT_ROUTES = RESULT_ASSIGNMENT_ROUTES + (
     "swap_record_assignment_emit", "swap_record_assignment_parse",
     "record_assignment_transfer_descriptors", "emit_with_record_assignment_loan")
 LINKED_FIELDS = ("record_value_emit_bytes", "record_stock_loader_bytes",
-                 "record_stock_crc_lo", "record_stock_crc_hi")
+                 "record_stock_crc_lo", "record_stock_crc_hi", "record_stock_file_entry")
 
 
 def edit(path, old, new, count=1):
@@ -356,7 +356,7 @@ regular_local_offset:
 def configure(stage, *, record_results=False):
     source = stage / "src"
     placeholders = dict.fromkeys(PARSE_ROUTES + PACKED_PARSE_ROUTES + EMIT_ROUTES + (GUARD_ROUTE,), 0x6000)
-    placeholders.update(zip(LINKED_FIELDS, (103, 0x120, 0x5100, 0x5100)))
+    placeholders.update(zip(LINKED_FIELDS, (103, 0x120, 0x5100, 0x5100, 0x5100)))
     if record_results:
         placeholders.update(dict.fromkeys((RESULT_EMIT_ROUTE, "restore_record_build_loans"), 0x6000))
         placeholders.update(dict.fromkeys(STANDALONE_ASSIGNMENT_ROUTES, 0x6000))
@@ -368,6 +368,16 @@ def configure(stage, *, record_results=False):
         configure_result_fields(source, hosted=False)
     write_routes(stage, placeholders)
     copyfile(HERE / "call-key-open.asm", source / "call-key-open.asm")
+    edit(source / "resident.asm", "    inc standalone_seeded\n",
+         '''!ifdef native_ordinal_parse_stock {
+    jsr preload_compiler_stock
+} else {
+    inc standalone_seeded
+}
+''')
+    with (source / "standalone-claim.asm").open("a") as claim:
+        claim.write('\n!ifdef native_ordinal_parse_stock {\n'
+                    '    !source "src/compilerpreload.asm"\n}\n')
     main = source / "main.asm"
     edit(main, 'record_file_pages = record_qualifier_file_end+schema_publisher_stock_pages',
          '''native_record_values = 1
@@ -763,5 +773,6 @@ def build_workers(stage):
         print(f"Standalone checked Record loader uses {len(loader)} bytes.")
     symbols = read_symbols(layout)
     routes.update(record_stock_loader_bytes=len(loader), record_stock_crc_lo=symbols["record_stock_crc_lo"],
-                  record_stock_crc_hi=symbols["record_stock_crc_hi"])
+                  record_stock_crc_hi=symbols["record_stock_crc_hi"],
+                  record_stock_file_entry=symbols.get("read_standalone_record_stock", symbols["record_loader_ram"]))
     return routes, bytes(stock) + loader

@@ -4,6 +4,21 @@
 !zone ordinal_argument_kind
 ordinal_argument_kind:
     stx .first+1
+!ifdef ordinal_compiler_scoped {
+    sty .cursor+1
+    tsx
+    ldy $0104,x
+    lda $0105,x
+!ifdef ordinal_var_stock {
+    ldx #$8a
+} else {
+    ldx #5
+}
+    jsr ordinal_compiler_scoped
+    bcs emit_ordinal_compiler_abort
+.cursor:
+    ldy #0
+} else {
     ; The native argument loop saved its own call term at entry. It
     ; then pushes the remaining slots and the end of this expression
     ; before calling here. Nested expressions can change the global
@@ -39,6 +54,7 @@ ordinal_argument_kind:
 .untyped:
     lda #0
 .selected:
+}
     sta ordinal_emit_actual_descriptor
 .first:
     ldx #0
@@ -117,6 +133,31 @@ emit_ordinal_arguments:
 ; ordinal metadata, because managed arguments may span multiple words.
 !zone emit_ordinal_call_prefix
 emit_ordinal_call_prefix:
+!ifdef ordinal_compiler_scoped {
+    txa
+    pha
+    sty .cursor+1
+!ifdef ordinal_var_stock {
+    ldy #0
+    ldx #$8a
+} else {
+    ldx #6
+}
+    jsr ordinal_compiler_scoped
+    bcs emit_ordinal_compiler_abort
+.cursor:
+    ldy #0
+    cmp #0
+    beq .restore
+    jsr emit_ordinal_gate_code
+.restore:
+    pla
+    tax
+    lda #$20
+    jmp put
+emit_ordinal_compiler_abort:
+    jmp abort_emit
+} else {
     lda term_kind,x
     cmp #term_local
     bne .opcode
@@ -142,12 +183,54 @@ emit_ordinal_call_prefix:
     lda #$20
     jmp put
 }
+}
+
+!ifdef ordinal_compiler_scoped {
+!zone emit_ordinal_intern_import
+emit_ordinal_intern_import:
+    jsr intern_import
+    pha
+    ldy import_id
+    lda decoded_call_key+16
+    ldx #3
+    jsr ordinal_compiler_scoped
+    bcs emit_ordinal_compiler_abort
+    ldx import_saved_x
+    ldy import_saved_y
+    pla
+    rts
+!zone begin_ordinal_emit_pass
+begin_ordinal_emit_pass:
+!ifndef ordinal_step_hosted_emit {
+    pha
+    txa
+    pha
+}
+    tya
+    pha
+!ifdef ordinal_step_stock {
+    lda #$ff
+    ldx #$89
+} else {
+    ldx #7
+}
+    jsr ordinal_compiler_scoped
+    bcs emit_ordinal_compiler_abort
+    pla
+    tay
+!ifndef ordinal_step_hosted_emit {
+    pla
+    tax
+    pla
+}
+    jmp ordinal_native_emit_begin
+
+}
 
 !zone emit_ordinal_gate_code
 emit_ordinal_gate_code:
     lda #0
     jsr emit_ordinal_callable_guard
-    ldx #0
 .skip:
     lda .gate,x
     jsr put
@@ -185,7 +268,9 @@ emit_ordinal_result:
     jsr emit_statement_expression
     pla
     jsr emit_ordinal_callable_guard
+!ifndef ordinal_signed_generate {
     ldx #0
+}
 .zero:
     lda .failure,x
     jsr put
@@ -206,18 +291,17 @@ emit_ordinal_result:
 
 ; A is a descriptor reference or zero for the full-range error gate.
 ; Guarded byte expressions have a defined high byte at this boundary.
+; The full-range gate and the signed bounds loop return with X zero.
 !zone emit_ordinal_callable_guard
 emit_ordinal_callable_guard:
+    tax
     pha
-    cmp #0
     beq .guard
     lda emit_type
     cmp #type_word
     beq .guard
     lda #$a2
-    jsr put
-    lda #0
-    jsr put
+    jsr put_word
 .guard:
     lda #object_ordinal_guard
     jsr require_control_version
@@ -232,15 +316,18 @@ emit_ordinal_callable_guard:
     beq .full_range
 !ifdef ordinal_signed_generate {
     jsr emit_ordinal_open_data
-    !for .offset, 1, 4 {
-        lda ordinal_buffer+.offset,x
-        sta .bounds+.offset-1
+    ; Y is the active output cursor. Park the bounds on the CPU stack
+    ; without changing Y while the ordinal data window is open.
+    !for .offset, 0, 3 {
+        lda ordinal_buffer+4-.offset,x
+        pha
     }
     jsr emit_ordinal_close_data
-    !for .offset, 0, 3 {
-        lda .bounds+.offset
-        jsr put
-    }
+    ldx #4
+-   pla
+    jsr put
+    dex
+    bne -
 } else {
     !for .offset, 1, 4 {
         lda ordinal_buffer+.offset,x
@@ -249,15 +336,10 @@ emit_ordinal_callable_guard:
 }
     rts
 .full_range:
-    lda #0
     jsr put_word
     lda #$ff
     jsr put
     jmp put
-!ifdef ordinal_signed_generate {
-.bounds: !fill 4,0
-}
-
 !ifdef ordinal_signed_generate {
 !ifndef ordinal_signed_derived_actuals {
 emit_ordinal_actual_reference:

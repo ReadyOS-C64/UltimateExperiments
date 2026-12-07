@@ -111,6 +111,10 @@ def pack_standalone_stock(stage, output):
     (output / "probe.prg").write_bytes(image)
     (output / "probe.sym").write_bytes(layout)
     (output / "probe.record").write_bytes(compiler_stock)
+    if "asm_raw_control_gate" in symbols:
+        copyfile(stage / "asm-raw-control.bin", output / "probe.rpamct")
+        copyfile(stage / "asm-raw-encoder.bin", output / "probe.rpaenc")
+        copyfile(stage / "asm-raw-opcode.bin", output / "probe.rpaops")
     if signature_stock is not None:
         (output / "probe.link").write_bytes(signature_stock)
     print(f"Standalone image is {len(image):,} bytes with {len(compiler_stock):,} bytes of disk stock.")
@@ -297,7 +301,7 @@ def main():
     with TemporaryDirectory(prefix="rp-frame-string-probe-") as temporary:
         stage = Path(temporary) / "app"
 
-        def stage_app(tree, products, name, features, *, seed=False):
+        def stage_app(tree, products, name, features, *, seed=False, desktop=False):
             if name == flavor:
                 copytree(tree, stage)
 

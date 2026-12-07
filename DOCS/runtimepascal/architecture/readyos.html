@@ -26,7 +26,7 @@
 <td>App snapshot bank and a second, app-owned working bank</td>
 </tr>
 </tbody></table>
-<p>The signed tests use 128 KiB REU for standalone and bankless ReadyOS, and 1 MiB for backed ReadyOS. The term <strong>bankless</strong> refers to the compiler&#39;s additional work bank. The profile still uses the app&#39;s REU snapshot and tail. Runtime Pascal selects that profile when a separate owned bank is unavailable.</p>
+<p>The published disk was tested at 128 KiB for standalone and bankless ReadyOS and at 1 MiB for backed ReadyOS. The diskless source build starts at 256 KiB. ReadyOS gives it a dedicated stock bank in addition to the app snapshot and selects compiler backing when another bank is available. The term <strong>bankless</strong> refers to the compiler&#39;s optional work bank. <a href="../requirements.html#no-code-loads-from-disk-after-startup">Diskless release requirement</a></p>
 <h2 id="ownership-boundary">Ownership boundary</h2>
 <p>In the Precog v5 application ABI the hosted PRG loads and enters at <code>$1000</code>. On entry the adapter checks the launch token, reads the token-to-bank map in ReadyOS control storage, and checks the resulting bank type. An app snapshot bank is required. The source device comes from the host&#39;s current device when it is in the range 8–15. Otherwise the adapter uses 8.</p>
 <pre><code class="language-text">                        ReadyOS control bank

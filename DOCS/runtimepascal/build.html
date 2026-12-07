@@ -35,9 +35,40 @@
 make test-codec
 make test-release
 </code></pre>
-<p><code>make test-release</code> uses copies of the built disk. Its PAL and NTSC runs cover the editor and the A–D library session through standalone and both ReadyOS memory profiles. It expects the <code>build/release/</code> outputs from <code>make release</code>, including symbol files for the emulator monitor. The two suites are also directly runnable as <code>python3 tests/editor_session_vice.py build/release</code> and <code>python3 tests/runtime_session_vice.py build/release</code>.</p>
+<p><code>make release</code> builds the diskless configuration from source. Use a 256 KiB or larger REU. Use at least 512 KiB for ReadyOS to make room for both the compiler work bank and stock mirror. <code>make test-release</code> uses copies of the D81 and runs standalone and ReadyOS at 256 KiB in PAL and NTSC. It exercises the editor and the A–D library session. The previously published D81s listed below have their original memory requirements.</p>
+<pre><code class="language-sh">make test-stock-cache
+python3 tests/build_timing_vice.py --disk build/release/runtimepascal.d81 \
+  --profile standalone --reu-kib 256 \
+  --require-diskless --detach-disk --verify-reload
+python3 tests/build_timing_vice.py --disk build/release/runtimepascal.d81 \
+  --profile backed --reu-kib 512 \
+  --require-diskless --detach-disk --verify-reload
+</code></pre>
 <p>To record the five live and cold-load screens on a fresh local run, use <code>python3 tests/runtime_session_vice.py --profile standalone --standard pal --screens build/session-screens</code>.</p>
 <p>Start VICE with a 1581 at device 8 and attach the generated disk. The stable entry points are <code>LOAD&quot;RPSTAND&quot;,8</code> then <code>RUN</code>, or <code>LOAD&quot;PREBOOT&quot;,8</code> then <code>RUN</code> for ReadyOS. See the <a href="guide.html#boot-and-find-your-bearings">setup sheet</a> for REU profiles.</p>
+<h3 id="stage-two-macro-libraries">Stage two macro libraries</h3>
+<p>After <code>make release</code>, you can use the two built launchers to make a second D81 with different <code>.mlib</code> inputs. This example takes <code>SCAN.MAC</code> from the signed disk and keeps the original <code>SAMPLE.MAC</code> exercise. Supply both names explicitly when using <code>--macro-library</code>.</p>
+<pre><code class="language-sh">c1541 -attach build/release/runtimepascal.d81 -read &#39;scan.mac,s&#39; build/scan.mac
+rp_stock=build_support/stock
+rp_packer=&quot;$rp_stock/public-record-abi/implicit-assembly-handoff&quot;
+PYTHONPATH=&quot;tests:tools:$rp_stock/routine-local-strings:$rp_stock/public-record-abi:$rp_stock/indexed-pointers:$rp_stock/saved-function-result:$rp_stock/ordinal-types:$rp_packer&quot; \
+  python3 &quot;$rp_packer/pack_signed_disk.py&quot; --fixed-array-run-stock --record-aggregate-stock \
+    --macro-library &#39;SAMPLE.MAC=examples/sample.mac&#39; \
+    --macro-library &#39;SCAN.MAC=build/scan.mac&#39; \
+    build/release/standalone build/release/readyos build/two-macros.d81
+</code></pre>
+<p>Boot <code>build/two-macros.d81</code> as a fresh session to admit the two libraries into REU. <a href="reference/disk-examples.html#read-the-macro-used-by-the-typed-call-scanner">Run the <code>SCAN.MAC</code> exercise</a></p>
+<h3 id="compile-the-handbooks-listings">Compile the handbook&#39;s listings</h3>
+<p>Run these checks from the Runtime Pascal project directory after building the signed disk.</p>
+<pre><code class="language-sh">python3 tools/audit_handbook.py
+python3 tests/handbook_examples_vice.py build/release --profile standalone
+python3 tests/handbook_examples_vice.py build/release --profile backed --reu-kib 256
+python3 tests/workshop_vice.py build/release --profile backed --reu-kib 256
+</code></pre>
+<p>The first check compares the indexes with the source tables and demo disk directory. It checks provider signatures, follows each filename entry to its example, and verifies the chapter order. The listing replay reads complete Pascal and Assembly units from the handbook itself, transfers them to disposable D81 copies, and uses F2, F1, and Run to check the stated results and errors. It also checks that each complete listing has a replay. The separate workshop replay follows the report through a source-free compact preset load, native replacement, live grid updates, and a Heap transfer between private Buffers.</p>
+<p>The emulator picks a disk and symbol map from the same build directory. Use <code>--disk</code> to point to a different D81 only when its compiler matches the symbols. The <code>bankless</code> profile applies to the original matching ReadyOS build at 128 KiB. Use <code>--standard ntsc</code> for an NTSC replay. <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/handbook_examples_vice.py">Listing replay</a> · <a href="verification.html">Verification by feature</a></p>
+<h3 id="verify-qualified-record-pointer-calls">Verify qualified Record pointer calls</h3>
+<p>The signed packer&#39;s extended <code>--verify</code> workflow compiles <code>FIELDASM.PAS</code> after <code>FIELDOWN.PAS</code>, calls it from Pascal, and replaces the Assembly provider while the caller stays registered. <code>FIELDASM.PAS</code> imports a qualified Record type and defines a pointer alias for its parameter. The corrected source build passed the full sequence on backed ReadyOS, including <code>CHILDPRE.PAS</code> returning <code>$6940</code> with the field DLLs still registered. A fresh three-unit child session on that build gives <code>$06</code> for <code>CHILDPRE.PAS</code>. Focused VICE tests also passed qualified lookup, live field replacement, F6 restoration, and ReadyOS resume on the 256 KiB stock-only profile. Build and Run after input staging used the detached drive and IEC checks. The previously published disks reach <code>ERROR $02 0058</code> when ReadyOS builds <code>FIELDASM.PAS</code>. <a href="reference/disk-examples.html#what-runs-on-the-module-session-disk">Versioned fixture outcomes</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/build_support/stock/public-record-abi/implicit-assembly-handoff/pack_signed_disk.py">Extended verifier and fixture entry points</a></p>
 <h2 id="release-disks">Release disks</h2>
 <table>
 <thead>

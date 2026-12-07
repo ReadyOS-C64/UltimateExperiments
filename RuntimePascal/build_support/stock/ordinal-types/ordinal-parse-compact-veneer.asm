@@ -23,15 +23,27 @@ compact_ordinal_return:
 ordinal_parse_dma_entry:
     php
     sei
+!ifdef ordinal_typed_loops { sta .dma_command+1 }
     lda $01
     pha
+!ifdef ordinal_typed_loops {
+    lda #$35                    ; REU reads must see the rows beneath KERNAL
+} else {
     ora #6
+}
     sta $01
+!ifdef ordinal_typed_loops {
+.dma_command:
+}
     lda #$91
     jsr dma
     pla
     sta $01
+!ifdef ordinal_typed_loops {
+    lda .dma_command+1
+} else {
     lda #$91
+}
     plp
     rts
     !if *-.with_ordinal > 47 { !error "Compact ordinal veneer crosses the counted-loop slot" }

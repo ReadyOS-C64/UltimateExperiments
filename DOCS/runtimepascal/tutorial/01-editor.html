@@ -10,8 +10,38 @@ RUN
 </code></pre>
 <p>For ReadyOS, use <code>LOAD&quot;PREBOOT&quot;,8</code> and <code>RUN</code>, then enter the Runtime Pascal application through the launcher. The documented profiles are 128 KiB without an extra compiler bank and 1 MiB with compiler backing. In the shell, F2 loads source, F1 builds, F3 runs, F8 selects a registered DLL, and Ctrl-L loads a compiled library with dependencies. If you reach the launcher and see no compiler commands, enter Runtime Pascal before starting the lab.</p>
 <p>ReadyOS uses its configured storage drive, with drive 8 as fallback. If a disk command cannot find a tutorial file, check that the D81 is mounted on the drive the launcher is using. Keep the stock files on the image when you make a working copy. The disk contains compiler and runtime support as well as examples.</p>
+<h3 id="choose-the-instructions-for-your-disk">Choose the instructions for your disk</h3>
+<table>
+<thead>
+<tr>
+<th>Disk</th>
+<th>REU and startup</th>
+<th>What to expect when you build</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Downloadable clean or module session D81</td>
+<td>128 KiB is enough to start. ReadyOS with a larger REU can reserve a separate compiler work bank.</td>
+<td>Some compiler helpers read from disk during F1, even on an immediate rebuild.</td>
+</tr>
+<tr>
+<td>Boot-time REU cache build</td>
+<td>Use at least 256 KiB REU. On ReadyOS the app admits its system-code archive before the first shell prompt, so the first launch can take longer.</td>
+<td>After F2 loads the source, F1 uses memory for compiler code. F2, Ctrl-L, and the save commands still perform the requested disk operations.</td>
+</tr>
+</tbody></table>
+<p>The two cache archives on the combined disk are called <code>RPSTKS</code> for standalone and <code>RPSTKH</code> for ReadyOS. If you have both <code>module-session.d81</code> and <code>module-session-reu.d81</code>, mount <code>module-session-reu.d81</code> to use the boot-time cache. Save your work first, then boot a fresh session from the new disk. In ReadyOS, return to BASIC and use <code>LOAD&quot;PREBOOT&quot;,8</code> followed by <code>RUN</code>. Resuming an already-running app returns to the compiler from the previous launch. <a href="../architecture/timing.html#boot-time-stock-cache-candidate">Build and startup timings</a></p>
+<p>If the drive reads again on the second F1, check the mounted image name first. The original ReadyOS demo caches the main compiler overlays but fetches some companion modules on every Build. In the <code>D.PAS</code> editor exercise, a second Build took about 45 seconds on the original disk and about two seconds on the REU-cache disk in PAL VICE. Load the source with F2 before testing the cache. With the cache edition, both the first F1 and its immediate repeat can finish with drive 8 detached. <a href="../architecture/timing.html#boot-time-stock-cache-candidate">Measured editor rebuild</a></p>
 <h2 id="run-a-saved-dll-once">Run a saved DLL once</h2>
-<p>If you are using the demo disk with the saved library, press Ctrl-L and enter <code>CHECKD.RPD</code>. Wait for the loaded-unit message and press F3. Expect <code>RESULT $42</code> in a fresh session. This works after the Pascal sources have been taken off a test copy of the disk, because the root and its dependency objects are saved files. The published demo retains the sources so you can also build the project yourself.</p>
+<p>Use the <a href="../../downloads/runtimepascal-module-session.d81">module session disk</a> for this first check. If you started from the clean signed disk, continue to the one-function build below.</p>
+<ol>
+<li>At the Runtime Pascal shell, hold CTRL and press the letter <strong>L</strong>. The shell&#39;s key list calls this <code>LOAD LIBRARY</code>.</li>
+<li>At the <code>NAME</code> prompt, type <strong><code>CHECKD.RPD</code></strong> and press RETURN. The extension goes in the order R, P, D.</li>
+<li>Wait for <code>DLL LOADED</code> and <code>UNIT CHECKD</code>. The loader has registered <code>CheckD</code> and the four DLLs it calls, directly or indirectly.</li>
+<li>Press F3. Expect <code>RESULT $42</code>, which is 66 in decimal.</li>
+<li>Press F6, then F3 again. F6 releases linked execution code. The same <code>$42</code> shows that the runner can restore the registered library from REU and call it again.</li>
+</ol>
+<p>Ctrl-I also opens a <code>NAME</code> prompt. It loads a single compiled unit. In a fresh session <code>CHECKD.RPD</code> by itself can produce <code>ERROR $04</code>, <code>IMPORT D.VALUE</code> and <code>UNIT NOT LOADED</code>. That diagnostic means the loader opened the file and could not bind it to <code>D</code>. Use Ctrl-L for the complete graph. If the message identifies a missing file or reports <code>$0C</code>, check the filename and the storage drive.</p>
 <p>The saved graph is useful to prove that the runtime is working before you touch source. For the rest of chapter 1, either use a fresh session or make sure you select the unit you just built. Ctrl-W lists registered DLLs, and Ctrl-D tells you the current source name and selected DLL. The two names answer different questions.</p>
 <h2 id="build-a-one-function-provider">Build a one-function provider</h2>
 <p>Load <a href="../examples/a.pas">A.PAS</a> with F2, enter the name, and press RETURN. Press Ctrl-E to examine the source.</p>
@@ -27,6 +57,7 @@ RUN
 <li>The implementation assigns the result to the function&#39;s name. The routine ends at <code>end;</code> and the unit ends at <code>end.</code>.</li>
 </ol>
 <p>Press F1 while still in Edit. Wait for the footer to say <code>BUILT</code>. Runtime Pascal has already parsed, generated, validated, and published the unit on the C64. Press F3. Expect <code>RESULT $0A</code>, which is decimal 10. The editor returns to the source after Build and Run.</p>
+<p>The editor clears the screen when F1 starts and redraws when Build finishes. Wait for the footer before pressing the next key. To compare two builds, leave the same source in Edit and press F1 again. With the boot-time cache build, you can test that the second F1 needs no drive access by detaching the disk after the source is loaded. Reattach it before saving. <a href="../architecture/timing.html#compiling-a-500-line-module">Build measurements</a></p>
 <p>If F3 reports <code>$05</code>, the library has no selected published unit. Use Ctrl-W to inspect the directory, select with F8 where appropriate, or repeat the Build and read its result first. If F3 reports <code>$08</code>, the selected first export takes arguments, so use Ctrl-F in the shell to choose and supply them.</p>
 <h2 id="work-the-cursor-and-find">Work the cursor and Find</h2>
 <p>Find the line that assigns the result and change <code>10</code> to <code>11</code>. Use this sequence to learn the physical model.</p>
@@ -106,7 +137,7 @@ Published DLL ── Ctrl-O ──► compiled object file
 <p>For a linked project example missing from the image, copy the source as a Commodore SEQ file. With VICE&#39;s <code>c1541</code> on the host, use a writable copy of the demo image and run this command from the RuntimePascal project directory.</p>
 <pre><code class="language-sh">c1541 -attach /path/to/workshop.d81 -write examples/a.pas &quot;a11.pas,s&quot;
 </code></pre>
-<p>The suffix <code>,s</code> requests a sequential file, without a PRG load address. The file you write may have any valid filename, and its source unit still declares <code>A</code>. Attach the result to the emulator before F2. The source loader accepts printable text with normalized line endings. Use an editor that saves plain text and avoid smart punctuation and a byte-order mark.</p>
+<p>The suffix <code>,s</code> requests a sequential file, without a PRG load address. Attach the result to the emulator, press F2, and enter <strong><code>A11.PAS</code></strong> on its own. When you build it, the shell shows <code>UNIT A</code> because the source declares <code>A</code>. Use an editor that saves plain text and avoid smart punctuation and a byte-order mark. <a href="../reference/editor.html#source-files">Filename, unit name, and text format</a></p>
 <p>F2 and F4 accept names up to 16 characters drawn from letters, digits, period, hyphen, and underscore. Before importing source, allow for the whole buffer limit after line-ending and tab normalization. The signed package exposes 5,375 source bytes in backed sessions and 2,303 on bankless ReadyOS. These limits govern the source buffer. Generated code, records, and published DLL slots have their own budgets.</p>
 <h2 id="exercises-and-checks">Exercises and checks</h2>
 <table>

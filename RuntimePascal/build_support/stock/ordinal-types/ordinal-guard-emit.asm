@@ -2,18 +2,27 @@
 ; interval. Its midpoint records the full RHS evaluation width.
 !zone emit_checked_ordinal_assignment
 emit_checked_ordinal_assignment:
+!ifndef ordinal_guard_shared_emit {
     ldx emit_stmt
     lda statement_target,x
     tax
+}
 !ifdef ordinal_guard_shared_emit {
     jsr emit_ordinal_open_data
     lda ordinal_var_refs,x
     jsr emit_ordinal_close_data
     bne +
+.increment:
     jmp emit_increment
 +   pha
     ldx emit_stmt
     lda statement_mid,x
+!ifdef ordinal_typed_loops {
+    bne .guarded
+    pla
+    bne .increment              ; the descriptor was nonzero
+.guarded:
+}
     sta emit_type
     pha
     jsr emit_statement_expression
@@ -101,13 +110,8 @@ emit_checked_ordinal_assignment:
     tax
     lda var_kinds,x
     sta emit_type
-    cmp #type_word
-    bne .byte
-    lda #6
-    bne .store
-.byte:
-    lda #3
-.store:
+    asl
+    adc emit_type                ; near stores emit one 3-byte instruction per byte
     jsr put
     txa
     clc
@@ -121,3 +125,35 @@ emit_checked_ordinal_assignment:
 }
 }
 end_ordinal_guard_emit:
+
+!ifdef ordinal_local_variables {
+; The ordinary frame emitter chose the storage width before calling.
+; Use the Parse width for the full expression and restore the storage
+; width before generating the original stack store.
+!zone emit_ordinal_local_expression
+emit_ordinal_local_expression:
+    ldx emit_stmt
+    lda statement_kind,x
+    beq .ordinary
+    asl
+    lda emit_type
+    pha
+    lda #type_byte
+    adc #0
+    sta emit_type
+    lda statement_mid,x
+    pha
+    jsr emit_statement_expression
+    pla
+    jsr emit_ordinal_callable_guard
+    pla
+    sta emit_type
+    tax
+    lda #$b0
+    jsr put
+    lda .store_bytes-1,x
+    jmp put
+.ordinary:
+    jmp emit_statement_expression
+.store_bytes: !byte 11,18         ; byte and word forms of emit_frame_store
+}

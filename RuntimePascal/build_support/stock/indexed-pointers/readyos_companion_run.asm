@@ -1,3 +1,20 @@
+!ifdef stock_rpindh_page {
+read_indexed_run_file:
+    !if <indexed_stock_ram | <indexed_disk_end | stock_rpindh_pages <> (indexed_disk_end-indexed_stock_ram)/$100 {
+        !error "Indexed Run stock cache and checkout use different extents"
+    }
+    lda #stock_rpindh_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>indexed_stock_ram
+    sta dma_c64+1
+    lda #stock_rpindh_pages
+    sta dma_len+1
+    lda #$91
+    jsr dma
+    jmp check_indexed_stock
+} else {
 ; Use a fresh copy of the ReadyOS companion reader in idle Run scratch.
 ; Repoint its page bounds and completion entry before it opens RPINDH.
 !zone read_indexed_run_file
@@ -62,4 +79,5 @@ read_indexed_run_file:
 }
 !if (>comparison_file_ram)*$100+$100 > indexed_stock_ram {
     !error "companion reader fetch overlaps indexed stock staging"
+}
 }

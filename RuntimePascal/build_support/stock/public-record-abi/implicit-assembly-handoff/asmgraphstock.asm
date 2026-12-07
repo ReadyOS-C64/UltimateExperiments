@@ -146,6 +146,24 @@ asm_graph_checkout:
 .cold:
 }
 asm_graph_disk_read = *
+!ifdef stock_cache_enabled {
+!if hosted {
+    !if stock_rpscnr_pages <> asm_graph_packet_pages { !error "Assembly graph cache has the wrong extent" }
+    lda #stock_rpscnr_page
+} else {
+    !if stock_rpscan_pages <> asm_graph_packet_pages { !error "Assembly graph cache has the wrong extent" }
+    lda #stock_rpscan_page
+}
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>asm_graph_ram
+    sta dma_c64+1
+    lda #asm_graph_packet_pages
+    sta dma_len+1
+    lda #$91
+    jsr dma
+} else {
     lda #.end_name-.name
     ldx #<.name
     ldy #>.name
@@ -183,6 +201,7 @@ asm_graph_disk_read = *
     cpy #$40
     bne .io
     jsr .close
+}
     jsr check_asm_graph
     bne .damaged
 !ifdef asm_graph_warm_cache {
@@ -195,10 +214,12 @@ asm_graph_disk_read = *
 } else {
     rts
 }
+!ifndef stock_cache_enabled {
 .io:
     jsr .close
     lda #err_source_io
     bne .fail
+}
 .damaged:
     lda #err_reu
 .fail:
@@ -209,18 +230,20 @@ asm_graph_abort = *
     ldx #asm_graph_packet_pages
     jsr transfer_asm_graph
     jmp macro_abort_after_control
+!if hosted { asm_graph_host_stock = 1 }
+!ifndef stock_cache_enabled {
 .close:
     jsr $ffcc
     lda #lf_source
     jmp $ffc3
 .name:
 !if hosted {
-    asm_graph_host_stock = 1
     !text "RPSCNR,S"
 } else {
     !text "RPSCAN,S"
 }
 .end_name:
+}
 
 !zone check_asm_graph
 check_asm_graph:

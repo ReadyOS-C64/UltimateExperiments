@@ -12,6 +12,42 @@ macro_stock_end = macro_stock_stage+(macro_stock_pages+1)*$100
 restore_macro_stock:
     lda #$ff
     sta active_overlay
+!ifdef stock_rpmacr_page {
+    !if stock_rpmacr_pages <> (macro_stock_end-macro_stock_stage)/$100 {
+        !error "Macro stock cache and checkout use different extents"
+    }
+    lda #stock_rpmacr_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>macro_stock_stage
+    sta dma_c64+1
+    lda #stock_rpmacr_pages
+    sta dma_len+1
+    lda #$91
+    jsr dma
+    ldx #>macro_stock_end
+    jsr checksum_through_page
+    bne .damaged
+    lda macro_stock_end-2
+    cmp #<macro_stock_seal
+    bne .damaged
+    lda macro_stock_end-1
+    cmp #>macro_stock_seal
+    bne .damaged
+    lda #>host_parse_reu
+    ldy #macro_stock_pages
+    jsr prepare_snapshot_pages
+    lda #>macro_stock_stage
+    sta dma_c64+1
+    lda #$90
+    jsr dma
+    clc
+    rts
+.damaged:
+    sec
+    rts
+} else {
     sta .result+1
     ; Reload the bounded reader and repoint it at the protected seed.
     lda #>comparison_file_ram
@@ -60,3 +96,4 @@ restore_macro_stock:
     jmp close_companion_file
 .name: !text "RPMACR,S"
 .end_name:
+}

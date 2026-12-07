@@ -143,6 +143,7 @@ def build_stock(app, array_worker, output, acme):
         mount_bindings[name] = baseline[name]
     host = "readyos" if layout["hosted"] else "standalone"
     packet_name = PACKET_NAMES[host]
+    mount_bindings.update(tools["stock_cache_bindings"](layout, packet_name))
     mount, mount_labels = tools["assemble"](output, "record-index-mount", f"""{tools['asm_bindings'](mount_bindings)}
 run_stock_start = record_index_packet_stage
 run_stock_end = record_index_packet_end
@@ -197,6 +198,7 @@ def build_seed(layout, array_checkout, record_output, acme):
                     mount_record_index_worker=second, record_run_seed_second=offsets[1],
                     record_run_seed_seal=int.from_bytes(seed[-2:], "little"))
     host = "readyos" if layout["hosted"] else "standalone"
+    bindings.update(tools["stock_cache_bindings"](layout, SEED_NAMES[host]))
     bootstrap, symbols = tools["assemble"](record_output, "record-run-seed-bootstrap", f"""{tools['asm_bindings'](bindings)}
 run_stock_name = "{SEED_NAMES[host].upper()},S"
 * = ${stage:04x}

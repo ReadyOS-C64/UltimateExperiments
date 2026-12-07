@@ -71,6 +71,7 @@
     adc compile_arg_words-1,x
     sta compile_arg_words-1,x
 .append:
+append_parsed_record_result_snapshot = *
     lda current_term
     pha
     tya

@@ -382,7 +382,11 @@ select_record_value_argument:
     beq .value
 !if hosted {
     sta parser_scratch_end
+!ifdef readyos_scalar_reference {
+    jmp readyos_scalar_reference
+} else {
     jmp compile_reference_argument+3
+}
 } else {
     jmp compile_reference_argument
 }

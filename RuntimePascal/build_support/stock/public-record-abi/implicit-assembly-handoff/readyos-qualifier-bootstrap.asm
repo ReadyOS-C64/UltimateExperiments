@@ -13,11 +13,13 @@
 native_sign_boot_image:
 !pseudopc native_sign_bootstrap {
     !zone native_sign_loader
+!ifndef stock_rpsign_page {
     lda #.filename_end-.filename
     ldx #<.filename
     ldy #>.filename
     jsr native_sign_open
     bcs .close
+}
     lda #>asm_graph_qualify_gates
     ldx #>native_sign_end
     jsr native_sign_read
@@ -49,6 +51,9 @@ native_sign_boot_image:
 .filename_end:
 
     !fill native_sign_open-*,0
+!ifdef stock_rpsign_page {
+    rts
+} else {
     jsr $ffbd
     jsr host_source_drive
     lda #lf_source
@@ -59,16 +64,34 @@ native_sign_boot_image:
     ldx #lf_source
     jmp $ffc6
 +   rts
+}
 
     !fill native_sign_close-*,0
+!ifdef stock_rpsign_page {
+    rts
+} else {
     php
     jsr $ffcc
     lda #lf_source
     jsr $ffc3
     plp
     rts
+}
 
     !fill native_sign_read-*,0
+!ifdef stock_rpsign_page {
+    sta dma_c64+1
+    lda #stock_rpsign_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #stock_rpsign_pages
+    sta dma_len+1
+    lda #$91
+    jsr dma
+    clc
+    rts
+} else {
     !zone native_sign_pages
     stx .end_page+1
     sta .store+2
@@ -97,6 +120,7 @@ native_sign_boot_image:
     eor #$40
     cmp #1
     rts
+}
     !if * > declaration_names { !error "qualifier reader crosses the declarations" }
 }
 native_sign_boot_image_end:

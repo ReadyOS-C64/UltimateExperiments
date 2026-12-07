@@ -6,7 +6,11 @@ record_value_emit_local_assignment:
     beq +
     inx
 +   stx emit_type
+!ifdef emit_ordinal_local_expression_entry {
+    jsr emit_ordinal_local_expression_entry
+} else {
     jsr emit_statement_expression
+}
     ldx emit_stmt
     lda #2
     sta argument_stack

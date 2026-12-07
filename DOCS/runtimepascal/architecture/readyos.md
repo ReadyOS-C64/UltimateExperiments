@@ -8,7 +8,7 @@ Runtime Pascal has a standalone shell and an application build for ReadyOS Preco
 | ReadyOS bankless | `LOAD"PREBOOT",8`, then `RUN`. Select **RUNTIME PASCAL** in the launcher | App snapshot bank, with smaller working sets |
 | ReadyOS backed | Same ReadyOS boot and app | App snapshot bank and a second, app-owned working bank |
 
-The signed tests use 128 KiB REU for standalone and bankless ReadyOS, and 1 MiB for backed ReadyOS. The term **bankless** refers to the compiler's additional work bank. The profile still uses the app's REU snapshot and tail. Runtime Pascal selects that profile when a separate owned bank is unavailable.
+The published disk was tested at 128 KiB for standalone and bankless ReadyOS and at 1 MiB for backed ReadyOS. The diskless source build starts at 256 KiB. ReadyOS gives it a dedicated stock bank in addition to the app snapshot and selects compiler backing when another bank is available. The term **bankless** refers to the compiler's optional work bank. [Diskless release requirement](../requirements.md#no-code-loads-from-disk-after-startup)
 
 ## Ownership boundary
 

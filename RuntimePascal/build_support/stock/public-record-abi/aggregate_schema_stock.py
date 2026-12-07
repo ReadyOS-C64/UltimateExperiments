@@ -205,6 +205,7 @@ def build_backing(stage, products, codec, acme):
     bindings.update(run_stock_start=start, run_stock_end=end,
                     record_schema_cache_ram=READYOS_CACHE_RAM,
                     aggregate_schema_seal=int.from_bytes(packet[-2:], "little"))
+    bindings.update(tools["stock_cache_bindings"](layout, DISK_NAME))
     if decode_cache:
         bindings["ordinal_schema_decode_cache"] = 1
     source = stage / "aggregate-schema-seed.asm"

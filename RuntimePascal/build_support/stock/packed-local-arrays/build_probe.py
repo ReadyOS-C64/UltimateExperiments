@@ -110,7 +110,7 @@ def main():
         stage = Path(temporary) / "app"
         flavor = "runtimepascal-readyos" if readyos else "runtimepascal"
 
-        def stage_app(tree, products, name, features, *, seed=False):
+        def stage_app(tree, products, name, features, *, seed=False, desktop=False):
             if name == flavor:
                 copytree(tree, stage)
 

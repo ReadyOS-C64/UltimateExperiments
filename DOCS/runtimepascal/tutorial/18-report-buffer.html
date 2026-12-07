@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>18. Hand a saved reading to a second DLL · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: 18. Hand a saved reading to a second DLL"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="README.html">Tutorial book</a></li><li><a href="../reference/README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../architecture/timing.html">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#make-room-for-the-sender-and-receiver">Make room for the sender and receiver</a></li><li><a href="#pack-the-two-words-and-pass-the-handle">Pack the two words and pass the handle</a></li><li><a href="#check-that-a-rejected-transfer-leaves-the-previous-bytes">Check that a rejected transfer leaves the previous bytes</a></li><li><a href="#check-what-survives-publication-and-freeing-the-block">Check what survives publication and freeing the block</a></li><li><a href="#practice-releasing-an-allocation-on-failure">Practice releasing an allocation on failure</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="18-report-buffer.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="18-hand-a-saved-reading-to-a-second-dll">18. Hand a saved reading to a second DLL</h1>
+<p><a href="17-grid-tune.html">Previous chapter</a> · <a href="README.html">Workshop map</a></p>
+<p>The last chapter changed one live sample while leaving the archived reading alone. Now send that archived reading to another DLL in the same session. The Assembly sender puts the two words into its private Buffer and copies them into a Heap block. The Pascal receiver takes the returned handle. You will check all three copies by changing the sender and trying an out-of-range transfer.</p>
+<h2 id="make-room-for-the-sender-and-receiver">Make room for the sender and receiver</h2>
+<p>Add <a href="../examples/sampsend.pas">SAMPSEND.PAS</a> and <a href="../examples/sampread.pas">SAMPREAD.PAS</a> to the typed workshop disk as SEQ files. Follow <a href="01-editor.html#transfer-a-source-file-from-your-host">the host transfer steps</a> for each file.</p>
+<ol>
+<li>If you are continuing from chapter 17, press <strong>F8</strong> to select <strong><code>GridTune</code></strong>, then <strong>Ctrl-U</strong> to unload it. If you are starting fresh, press <strong>Ctrl-L</strong> and load <strong><code>PRESET.RPD</code></strong> instead. Either route gives you seven registered DLLs.</li>
+<li>Select <strong><code>Preset</code></strong> and use <strong>Ctrl-F <code>RESTORE</code></strong>. This establishes the archived pair <strong><code>$20FF</code></strong> and <strong><code>$0449</code></strong>. With <code>Preset</code> still selected, press <strong>Ctrl-U</strong> to unload it. The archive belongs to <code>Session</code>, which remains registered.</li>
+<li>Press <strong>F2</strong>, open <strong><code>SAMPSEND.PAS</code></strong>, and press <strong>F1</strong>. Then load and build <strong><code>SAMPREAD.PAS</code></strong>. You have eight registered DLLs again.</li>
+</ol>
+<p>The example uses handle <strong><code>0101</code></strong> in the shell steps below because a fresh Heap issues it for the first allocation. If you have already used the Heap in this session, use the handle that <code>PACK</code> actually returns.</p>
+<h2 id="pack-the-two-words-and-pass-the-handle">Pack the two words and pass the handle</h2>
+<ol>
+<li>On <strong><code>SampRead</code></strong>, press <strong>F3</strong> for <strong><code>$0000</code></strong>. Its first export calls <code>SampSend.Value()</code>. It reads the sender&#39;s Buffer at offset 0 even though <code>SampRead</code> is selected. On the same unit, use <strong>Ctrl-F <code>OWN</code></strong> with <strong><code>0</code></strong> to read the receiver&#39;s own word. It also starts at <strong><code>$0000</code></strong>.</li>
+<li>Select <strong><code>SampSend</code></strong> with <strong>F8</strong> and use <strong>Ctrl-F <code>PACK</code></strong> for <strong><code>$0101</code></strong>. <code>Pack</code> allocates five bytes, copies <code>Session.Recall(0)</code> and <code>Session.Recall(1)</code> into its Buffer, then calls <code>Heap.Stash(Handle, 1, 4)</code>.</li>
+<li>Select <strong><code>SampRead</code></strong> again. <strong>F3</strong> now reads <strong><code>$20FF</code></strong> from the sender. <strong>Ctrl-F <code>OWN</code></strong> with <strong><code>0</code></strong> still reads <strong><code>$0000</code></strong> from the receiver.</li>
+<li>On <strong><code>SampRead</code></strong>, use <strong>Ctrl-F <code>PULL</code></strong>. Enter <strong><code>0101</code></strong> for the handle and <strong><code>4</code></strong> for the byte count. The result <strong><code>$0004</code></strong> confirms the transfer. Use <strong>Ctrl-F <code>OWN</code></strong> with <strong><code>0</code></strong> for <strong><code>$20FF</code></strong>, then with <strong><code>2</code></strong> for <strong><code>$0449</code></strong>.</li>
+</ol>
+<p>The same four bytes occupy a different range in the Heap. The offset argument refers to the Heap block. Both operations start at byte zero of the Buffer owned by the DLL that calls the provider.</p>
+<table>
+<thead>
+<tr>
+<th>Storage just after <code>PULL</code></th>
+<th>Byte 0</th>
+<th>Byte 1</th>
+<th>Byte 2</th>
+<th>Byte 3</th>
+<th>Byte 4</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Sender Buffer</td>
+<td><code>FF</code></td>
+<td><code>20</code></td>
+<td><code>49</code></td>
+<td><code>04</code></td>
+<td><code>00</code></td>
+</tr>
+<tr>
+<td>Heap block</td>
+<td><code>00</code></td>
+<td><code>FF</code></td>
+<td><code>20</code></td>
+<td><code>49</code></td>
+<td><code>04</code></td>
+</tr>
+<tr>
+<td>Receiver Buffer</td>
+<td><code>FF</code></td>
+<td><code>20</code></td>
+<td><code>49</code></td>
+<td><code>04</code></td>
+<td><code>00</code></td>
+</tr>
+</tbody></table>
+<p><code>Buf.Write</code> stores each word with its low byte first. <code>Pack</code> checks A and X for a zero allocation result before <code>.store Block</code> uses the registers to index the frame. It returns the handle after the full four-byte transfer. If the transfer fails after allocation, it frees the block before returning.</p>
+<p>In <code>SAMPSEND.PAS</code>, <code>.call Session.Recall, #0</code> returns the archived total in A and X. <code>.store Reading</code> keeps it as a frame-local word, and <code>.call Buf.Write, #0, Reading</code> writes it at the start of the sender&#39;s Buffer. The second sequence uses <code>#1</code> for <code>Recall</code> and <code>#2</code> for <code>Buf.Write</code>, so the label code occupies the next word. <a href="../reference/assembly.html#abi-frames-and-scalar-calls">Assembly frame helpers</a></p>
+<h2 id="check-that-a-rejected-transfer-leaves-the-previous-bytes">Check that a rejected transfer leaves the previous bytes</h2>
+<ol>
+<li>Select <strong><code>SampSend</code></strong>. Use <strong>Ctrl-F <code>MARK</code></strong> with <strong><code>9999</code></strong>. That changes the first word of the sender&#39;s Buffer. Then use <strong>Ctrl-F <code>SAVE</code></strong> with <strong><code>0101</code></strong> and <strong><code>5</code></strong>. This asks <code>Heap.Stash</code> to write five bytes beginning at offset 1. The last byte would fall outside the five-byte block. Expect <strong><code>ERROR $0B 0000</code></strong>.</li>
+<li>Select <strong><code>SampRead</code></strong>. <strong>F3</strong> now gives <strong><code>$9999</code></strong> from the sender&#39;s Buffer. Use <strong>Ctrl-F <code>PULL</code></strong> with <strong><code>0101</code></strong> and <strong><code>4</code></strong> again, then <strong><code>OWN</code></strong> with <strong><code>0</code></strong> for <strong><code>$20FF</code></strong>. The valid fetch still sees the original Heap bytes.</li>
+<li>On <strong><code>SampRead</code></strong>, try the following counts with the same handle. The largest permitted Buffer transfer is 512 bytes, and the Heap range must fit its own block.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Count at the hex prompt</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>5</code></strong></td>
+<td><strong><code>$0B</code></strong>. This count fits the Buffer but exceeds the Heap range at offset 1.</td>
+</tr>
+<tr>
+<td><strong><code>0</code></strong></td>
+<td><strong><code>$0B</code></strong>. The transfer requires a positive count.</td>
+</tr>
+<tr>
+<td><strong><code>0201</code></strong></td>
+<td><strong><code>$0F</code></strong>. This count is 513 bytes and exceeds the Buffer&#39;s 512 bytes.</td>
+</tr>
+</tbody></table>
+<ol start="4">
+<li>Press <strong>F6</strong> and <strong>F3</strong>. The linked code is restored and the sender still gives <strong><code>$9999</code></strong>. Use <strong>Ctrl-F <code>OWN</code></strong> with <strong><code>0</code></strong> and <strong><code>2</code></strong> to check the receiver&#39;s retained pair <strong><code>$20FF</code></strong> and <strong><code>$0449</code></strong>.</li>
+</ol>
+<p>On ReadyOS, you can also press <strong>Ctrl-B</strong>, reenter Runtime Pascal from the launcher, and repeat those reads. F3 still gives <code>$9999</code>, and <code>OWN</code> with <code>0</code> still gives <code>$20FF</code>.</p>
+<h2 id="check-what-survives-publication-and-freeing-the-block">Check what survives publication and freeing the block</h2>
+<ol>
+<li>Load and build <strong><code>SAMPSEND.PAS</code></strong> again. Leave <strong><code>SampRead</code></strong> registered. Select it with <strong>F8</strong> and press <strong>F3</strong> for <strong><code>$0000</code></strong>. The new sender publication starts with its own zeroed Buffer. Its existing caller still reaches it.</li>
+<li>On <strong><code>SampRead</code></strong>, use <strong>Ctrl-F <code>OWN</code></strong> with <strong><code>0</code></strong> for <strong><code>$20FF</code></strong>. Use <strong><code>PULL</code></strong> with <strong><code>0101</code></strong> and <strong><code>4</code></strong> for <strong><code>$0004</code></strong>. Both the receiver&#39;s existing copy and the shared Heap block survived the sender replacement.</li>
+<li>Still on <strong><code>SampRead</code></strong>, use <strong>Ctrl-F <code>DROP</code></strong> with <strong><code>0101</code></strong> for <strong><code>$0001</code></strong>. The sender created the block, and the receiver can free it using the handle. <strong><code>PULL</code></strong> with the same handle and count now gives <strong><code>ERROR $0A 0000</code></strong>. <strong><code>OWN</code></strong> with <strong><code>0</code></strong> still returns the word it copied earlier.</li>
+<li>Select <strong><code>Session</code></strong> and use <strong>Ctrl-F <code>RECALL</code></strong> with <strong><code>0</code></strong> and <strong><code>1</code></strong>. The archive still gives <strong><code>$20FF</code></strong> and <strong><code>$0449</code></strong>.</li>
+</ol>
+<p>The archived reading belongs to <code>Session</code>. Each Buffer belongs to its calling DLL, and the Heap block lives until a valid handle is used to free it. Watch those three lifetimes when designing a longer handoff. <a href="../reference/providers.html">Heap and Buffer contracts</a> · <a href="../reference/diagnostic-labs.html#tell-heap-exhaustion-invalid-ranges-and-old-handles-apart">Exercise Heap exhaustion and handle reuse</a></p>
+<h2 id="practice-releasing-an-allocation-on-failure">Practice releasing an allocation on failure</h2>
+<p>Make a copy of <code>SAMPSEND.PAS</code> named <code>SENDBAD.PAS</code>. In <code>Pack</code>, change <code>.call Heap.Stash, Block, #1, #4</code> to <code>.call Heap.Stash, Block, #1, #5</code>. Build the copy and use <strong>Ctrl-F <code>PACK</code></strong>. It allocates a block, detects the invalid range with <strong><code>$0B</code></strong>, and frees the block through the <code>Failed</code> path. Build the original <code>SAMPSEND.PAS</code> again and call <code>PACK</code>. Starting from the fresh-Heap sequence above, this returns <strong><code>$0301</code></strong>. Generation 2 was used by the rejected transfer, and slot 1 is available again. Free <code>0301</code> through <code>SampRead.Drop</code>.</p>
+<p><a href="README.html">Back to the workshop map</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

@@ -49,9 +49,12 @@ def build_checkout(stage, layout, acme="acme"):
     driver, _ = assemble_source_loan(
         stage, layout, driver_address, SOURCE_LOAN, acme, pages=SOURCE_LOAN_BYTES // 256,
         footer=entries[FOOTER_ENTRY + "_entry"],
+        only_status="ordinal_loop_shared_scope" in layout or "ordinal_step_stock" in layout,
     )
     if driver_address + len(driver) > min(layout["branch_mode"], layout["schema_select_hook"]):
         raise ValueError("The callable source-loan driver crosses live Generate dispatch or branch rows")
+    if "step_emit_bridge_base" in layout and driver_address + len(driver) > layout["step_emit_bridge_base"]:
+        raise ValueError("The standalone callable driver crosses the step bridge")
     wire = pack("<H", driver_address) + pack_block(driver) + pack("<H", GATE_SEED) + pack_block(worker)
     packet = checked_header(wire, SOURCE_LOAN_BYTES, 0)
     decoded_driver, next_block = unpack_stream_block(packet, 2)
@@ -133,6 +136,11 @@ def main():
     native_parse = "--native-callable-parse" in argv
     if native_parse:
         argv.remove("--native-callable-parse")
+    public_headers = "--public-ordinal-headers" in argv
+    if public_headers:
+        argv.remove("--public-ordinal-headers")
+        if not native_parse:
+            raise SystemExit("Public ordinal headers require --native-callable-parse")
     if len(argv) < 2 or "--standalone" not in argv or "--standalone-private-ordinals" not in argv:
         raise SystemExit("Use this wrapper with build_experiment.py --standalone --standalone-private-ordinals")
     builder = Path(argv.pop(1)).resolve()
@@ -150,9 +158,9 @@ def main():
     if native_parse:
         text = replace_once(
             text, "                configure_private_emit(stage, readyos, reu_page=emit_page)\n",
-            """                configure_private_emit(stage, readyos, reu_page=emit_page)
+            f"""                configure_private_emit(stage, readyos, reu_page=emit_page)
                 from ordinal_callable_standalone_parse_stock import configure_stock
-                configure_stock(stage)
+                configure_stock(stage, public_headers={public_headers!r})
 """)
     argv[0] = str(builder)
     exec(compile(text, str(builder), "exec"), {"__file__": str(builder), "__name__": "__main__"})

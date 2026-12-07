@@ -23,7 +23,9 @@ ACTUAL_REFS = 0xD050
 ACTUALS_END = 0xD100
 ENTRIES = ("ordinal_argument_kind", "emit_ordinal_actual", "emit_ordinal_call_prefix", "emit_ordinal_result")
 STORE_ENTRY = "emit_checked_ordinal_assignment"
+LOCAL_ENTRY = "emit_ordinal_local_expression"
 FOOTER_ENTRY = "append_ordinal_footer_and_initializers"
+PUBLIC_CALL_ENTRIES = ("emit_ordinal_intern_import", "begin_ordinal_emit_pass")
 
 
 def replace(path, old, new):
@@ -36,15 +38,30 @@ def replace(path, old, new):
 def configure_signed_callable_emit(stage, gates):
     """Apply the size-preserving routes only for a caller mounting the workers."""
     src = stage / "src"
-    names = (*ENTRIES, STORE_ENTRY)
+    names = (*ENTRIES, STORE_ENTRY, LOCAL_ENTRY, *PUBLIC_CALL_ENTRIES, "emit_ordinal_step_dispatch")
     prefix = "".join(f"{name}_entry = ${gates[name + '_entry']:04x}\n"
                      for name in names if name + "_entry" in gates)
     replace(src / "main.asm", "!cpu 6510\n", "!cpu 6510\n" + prefix)
     if STORE_ENTRY + "_entry" in gates:
         replace(src / "emitflow.asm", "    jsr emit_increment\n    bcc .advance\n",
                 "    jsr emit_checked_ordinal_assignment_entry\n    bcc .advance\n")
+    if LOCAL_ENTRY + "_entry" in gates:
+        replace(src / "emitflow.asm", "    and #$ff-stmt_boolean_atom\n",
+                "    and #$ff-stmt_boolean_atom-stmt_word\n")
+        local = src / "emitlocals.asm"
+        text = local.read_text()
+        target = "    sta emit_type\n    jsr emit_statement_expression\n"
+        if target in text:
+            replace(local, target,
+                    "    sta emit_type\n    jsr emit_ordinal_local_expression_entry\n")
     if ENTRIES[0] + "_entry" not in gates:
         return
+    if PUBLIC_CALL_ENTRIES[0] + "_entry" in gates:
+        emitter = src / "emitter.asm"
+        replace(emitter, "    jsr intern_import\n    jsr record_operand\n",
+                "    jsr emit_ordinal_intern_import_entry\n    jsr record_operand\n")
+        native = "load_indexed_emit" if "    jsr load_indexed_emit\n" in emitter.read_text() else "indexed_emit_begin"
+        replace(emitter, f"    jsr {native}\n", "    jsr begin_ordinal_emit_pass_entry\n")
     replace(src / "emitter.asm", "    lda term_kind,x\n    bne .expression\n    txa\n",
             "    jsr ordinal_argument_kind_entry\n    bne .expression\n    txa\n")
     replace(src / "emitter.asm", ".expression:\n    txa\n    jsr emit_expression\n    lsr .literal_live\n",

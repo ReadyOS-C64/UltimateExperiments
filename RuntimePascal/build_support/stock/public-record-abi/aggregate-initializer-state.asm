@@ -81,6 +81,11 @@ mark_owned_record_field_mode:
 .string:
     jmp mark_string_index_shape
 
+!ifdef ordinal_step_parse_bridge {
+    !if * > ordinal_step_parse_bridge {
+        !error "Aggregate initializer overlaps the ordinal expression trampoline"
+    }
+}
 !fill record_frame_bound_entry-*,0
     ldx record_selected_aggregate
     cpx #aggregate_string_field

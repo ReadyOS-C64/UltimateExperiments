@@ -17,14 +17,30 @@ parse_ordinal_ord:
     cmp #'('
     bne .ordinary
 !ifndef ordinal_ord_compact_lookup {
+!ifndef ordinal_ord_stock_lookup {
     jsr lookup_routine
     bcc .ordinary
+}
 }
     jsr lookup_external
     bcc .ordinary
     jsr bump
+!ifdef ordinal_ord_inline_var {
+    lda array_reference_id
+    pha
+    lda actual_signature
+    pha
+    jsr read_scoped_nominal_ordinal_name
+} else {
     jsr read_nominal_ordinal_name
+}
     bcs .bad
+!ifdef ordinal_ord_inline_var {
+    pla
+    sta actual_signature
+    pla
+    sta array_reference_id
+}
     tya
     pha
     lda #')'
@@ -46,6 +62,7 @@ parse_ordinal_ord:
     sta compact_ordinal_tail_slot,x
     pla
 }
+!ifdef ordinal_ord_stock_lookup { clc }
 .done:
     rts
 .ordinary:
@@ -53,7 +70,13 @@ parse_ordinal_ord:
     sec                         ; continue the ordinary external lookup
     rts
 } else {
+!ifdef ordinal_ord_stock_lookup {
+    lda #0
+    sec
+    rts
+} else {
     jmp ordinal_ord_native_operand
+}
 }
 .bad:
     jmp syntax_at_name

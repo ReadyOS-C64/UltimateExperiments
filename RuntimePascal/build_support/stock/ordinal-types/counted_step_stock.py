@@ -303,6 +303,8 @@ def assemble_readyos_ordinal_gateway(stage, layout, acme=None):
         bindings = "".join(f"{name} = ${layout[name]:x}\n"
                            for name in ("ordinal_gateway_ram", "ordinal_gateway_bytes",
                                         "dma", "compact_ordinal_worker"))
+        if "ordinal_typed_loops" in layout:
+            bindings += "ordinal_typed_loops = 1\n"
         checks = "".join(f'!if {name} <> ${layout[name]:x} {{ !error "Ordinal gateway {name} moved" }}\n'
                          for name in READY_COMPACT_GATE_OFFSETS)
         source.write_text(f"""!cpu 6510

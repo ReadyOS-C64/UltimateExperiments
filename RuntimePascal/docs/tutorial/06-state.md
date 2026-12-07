@@ -55,6 +55,8 @@ The signed heap holds 3 KiB on standalone and 1,792 bytes on ReadyOS. It allocat
 
 When checking errors, record the order of writes. Runtime helpers can report a Run error and execution can continue through the rest of an expression. Make an explicit decision about failure before using a returned zero as if it were a successful handle or before committing a series of writes.
 
+To see each of the three Heap errors on demand, use the [Heap diagnostics lab](../reference/diagnostic-labs.md#tell-heap-exhaustion-invalid-ranges-and-old-handles-apart). It carries a successful handle through F6, frees it, and reads both the old and new handle after the slot is reused.
+
 ## Transfer a whole buffer
 
 Build [BULK.PAS](../../examples/bulk.pas). Its first call does the following work.
@@ -68,6 +70,8 @@ Build [BULK.PAS](../../examples/bulk.pas). Its first call does the following wor
 A `Buf.Read` or `Buf.Write` takes a byte offset between 0 and 510 for the full two-byte word. `Heap.Stash` and `Heap.Fetch` take a handle, a heap byte offset, and a count of 1–512 bytes. The count starts at the beginning of the private buffer. The owner is the DLL whose code contains the call, even when another DLL is selected in the shell. That rule lets two libraries use the same offsets independently.
 
 Standalone and compiler-backed ReadyOS page private buffers through one 512-byte working window. Bankless ReadyOS uses fixed CPU buffers. Caller code sees the same `Buf` operations in both profiles. F6 preserves a published DLL's buffer. A successful publication initializes its buffer. Write different values in two small units with the same `Buf` offsets to see the owner boundary.
+
+In [chapter 18](18-report-buffer.md), you will pass a Heap handle between two DLLs, select one caller, and read both private Buffers. You can also follow that lab to check which bytes survive a rejected transfer.
 
 ## Follow the command through memory
 
@@ -85,7 +89,7 @@ Standalone and compiler-backed ReadyOS page private buffers through one 512-byte
                                      near state, REU state, Heap and Buf
 ```
 
-The editor, Build, and Run switch at command boundaries. Build uses separate parsing, emission and finalization work areas with overlays. The compiler can move intermediate records to REU when that backing is available. ReadyOS bankless mode uses more disk-supplied compiler pieces. Run restores the selected root and reachable DLLs and can use CPU regions freed by compiler or editor work. F6 releases linked code explicitly. It leaves the canonical object and compatible live state available for another Run. See the [runtime and ABI architecture](../architecture/README.md) for the exact owner and phase boundaries.
+The editor, Build, and Run switch at command boundaries. Build uses separate parsing, emission and finalization work areas with overlays. The compiler can move intermediate records to REU when that backing is available. On the original disk, ReadyOS can open compiler files during Build. The boot-time cache disk stages its stock before the shell prompt. Run restores the selected root and reachable DLLs and can use CPU regions freed by compiler or editor work. F6 releases linked code explicitly. It leaves the canonical object and compatible live state available for another Run. [Runtime and ABI architecture](../architecture/README.md) · [Disk editions](01-editor.md#choose-the-instructions-for-your-disk)
 
 The measured signed placement pool is 11,776 eligible CPU bytes on standalone and compiler-backed ReadyOS, and 6,656 on bankless ReadyOS. Both have 4,608 fixed bytes, with 7,168 and 2,048 borrowed bytes respectively. This is placement capacity for Run as a whole. The session has eight published DLL slots, and each DLL's fixed payload has its own 511-byte limit shared by emitted code, scratch and initial images. A measured eight-unit example compiled 176 source lines with 3,406 bytes of DLL payload in the backed profile and 2,302 in the bankless compact variant. Source lines, object payload and peak resident execution space count different things. Use your actual closure and data sizes to plan a library.
 

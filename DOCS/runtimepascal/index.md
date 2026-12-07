@@ -1,22 +1,30 @@
 # Runtime Pascal
 
-Runtime Pascal is an editor, native Pascal and 6510 assembler compiler, and live DLL runtime for the Commodore 64. The C64 performs the compile and link. Load both frontends on the same disk and call between them through the same ABI. Build a library, publish a caller, then edit and rebuild the library while the caller stays registered.
+Runtime Pascal edits and compiles Pascal and 6510 Assembly on the Commodore 64. Both languages publish DLLs that can call each other. You can rebuild a compatible provider while its callers stay registered.
 
-**Start with the demo disk.** Attach it as drive 8 and enable a 128 KiB REU for standalone. From BASIC, `LOAD"RPSTAND",8` then `RUN`. Use Ctrl-L to load `CHECKD.RPD` and press F3 for `$42`. The runtime resolves the other four DLLs from disk. Use the editor to rebuild `D.PAS` and see the existing caller return `$40`. The same disk boots ReadyOS via `PREBOOT`.
+## Try the demo
 
-[Demo D81 with saved DLLs](../downloads/runtimepascal-module-session.d81) · [Clean signed D81](../downloads/runtimepascal.d81) · [Boot and live DLL guide](guide.md)
+1. Mount the demo D81 as drive 8 and enable the REU. From BASIC type `LOAD"RPSTAND",8`, press RETURN, then type `RUN` and press RETURN. For ReadyOS load `PREBOOT` in place of `RPSTAND`, and choose Runtime Pascal if you reach the launcher. The published demo runs with a 128 KiB REU. [Demo D81 with saved DLLs](../downloads/runtimepascal-module-session.d81)
+2. At the Runtime Pascal shell press **Ctrl-L**. Type **`CHECKD.RPD`** and press RETURN. Wait for **`DLL LOADED`** and **`UNIT CHECKD`**. Press **F3** for **`$42`**.
+3. Press **F2**, type **`D.PAS`**, and press RETURN. Press **Ctrl-E** to view the source. Press **F1** and wait for **`BUILT`**. Press **F3** for **`$20`** from the rebuilt provider.
+4. Press **RUN/STOP** to leave Edit. Press **F8** until you see **`UNIT CHECKD`**, then press **F3** for **`$40`**. The caller is now using the rebuilt `D`. Press **F6**, then **F3** again to run the same graph after restoring it from REU.
+
+The published demo may read compiler helpers from disk during F1. The boot-time cache build needs at least 256 KiB REU and loads compiler stock before the shell prompt. If you switch images, boot Runtime Pascal from the newly mounted disk. [Disk editions and startup steps](tutorial/01-editor.md#choose-the-instructions-for-your-disk) · [Clean signed D81](../downloads/runtimepascal.d81)
+
+The current source build uses a 256 KiB or larger REU and preloads all system code before the ready prompt. Use a 512 KiB or larger REU for the backed ReadyOS timing profile. [Build the diskless D81](build.md#rebuild-the-signed-disk)
 
 ## Find your route
 
 | What you want to do | Where to go |
 | --- | --- |
-| Boot the disk, edit a source, and replace a running library | [Developer overview](guide.md) |
+| Rebuild the library from source and follow the keys on screen | [Boot and live DLL guide](guide.md) |
 | Learn by building a Pascal application and mixing in 6510 assembly | [Tutorial book](tutorial/README.md) |
 | Look up a language rule, directive, key, or error | [Reference](reference/README.md) |
 | Trace a call through the ABI, allocator, or REU | [Architecture and ABI](architecture/README.md) |
 | Compare first Build, rebuild, and repeated DLL call timings | [Measured performance](architecture/timing.md) |
 | See actual edit, build, error, run, and disk-load screens | [Gallery](gallery.md) |
 | Build the PRGs and signed D81 from the repository | [Build and release](build.md) |
+| Check the system-code residency release requirement | [Requirements](requirements.md) |
 
 ## What fits
 

@@ -32,14 +32,33 @@ emit_fixed_array_actual:
 ; A holds the inclusive element span low byte, X holds its high bit
 ; and the word flag in bit six, and Y is the usual Emit cursor.
 !ifndef array_value_snapshot_entry { array_value_snapshot_entry = snapshot_array_actual }
+!ifdef native_fixed_array_admission {
+!macro emit_fixed_array_extent .entry {
+    pha
+    lda #<.entry
+    jmp emit_array_value_extent_inputs
+}
+}
 emit_snapshot_array_actual:
+!ifdef native_fixed_array_admission {
+    pha
+    lda #<array_value_snapshot_entry
+} else {
     jsr emit_array_value_extent_inputs
     lda #<array_value_snapshot_entry
     ldx #>array_value_snapshot_entry
     jmp emit_array_value_target
+}
 
+!zone emit_array_value_extent_inputs
 emit_array_value_extent_inputs:
+!ifdef native_fixed_array_admission {
+    sta .target_low+1
+    lda #object_fixed_array_value
+    jsr require_control_version
+} else {
     pha
+}
     lda #$a9                    ; LDA #span low
     jsr put
     pla
@@ -55,9 +74,22 @@ emit_array_value_extent_inputs:
     and #$40
     jsr put
     lda #$20                    ; JSR the checked Run overlay entry
+!ifdef native_fixed_array_admission {
+    jsr put
+.target_low:
+    lda #0
+} else {
     jmp put
 
 emit_array_value_target:
+}
     jsr put
+!ifdef native_fixed_array_admission {
+    !if (>array_value_snapshot_entry <> >array_value_reserve_result_entry) | (>array_value_snapshot_entry <> >array_value_copy_result_entry) {
+        !error "Fixed-array value gates must share a Run page"
+    }
+    lda #>array_value_snapshot_entry
+} else {
     txa
+}
     jmp put

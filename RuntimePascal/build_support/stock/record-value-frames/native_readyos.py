@@ -4,6 +4,7 @@ from os import environ
 from pathlib import Path
 from runpy import run_path
 from shutil import copyfile
+from struct import pack
 from subprocess import run
 
 
@@ -174,6 +175,7 @@ def build_workers(stage):
     record_results = "native_pascal_record_results" in symbols
     snapshot_fields = SNAPSHOT_FIELDS
     bounded_strings = "native_string_signature_rows" in symbols
+    decoded_stock = "stock_cache_enabled" in symbols and bounded_strings
     ordinal_emit = None
     ordinal_emit_stock = b""
     ordinal_emit_seal = ""
@@ -352,6 +354,7 @@ record_value_worker_ram = record_value_emit_ram
     parse_prelude = b""
     bounded_packet = b""
     parse_prelude_seal = {}
+    decoded_workers = []
     if record_results:
         classifier_ram = symbols["asm_header_ram"]
         if "record_whole_result_fields" not in symbols:
@@ -406,6 +409,7 @@ record_value_worker_ram = record_value_emit_ram
                 parts.append(boot["checked_header"](stream, extent, 0))
             first, second = parts
             bounded_packet = first + second
+            decoded_packets = [first, second]
             array_packet_fields = ""
             if "native_fixed_array_compiler" in symbols:
                 compiler = run_path(str(HERE.parent / "fixed-array-values" / "compiler_stock.py"))
@@ -427,6 +431,7 @@ record_value_worker_ram = record_value_emit_ram
                     copy_stock = ordinal["readyos_ordinal_gateway"](stage, symbols, copy_stock, boot)
                     arrays = arrays[:-len(copy_stock)] + copy_stock
                 bounded_packet += arrays
+                decoded_packets.extend((main_array_stock, aggregate_stock, arena_stock, copy_stock))
                 array_packet_fields = (
                     f"fixed_array_compiler_packet_end = ${stage_ram + len(main_array_stock):04x}\n"
                     f"fixed_array_compiler_seal_low = {main_array_stock[-2]}\n"
@@ -453,11 +458,18 @@ record_value_worker_ram = record_value_emit_ram
                 if "ordinal_loop_ram" in symbols:
                     ordinal_packet, ordinal_fields = ordinal["readyos_ordinal_packet"](stage, symbols)
                     bounded_packet += ordinal_packet
+                    decoded_packets.append(ordinal_packet)
                     array_packet_fields += ordinal_fields
                 if "native_ordinal_parse_stock" in symbols:
                     ordinal_parse = run_path(str(HERE.parent / "ordinal-types/ordinal_parse_stock.py"))
                     parse_packet, parse_fields = ordinal_parse["readyos_packet"](stage, symbols)
                     bounded_packet += parse_packet
+                    if "ordinal_readyos_callable_parse" in symbols:
+                        # Each callable group has its own three-page seal.
+                        decoded_packets.extend(parse_packet[offset:offset+768]
+                                               for offset in range(0, len(parse_packet), 768))
+                    else:
+                        decoded_packets.append(parse_packet)
                     array_packet_fields += parse_fields
                 if ordinal_emit is not None:
                     ordinal_emit_packet, ordinal_emit_fields = ordinal_emit["readyos_packet"](
@@ -494,6 +506,14 @@ record_value_worker_ram = record_value_emit_ram
                                             symbols["record_value_packet_ram"], packet_end - len(banked_stream))
             parse_prelude = boot["checked_header"](parse_prelude[:-2] + banked_stream,
                                                   packet_end - symbols["record_value_packet_ram"], 0)
+            if decoded_stock:
+                decoded_workers.extend(prelude_workers)
+                decoded_workers.append((rows, signature_bytes))
+                for helper_packet in filter(None, decoded_packets):
+                    decoded_workers.extend(unpack_workers(boot, helper_packet))
+                if ordinal_emit is not None:
+                    decoded_workers.append((symbols["ordinal_emit_suffix_ram"],
+                                            ordinal_emit_packet[:symbols["ordinal_emit_suffix_bytes"]]))
             routes.update(signature_routes, bounded_signature_packed_stage=banked_stage)
         else:
             parse_prelude, _ = pack_workers(
@@ -501,6 +521,16 @@ record_value_worker_ram = record_value_emit_ram
                 symbols["record_value_packet_ram"], symbols["record_value_parse_prelude_end"])
         parse_prelude_seal = dict(zip(PARSE_PRELUDE_FIELDS, parse_prelude[-2:]))
     parse_stock = parse_prelude + bounded_packet + packet
+    if decoded_stock:
+        decoded_workers.extend(parse_workers)
+        if "readyos_scalar_reference" in symbols:
+            scalar_reference, _ = assemble_worker(stage, "scalar-reference",
+                                                  '!source "readyos-scalar-reference.asm"\n')
+            decoded_workers.append((symbols["readyos_scalar_reference"], scalar_reference))
+        parse_stock = pack_decoded_stock(stage, boot, symbols, decoded_workers)
+        parse_prelude_seal = dict(zip(PARSE_PRELUDE_FIELDS, parse_stock[510:512]))
+    elif "readyos_scalar_reference" in symbols:
+        raise ValueError("ReadyOS scalar reference recovery requires decoded Record stock")
     if emit_packet[-2:] != bytes((emit_low, emit_high)):
         raise ValueError("Record Emit companion does not match its reader seal")
     (stage / "record-value-stock.bin").write_bytes(parse_stock)
@@ -510,12 +540,81 @@ record_value_worker_ram = record_value_emit_ram
                   **emit_seal, **prelude_seal, **parse_prelude_seal)
     driver_fields = STOCK_FIELDS + (PARSE_PRELUDE_FIELDS if record_results else ())
     entry_source = "".join(f"{name} = ${routes[name]:02x}\n" for name in driver_fields)
+    if decoded_stock:
+        entry_source += "decoded_record_stock = 1\n"
     loader, entries = assemble_worker(stage, "driver", entry_source + '!source "readyos-value-loader.asm"\n',
                                       fields=("record_value_loader_middle",))
     split = entries["record_value_loader_middle"] - symbols["record_value_loader_ram"]
     (stage / "record-value-loader.bin").write_bytes(loader[:split])
     (stage / "record-value-loader-tail.bin").write_bytes(loader[split:])
     return routes, parse_stock + ordinal_emit_stock + emit_packet + loader
+
+
+def unpack_workers(boot, packet):
+    """Read the destination-tagged blocks of a checked companion."""
+    if len(packet) % 256 or boot["rolling_sum"](packet) != (0, 0):
+        raise ValueError("Invalid checked Record compiler packet")
+    stream = packet[:-2]
+    cursor = 0
+    while cursor + 2 <= len(stream):
+        target = int.from_bytes(stream[cursor:cursor+2], "little")
+        if target < 256:
+            break
+        image, cursor = boot["unpack_stream_block"](stream, cursor + 2)
+        yield target, image
+    if any(stream[cursor:]):
+        raise ValueError("Unexpected trailing bytes in Record compiler packet")
+
+
+def pack_decoded_stock(stage, boot, symbols, workers):
+    """Encode the final Parse loan and link its installer to exact CPU spans."""
+    header_extent = 512
+    staging = symbols["record_value_packet_ram"]
+    stage_end = symbols["record_value_packet_end"]
+    if staging + header_extent >= stage_end:
+        raise ValueError("No staging space remains after the decoded Record installer")
+    # Later members replace bytes from earlier ones. A post-entry snapshot
+    # preserves this ordering without carrying dead read/decode continuations.
+    installed = {}
+    for target, image in workers:
+        scalar_reference_loan = (target == symbols.get("readyos_scalar_reference")
+                                 and 0x02a7 <= target < target + len(image) <= 0x02f7)
+        if (not (scalar_reference_loan or 0x1000 <= target < target + len(image) <= 0x10000)
+                or target < stage_end and staging < target + len(image)):
+            raise ValueError("Decoded Record stock crosses its own staging loan")
+        installed.update(enumerate(image, target))
+
+    payload = bytearray()
+    descriptors = bytearray()
+    reu = symbols["stock_rpvalh_page"] * 256 + header_extent
+    addresses = sorted(installed)
+    if not addresses:
+        raise ValueError("No decoded Record compiler workers")
+    first = end = addresses[0]
+    # The sentinel closes the last span even if it includes $FFFF.
+    for address in (*addresses, 0x10001):
+        at_shadow_edge = address in (0xd000, 0xe000)
+        if first != end and (address != end or at_shadow_edge):
+            size = end - first
+            descriptors.extend(pack("<HHH", first, reu + len(payload), size))
+            payload.extend(installed[cursor] for cursor in range(first, end))
+            first = address
+        end = address + 1
+
+    capacity = symbols["stock_rpvalh_pages"] * 256 - header_extent
+    if len(payload) > capacity or len(descriptors) > 252:
+        raise ValueError(f"Decoded Record stock uses {len(payload)} payload bytes and "
+                         f"{len(descriptors)} descriptor bytes")
+    payload = bytes(payload).ljust(capacity, b"\0")
+    total, rolling = boot["rolling_sum"](payload)
+    fields = (f"record_decoded_sum = {total}\n"
+              f"record_decoded_rolling = {rolling}\n")
+    table = "\n".join("    !byte " + ",".join(str(byte) for byte in descriptors[index:index+6])
+                      for index in range(0, len(descriptors), 6))
+    installer, _ = assemble_worker(
+        stage, "decoded-record-stock", fields + '!source "readyos-decoded-record-stock.asm"\n'
+        + table + "\ndescriptor_bytes = *-descriptors\n")
+    return boot["checked_header"](installer, header_extent, 0) + payload
 
 
 def pack_workers(boot, workers, packet_ram, packet_end, *, align_end=False):

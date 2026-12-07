@@ -3,6 +3,13 @@
 !zone append_ordinal_footer_and_initializers
 append_ordinal_footer_and_initializers:
     lda emit_control_abi
+!ifdef ordinal_append_scoped {
+    bpl .private
+    jsr ordinal_append_scoped
+    bcc .initializers
+    jmp abort_emit
+.private:
+}
     cmp #object_ordinal_guard
     bne .initializers
     sta magic+2                  ; the mixed Record path can choose V121

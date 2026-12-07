@@ -54,8 +54,8 @@ def main():
     configure_stock = parse.configure_stock
     pack_parse_and_emit = standalone.pack_native_parse_and_emit
 
-    def configure_qualifier_stock(stage):
-        configure_stock(stage)
+    def configure_qualifier_stock(stage, *, public_headers=False):
+        configure_stock(stage, public_headers=public_headers)
         configure_transport(stage)
         configure_packer(stage)
 

@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Reproduce an error and find its stage · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Reproduce an error and find its stage"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../architecture/timing.html">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#separate-a-bad-entry-name-bad-hex-and-a-bad-runtime-value">Separate a bad entry name, bad hex, and a bad runtime value</a></li><li><a href="#separate-ambiguous-imports-from-a-missing-unit">Separate ambiguous imports from a missing unit</a></li><li><a href="#replace-a-recursive-routine-with-a-loop">Replace a recursive routine with a loop</a></li><li><a href="#tell-heap-exhaustion-invalid-ranges-and-old-handles-apart">Tell Heap exhaustion, invalid ranges, and old handles apart</a></li><li><a href="#see-two-individually-valid-frames-run-out-of-stack">See two individually valid frames run out of stack</a></li><li><a href="#distinguish-a-scalar-assembly-helper-from-a-checked-field-or-element-access">Distinguish a scalar Assembly helper from a checked field or element access</a></li><li><a href="#identify-a-startup-or-checked-compiler-stock-failure">Identify a startup or checked compiler stock failure</a></li><li><a href="#check-an-empty-selection-or-an-unnamed-buffer">Check an empty selection or an unnamed buffer</a></li><li><a href="#test-a-failure-at-another-boundary">Test a failure at another boundary</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="diagnostic-labs.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="reproduce-an-error-and-find-its-stage">Reproduce an error and find its stage</h1>
+<p><a href="editor.html#diagnostics">Editor and status codes</a> · <a href="README.html">Reference home</a> · <a href="../tutorial/README.html">Workshop map</a></p>
+<p>Start a disposable session on a writable copy of a signed disk. Each lab deliberately makes one operation fail and checks what you can still run afterward. The status number identifies a runtime or compiler condition. The command that produced it tells you which input to inspect.</p>
+<ul>
+<li><strong>Before a routine starts</strong>, check the selected unit, export name, and argument prompts.</li>
+<li><strong>During Build</strong>, inspect the current source and the registered providers. Press F1 from the shell to see the full diagnostic, then use Ctrl-G for an available source offset.</li>
+<li><strong>During Run</strong>, check the values used by the routine and the lifetime of their owners.</li>
+<li><strong>During a disk load</strong>, read the filename and any named import. Ctrl-L can report a file from deeper in the graph.</li>
+</ul>
+<p>Use F5 to clear the source buffer when starting a new unit. Press Ctrl-E to type the listing, then RUN/STOP to return to the shell. F4 saves the source under a new name. For a host transfer, follow the <a href="../tutorial/01-editor.html#transfer-a-source-file-from-your-host">SEQ source procedure</a>. Press F1 from the shell for each Build in these labs.</p>
+<h2 id="separate-a-bad-entry-name-bad-hex-and-a-bad-runtime-value">Separate a bad entry name, bad hex, and a bad runtime value</h2>
+<p>Imagine a supply box holding 100 items. The first export computes a share for four people. The named export lets you choose the number.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> ShareLab;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Share</span><span class="hljs-params">(People: word)</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Share(<span class="hljs-number">4</span>))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Share</span><span class="hljs-params">(People: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(<span class="hljs-number">100</span> <span class="hljs-keyword">div</span> People)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Save as <code>SHARELAB.PAS</code> and build it. F3 should return <code>$0019</code> for 25. In the shell, use Ctrl-F for each row below. Press Return after each export name and after any argument. The numeric argument prompt uses hex digits, so <code>A</code> would mean ten people.</p>
+<table>
+<thead>
+<tr>
+<th>Enter this export</th>
+<th>Enter this argument</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SHARE</code></td>
+<td><code>5</code></td>
+<td><code>RESULT $0014</code> for 20.</td>
+</tr>
+<tr>
+<td><code>SHRAE</code></td>
+<td>No prompt follows</td>
+<td><code>ERROR $13 0000</code>. Check the export spelling and the selected unit.</td>
+</tr>
+<tr>
+<td><code>SHARE</code></td>
+<td><code>G</code></td>
+<td><code>ERROR $08 0000</code>. The argument reader stopped before entering the routine.</td>
+</tr>
+<tr>
+<td><code>SHARE</code></td>
+<td><code>0</code></td>
+<td><code>ERROR $10 0000</code>. Zero was valid input to the prompt. The division failed inside the routine.</td>
+</tr>
+</tbody></table>
+<p>F3 still gives <code>$0019</code>. The unit remains published. If zero people is a valid situation in your application, add a condition before the division that returns the result you want for that case. In other routines, use the same approach to check a string&#39;s length or an array&#39;s bounds before indexing.</p>
+<h2 id="separate-ambiguous-imports-from-a-missing-unit">Separate ambiguous imports from a missing unit</h2>
+<p>The <code>State</code> and <code>Far</code> providers both export <code>Read</code>. Here the two qualified names are visible at the call sites.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> ScopeLab;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">uses</span> State, <span class="hljs-keyword">Far</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(State.<span class="hljs-keyword">Read</span>() + <span class="hljs-keyword">Far</span>.<span class="hljs-keyword">Read</span>())
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Save as <code>SCOPELAB.PAS</code>, build the unit and press F3. Expect <code>$0000</code> in a fresh session where neither counter has been incremented. Both providers are part of the runtime. Ctrl-W only needs to show the user DLLs in this exercise.</p>
+<ol>
+<li>Edit the body to <code>Exit(Read())</code> and build again. Expect <code>$14</code>. The two listed providers both supply the name. The order of the <code>uses</code> list leaves the reference ambiguous.</li>
+<li>Press F3. The version that used both qualified calls still returns <code>$0000</code>.</li>
+<li>Restore the original body. Change the list to <code>uses State, Missing;</code> and build. Expect <code>$15</code>. The named unit must be available before a <code>uses</code> list can be used to resolve calls.</li>
+<li>Restore <code>uses State, Far;</code> and build again. The same source now reaches publication.</li>
+</ol>
+<p>A missing unit in <code>uses</code> and an unresolved import can look similar from the source. <code>$15</code> identifies the unavailable name in the list. <code>$04</code> identifies a dependency or signature problem. Read the accompanying <code>IMPORT</code> or <code>EXPECTED EXPORT</code> line for the latter. <a href="pascal.html#routines-and-calls">Name lookup rules</a> · <a href="editor.html#read-the-reason-after-a-link-error">Link error messages</a></p>
+<h2 id="replace-a-recursive-routine-with-a-loop">Replace a recursive routine with a loop</h2>
+<p>A staircase with heights 1, 2, 3 and 4 uses ten blocks. The first listing expresses the count recursively. The private routine has a base case, and its call graph still contains a cycle.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> Stair;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">implementation</span>
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Total</span><span class="hljs-params">(n: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">if</span> n = <span class="hljs-number">0</span> <span class="hljs-keyword">then</span> <span class="hljs-keyword">Exit</span>(<span class="hljs-number">0</span>);
+  <span class="hljs-keyword">Exit</span>(n + Total(n - <span class="hljs-number">1</span>))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Total(<span class="hljs-number">4</span>))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Save as <code>STAIR.PAS</code> and build it. Expect <code>$07</code>. Replace the private routine with this implementation, keeping the first export and its body.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Total</span><span class="hljs-params">(n: word)</span>:</span> word;
+<span class="hljs-keyword">var</span> I, Sum: word;
+<span class="hljs-keyword">begin</span>
+  I := n;
+  Sum := <span class="hljs-number">0</span>;
+  <span class="hljs-keyword">while</span> I &lt;&gt; <span class="hljs-number">0</span> <span class="hljs-keyword">do</span>
+  <span class="hljs-keyword">begin</span>
+    Sum := Sum + I;
+    I := I - <span class="hljs-number">1</span>
+  <span class="hljs-keyword">end</span>;
+  <span class="hljs-keyword">Exit</span>(Sum)
+<span class="hljs-keyword">end</span>;</code></pre>
+<p>Rebuild and press F3 for <code>$000A</code>. The loop accumulates the same four terms without reentering <code>Total</code>. This example exercises the compiler&#39;s local call graph. A cycle between published DLLs is handled at Link or Load and gives <code>$04</code> with <code>DEPENDENCY CYCLE</code>. <a href="pascal.html#statements-and-flow">Loop behavior</a> · <a href="../architecture/library.html#when-the-linker-can-bind-a-call">Link and publication</a></p>
+<h2 id="tell-heap-exhaustion-invalid-ranges-and-old-handles-apart">Tell Heap exhaustion, invalid ranges, and old handles apart</h2>
+<p>Use a fresh Runtime Pascal session so the Heap is empty. Save this unit as <code>POOLLAB.PAS</code> and build it. It gives you three console operations. <code>Take</code> allocates a block and marks the word at offset 254 when the block is at least 256 bytes long. <code>Peek</code> reads a word from a handle and byte offset. <code>Drop</code> frees a handle. F3 reads offset 254 of the most recently allocated block. Use size <code>0100</code> or larger to see the marker.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> PoolLab;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Take</span><span class="hljs-params">(Size: word)</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Peek</span><span class="hljs-params">(Handle, Offset: word)</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Drop</span><span class="hljs-params">(Handle: word)</span>:</span> word;
+
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">var</span> Current: word;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Peek(Current, <span class="hljs-number">254</span>))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Take</span><span class="hljs-params">(Size: word)</span>:</span> word;
+<span class="hljs-keyword">var</span> Handle, Written: word;
+<span class="hljs-keyword">begin</span>
+  Handle := Heap.Alloc(Size);
+  <span class="hljs-keyword">if</span> Handle = <span class="hljs-number">0</span> <span class="hljs-keyword">then</span> <span class="hljs-keyword">Exit</span>(<span class="hljs-number">0</span>);
+  Current := Handle;
+  <span class="hljs-keyword">if</span> Size &gt;= <span class="hljs-number">256</span> <span class="hljs-keyword">then</span>
+    Written := Heap.<span class="hljs-keyword">Write</span>(Handle, <span class="hljs-number">254</span>, <span class="hljs-number">$1234</span>);
+  <span class="hljs-keyword">Exit</span>(Handle)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Peek</span><span class="hljs-params">(Handle, Offset: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Heap.<span class="hljs-keyword">Read</span>(Handle, Offset))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Drop</span><span class="hljs-params">(Handle: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Heap.Free(Handle))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<ol>
+<li>Use <strong>Ctrl-F <code>TAKE</code></strong>, then <strong><code>0100</code></strong>. This requests 256 bytes and returns <strong><code>$0101</code></strong>. Press <strong>F3</strong> for <strong><code>$1234</code></strong>. The low byte of the marker occupies offset 254 and its high byte occupies 255.</li>
+<li>Use <strong>Ctrl-F <code>PEEK</code></strong> with <strong><code>0101</code></strong>, then <strong><code>00FE</code></strong>, for the same word. Repeat with <strong><code>00FF</code></strong>. Expect <strong><code>ERROR $0B 0000</code></strong> because the second byte would be outside the block. <strong><code>TAKE</code></strong> with <strong><code>0</code></strong> gives the same status for an invalid size. F3 still reads the marker.</li>
+<li>Keep calling <strong><code>TAKE</code></strong> with <strong><code>0100</code></strong>. The last successful handle is <strong><code>$0108</code></strong> on standalone and <strong><code>$0107</code></strong> on ReadyOS. The next request gives <strong><code>ERROR $09 0000</code></strong>. In this lab, standalone uses its eight handle slots and ReadyOS uses its seven available pages. Press <strong>F6</strong>, then use <strong><code>PEEK</code></strong> on <strong><code>0101</code></strong> at <strong><code>00FE</code></strong> for <strong><code>$1234</code></strong>. Code release leaves the Heap block live.</li>
+<li>Use <strong><code>DROP</code></strong> with <strong><code>0101</code></strong> for <strong><code>$0001</code></strong>. Now <strong><code>PEEK</code></strong> with <strong><code>0101</code></strong> and <strong><code>00FE</code></strong> gives <strong><code>ERROR $0A 0000</code></strong>.</li>
+<li>Use <strong><code>TAKE</code></strong> with <strong><code>0100</code></strong> again. It returns <strong><code>$0201</code></strong>. The same low byte identifies the reused slot and the new high byte identifies its generation. <strong><code>PEEK</code></strong> with <strong><code>0201</code></strong> and <strong><code>00FE</code></strong> gives <strong><code>$1234</code></strong>. The old <strong><code>0101</code></strong> still gives <strong><code>$0A</code></strong>.</li>
+</ol>
+<p>The allocations belong to the session. Free <code>0201</code> and <code>0102</code> through <code>0108</code> on standalone, or <code>0201</code> and <code>0102</code> through <code>0107</code> on ReadyOS. A fresh session also starts with an empty Heap. <a href="providers.html#heap-blocks">Heap size and lifetime</a> · <a href="../tutorial/06-state.html#hand-a-heap-block-between-dlls">Sharing a block between DLLs</a></p>
+<h2 id="see-two-individually-valid-frames-run-out-of-stack">See two individually valid frames run out of stack</h2>
+<p>The first function below uses 64 words of local array storage, or 128 bytes. <code>Stack</code> reserves the same storage in its own frame and then calls that function. The first frame remains active while the second call tries to set up its locals.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> FrmCheck;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Bounds</span>;</span>
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Stack</span>;</span>
+
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">var</span> Values: <span class="hljs-keyword">array</span>[<span class="hljs-number">0</span>..<span class="hljs-number">63</span>] <span class="hljs-keyword">of</span> word;
+<span class="hljs-keyword">begin</span>
+  Values[<span class="hljs-number">63</span>] := <span class="hljs-number">99</span>;
+  <span class="hljs-keyword">Exit</span>(Values[<span class="hljs-number">63</span>])
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Bounds</span>;</span>
+<span class="hljs-keyword">var</span> Values: <span class="hljs-keyword">array</span>[<span class="hljs-number">3</span>..<span class="hljs-number">6</span>] <span class="hljs-keyword">of</span> word;
+<span class="hljs-keyword">begin</span>
+  Values[<span class="hljs-number">7</span>] := <span class="hljs-number">17</span>
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">Stack</span>;</span>
+<span class="hljs-keyword">var</span> Scratch: <span class="hljs-keyword">array</span>[<span class="hljs-number">0</span>..<span class="hljs-number">63</span>] <span class="hljs-keyword">of</span> word;
+    Ignored: word;
+<span class="hljs-keyword">begin</span>
+  Ignored := Value()
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Save as <code>FRMCHECK.PAS</code> and build. Use the following sequence.</p>
+<table>
+<thead>
+<tr>
+<th>Key or named export</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>F3</strong></td>
+<td><strong><code>$0063</code></strong>. The array fits on a direct call and its last word stores 99.</td>
+</tr>
+<tr>
+<td><strong>Ctrl-F <code>BOUNDS</code></strong></td>
+<td><strong><code>ERROR $16 0000</code></strong>. Index 7 is outside the local array&#39;s declared bounds.</td>
+</tr>
+<tr>
+<td><strong>Ctrl-F <code>STACK</code></strong></td>
+<td><strong><code>ERROR $18 0000</code></strong>. The two frames and call overhead exceed the guarded stack space.</td>
+</tr>
+<tr>
+<td><strong>F3</strong> again</td>
+<td><strong><code>$0063</code></strong>. The first export still runs by itself.</td>
+</tr>
+</tbody></table>
+<p>Setting aside fewer local words in the outer procedure frees room for the inner call. To keep the larger working array outside the stack, choose storage owned by a DLL when that lifetime suits the program. <a href="limits.html#count-aggregate-bytes-at-their-destination">Packed storage budgets</a></p>
+<h2 id="distinguish-a-scalar-assembly-helper-from-a-checked-field-or-element-access">Distinguish a scalar Assembly helper from a checked field or element access</h2>
+<p>Save as <code>LOADLAB.PAS</code>, build and press F3 for <strong><code>$1234</code></strong>. Here <code>.loadref</code> reads the element at helper index zero from the owned array.</p>
+<pre><code class="language-asm">assembly unit LoadLab;
+interface
+function Value: word;
+implementation
+var Cells: array[0..1] of word = ($1234, $5678);
+function Value: word;
+    .loadref Cells, #0
+    .return
+.endroutine
+end.
+</code></pre>
+<p>Change only the <code>.loadref Cells, #0</code> line to <code>.loadvar Cells</code>. F1 gives <strong><code>ERROR $19 0000</code></strong>. The assembler recognizes <code>.loadvar</code>, whose owned-state form expects a scalar slot. The named operand is an array, so select a specific element with <code>.loadref</code>. F3 still returns <strong><code>$1234</code></strong> from the earlier publication. <a href="assembly.html#owned-state-references-and-typed-values">Assembly helper contracts</a></p>
+<h2 id="identify-a-startup-or-checked-compiler-stock-failure">Identify a startup or checked compiler stock failure</h2>
+<p>Use a disposable VICE session for this check. With REU emulation disabled, start the original standalone disk with <code>LOAD&quot;RPSTAND&quot;,8</code> and <code>RUN</code>. It prints <code>RUNTIME PASCAL NEEDS AN REU</code> and returns to BASIC. The boot-time cache demo at 128 KiB prints <code>RPSTKS CACHE ERROR</code> followed by that REU message. Set the cache demo to 256 KiB or larger and boot it again. The app needs room for its live state and a verified copy of the compiler stock.</p>
+<p>If <strong>F1</strong> gives <strong><code>ERROR $01</code></strong> after the prompt has appeared, check which disk and session are active, then save any source you want to keep and make a fresh boot from a complete image. The archive guard test deliberately altered one byte of admitted Macro stock in VICE. Build reported <code>$01</code> before publishing anything. Restoring the byte let Build and Run finish, with drive 8 detached throughout those checks. <a href="../tutorial/01-editor.html#choose-the-instructions-for-your-disk">Disk and REU settings</a> · <a href="../architecture/timing.html#standalone-startup-expansion-of-the-macro-worker">Checked Macro stock experiment</a></p>
+<h2 id="check-an-empty-selection-or-an-unnamed-buffer">Check an empty selection or an unnamed buffer</h2>
+<p>Use a fresh Runtime Pascal session and a writable disk copy.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Press <strong>F3</strong> before registering a DLL.</td>
+<td><strong><code>ERROR $05 0000</code></strong>. Build or load a unit to give Run a selection.</td>
+</tr>
+<tr>
+<td>Press <strong>F5</strong>, then <strong>Ctrl-Y</strong>.</td>
+<td><strong><code>ERROR $12 0000</code></strong>. Ctrl-Y uses the remembered source filename. You can name new source with F4 after entering some text.</td>
+</tr>
+<tr>
+<td>Press <strong>F4</strong>, give the empty buffer a new filename, and press RETURN.</td>
+<td><strong><code>ERROR $0D 0000</code></strong>. Type or load source before saving.</td>
+</tr>
+<tr>
+<td>Press <strong>F2</strong> and load <strong><code>A.PAS</code></strong>, then press <strong>F4</strong> and enter <strong><code>A.PAS</code></strong>.</td>
+<td><strong><code>ERROR $0E 0000</code></strong>. F4 creates a new file. Use a new name for a copy, or Ctrl-K when you intend to update the current source file.</td>
+</tr>
+</tbody></table>
+<p>Ctrl-D shows both the source filename and the current selection. F2 sets the source name and F1 sets the selection when its publication succeeds. The two names can refer to different units in a working session. <a href="editor.html#source-files">Source names and save commands</a></p>
+<h2 id="test-a-failure-at-another-boundary">Test a failure at another boundary</h2>
+<table>
+<thead>
+<tr>
+<th>To exercise</th>
+<th>Follow this check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Numeric syntax, widths, and zero divisors</td>
+<td>Build <code>BATCH.PAS</code>, then try the same zero divisor in a constant declaration and in a function. Use Ctrl-G to see the Build diagnostic at the divisor, and Ctrl-F to reach the Run error. <a href="pascal.html#recognize-numeric-and-lexical-diagnostics">Numeric diagnostics</a></td>
+</tr>
+<tr>
+<td>F2 normalization and source limits</td>
+<td>Load a SEQ text file after saving the current source. Try loading a nonexistent filename for <code>$0C</code>, or a source that starts with a UTF-8 byte-order mark for <code>$0D</code>. Ctrl-D still shows the previous source. <a href="editor.html#source-files">Source format</a> · <a href="limits.html#source-and-parse">Capacity guide</a></td>
+</tr>
+<tr>
+<td>Incompatible live replacement</td>
+<td>Build <code>GRIDBAD.PAS</code> after publishing the original grid and caller. Compare the old and proposed array bounds, then run the existing caller after <code>$04</code>. <a href="../tutorial/05-contracts.html#publish-shared-data-and-borrow-a-piece-of-it">Public array exercise</a></td>
+</tr>
+<tr>
+<td>Checked storage during Run</td>
+<td>Try the out-of-range access or expired handle in the array, pointer, and Heap labs. Record a legal value before the test so you can check the owner afterward. <a href="../tutorial/04-data.html#use-a-checked-pointer-with-a-visible-lifetime">Checked pointers</a> · <a href="../tutorial/06-state.html#hand-a-heap-block-between-dlls">Heap handle exercise</a></td>
+</tr>
+<tr>
+<td>Missing saved dependency</td>
+<td>Try Ctrl-I on the saved report in an empty library. Then try Ctrl-L on the complete disk and on a copy missing the formatter object. <a href="../tutorial/12-report-handoff.html#find-the-first-bad-edge">Report handoff</a></td>
+</tr>
+<tr>
+<td>Invalid compiled file</td>
+<td>Compare the full and compact preset streams, then load the deliberately damaged compact copy. Check that the original unit and archive still run. <a href="../tutorial/15-report-preset.html#check-that-a-damaged-copy-cannot-replace-the-working-preset">Compact preset checksum test</a></td>
+</tr>
+</tbody></table>
+<p>The <a href="editor.html#diagnostics">status table</a> links each code to an exercise. The native assembler also has package-specific compatibility notes for <a href="../tutorial/08-assembly-tools.html#pick-the-lab-for-your-launcher">relocation and dispatch</a> and <a href="assembly.html#managed-results-on-the-demo-disks">managed results</a>.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

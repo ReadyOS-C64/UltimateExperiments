@@ -2,6 +2,22 @@
     ; Preserve the schema field boundary across the checked stream.
     lda record_import_field_floor
     pha
+!ifdef stock_cache_enabled {
+!if hosted {
+    lda #stock_rpavh_page
+} else {
+    lda #stock_rpavs_page
+}
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>asm_value_packet_ram
+    sta dma_c64+1
+    lda #>(asm_value_packet_end-asm_value_packet_ram)
+    sta dma_len+1
+    lda #$91
+    jsr dma
+} else {
     lda #value_stock_name_end-value_stock_name
     ldx #<value_stock_name
     ldy #>value_stock_name
@@ -44,6 +60,7 @@ value_stock_end:
     bne value_stock_io
     jsr value_stock_close
 }
+}
     lda asm_value_packet_end-2
     cmp #<asm_value_stock_seal
     bne value_stock_damaged
@@ -76,13 +93,15 @@ value_stock_end:
     sta record_import_field_floor
     jmp asm_graph_return_tail
 }
+!ifndef stock_cache_enabled {
 value_stock_io:
     jsr value_stock_close
     ldx #err_source_io
     bne value_stock_fail
+}
 value_stock_damaged:
 !ifdef native_string_signature_rows {
-    jsr value_stock_close
+    !ifndef stock_cache_enabled { jsr value_stock_close }
 }
     ldx #err_reu
 value_stock_fail:
@@ -90,6 +109,7 @@ value_stock_fail:
     sta record_import_field_floor
     txa
     jmp asm_graph_abort
+!ifndef stock_cache_enabled {
 value_stock_close:
     jsr $ffcc
     lda #lf_source
@@ -101,3 +121,4 @@ value_stock_name:
     !text "RPAVS,S"
 }
 value_stock_name_end:
+}

@@ -75,7 +75,7 @@ A numeric constant or initializer can use earlier constants, numeric or characte
 | Comparison | `=`, `<>`, `<`, `<=`, `>`, `>=` in applicable type contexts |
 | Logical | `not`, followed by `and`, then `or` |
 
-Operators at the same arithmetic level associate left to right. A leading arithmetic sign applies to the first multiplicative chain. Division and remainder are unsigned. A zero divisor in a constant expression rejects the Build. A zero divisor at runtime records `$10`. Calls and other operands evaluate left to right. Logical terms short-circuit. A false left operand of `and` and a true left operand of `or` skip the right operand, including any calls there.
+Operators at the same arithmetic level associate left to right. A leading arithmetic sign applies to the first multiplicative chain. Division and remainder are unsigned. A zero divisor reports `$10`. Compile-time constant expressions check during Build, and routine expressions check when evaluated. Calls and other operands evaluate left to right. Logical terms short-circuit. A false left operand of `and` and a true left operand of `or` skip the right operand, including any calls there.
 
 The signed compiler zero-extends a byte when the context accepts a word, including a word value parameter. It retains each call's declared signature. A comparison with a word term or a literal magnitude above 255 can select word width. A wholly byte-width expression retains byte wrapping. Reference parameters require the actual storage width declared by the formal.
 
@@ -87,6 +87,74 @@ else
 ```
 
 Here the first comparison protects the dereference. [Pointer rules](data.md#checked-pointers) · [Logic example](../examples/logic.pas)
+
+### Count full chunks and a remainder
+
+Suppose you have 1,000 bytes to send in chunks of 32. Use `div` for the number of full chunks and `mod` for the bytes left over. Enter this unit and save it as `BATCH.PAS` using the [source-entry steps](../tutorial/01-editor.md#start-a-new-source-from-the-shell).
+
+```pascal
+unit Batch;
+interface
+function Value: word;
+function Full(Size: word): word;
+function Spare(Size: word): word;
+function Adjust(N: word): word;
+
+implementation
+const Total = 1000;
+      Chunk = %100000;
+
+function Value: word;
+begin
+  { Pack the number of full chunks and the remaining bytes. }
+  Exit(Full(Chunk) * $100 + Spare(Chunk))
+end;
+
+function Full(Size: word): word;
+begin
+  Exit(Total div Size)
+end;
+
+function Spare(Size: word): word;
+begin
+  Exit(Total mod Size)
+end;
+
+function Adjust(N: word): word;
+begin
+  (* The leading sign applies after the unsigned division. *)
+  Exit(-N div 2 + 1)
+end;
+
+end.
+```
+
+Build with **F1**. The shell ends with `UNIT BATCH`. F3 gives **`$1F08`**. The high byte `$1F` is 31 full chunks and the low byte `$08` is eight leftover bytes. `Value` uses that packing for the fixed sample size. The two named exports return complete words when you want to try another size.
+
+| Ctrl-F export | Hex argument | Result |
+| --- | --- | --- |
+| `FULL` | `20` | `$001F`, the unsigned quotient of 1,000 divided by 32 |
+| `SPARE` | `20` | `$0008`, the remainder |
+| `FULL` or `SPARE` | `0` | `ERROR $10 0000` at Run |
+| `ADJUST` | `C` | `$FFFB` |
+
+`ADJUST` illustrates a leading sign. With `N` equal to 12, `-N div 2 + 1` divides 12 by 2, negates the quotient in 16 bits, and then adds 1. The resulting word `$FFFB` is 65,531 in unsigned decimal. If you edit it to `(-N) div 2 + 1`, the grouped negation first produces `$FFF4`. The unsigned division gives `$7FFA` and the final addition gives `$7FFB`. Rebuild between trials. To check grouping at the same precedence, try `N - 3 - 2 + 4 * 2` with the same input. It returns `$000F`.
+
+### Recognize numeric and lexical diagnostics
+
+Build the original `BATCH.PAS` source before each row, then change only the stated part and build again. When testing a Build error, use **Ctrl-G** from the shell to open the source at the diagnostic. After the failed Build, press **F3** for `$1F08` from the last successful publication.
+
+| Edit | What the compiler or runtime reports |
+| --- | --- |
+| Declare `Chunk = 32 div 0`. | Build gives `$10` at the divisor. The compiler has to evaluate the constant to declare it. |
+| In the body of `Full`, write `Exit(32 div 0)`. | Build succeeds. Invoke `FULL` with `20` for `ERROR $10 0000` at Run. The same check applies to `mod` in a routine body. |
+| Write the size as `% 100000`, `%100002`, or `$20G`. | Build gives `$02`. The prefix needs an adjacent valid digit, and the token must end before any invalid digit or suffix. |
+| Write `Total = 65536` or `Total = $10000`. | Build gives `$03`. A word literal must fit in 16 bits. |
+| Declare `Chunk: byte = $100`. | Build gives `$03`. The literal itself must fit in a byte. Use `Chunk: byte = $FF + 2` and make `Value` return `Chunk` to see `$0001`. Each literal fits and the computed byte wraps. |
+| Rename every occurrence of `Chunk` to `VeryLongX` or `_Chunk`. | Build gives `$03` for the nine-character name and `$02` for the leading underscore. |
+| Replace the expression in `Adjust` with `N + -1`. | Build gives `$02` at the second sign. Use `N - 1` for this calculation. |
+
+The brace and parenthesis-star comments in the listing use different closing delimiters. A comment can span source lines. Keep its own closing marker, including when it mentions the other marker as text. [Source tokens](syntax.md#match-punctuation-to-its-position) · [Hex input at the shell](editor.md#running-a-named-export)
 
 ### Ordinals
 
@@ -136,6 +204,8 @@ Routine-local scalars, pointers, and supported aggregates use invocation storage
 | `Exit` or `Exit()` | Return immediately from a procedure. |
 
 An owned byte or word can serve as a `for` control, including supported local scalars and owned REU state. Keep it unchanged in the body and called routines. The parser rejects direct mutation or nested reuse of an active control. An empty range leaves the initial value assigned. A normal run leaves the last visited value, and the bound check stops before wraparound. A constant step must fit the control width. Zero fails Build. A hidden final-value slot uses part of the unit's bounded work table. [Counted loops](../examples/counted.pas) · [Nested loop controls](../examples/loopjump.pas)
+
+In PAL VICE on the downloadable and REU-cache standalone disks, a frame-local word control produced one iteration in the staircase lab's private `for I := 1 to n` variant. An owned unit control gave the expected four iterations. On the downloadable ReadyOS demo the private frame-local variant also completed all four. The [staircase diagnostic lab](diagnostic-labs.md#replace-a-recursive-routine-with-a-loop) uses a frame-local `while` loop that gives `$000A` on both launchers.
 
 A `case` arm can contain several comma-separated constants and, in the signed build, inclusive ranges, such as `10..99, 500:`. Arms are separated with semicolons and an optional `else` can contain a sequence. Duplicate values or overlapping intervals fail at the later label. If nothing matches and there is no `else`, execution continues after the case. Checked nominal enum cases require labels from the selector's enum. [Case ranges](../examples/caserng.pas)
 

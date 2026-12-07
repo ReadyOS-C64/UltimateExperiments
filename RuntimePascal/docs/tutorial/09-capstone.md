@@ -1,6 +1,6 @@
 # 9. Assemble a session you can hand to someone else
 
-[Previous chapter](08-assembly-tools.md) · [Workshop map](README.md) · [Reference](../reference/README.md)
+[Previous chapter](08-assembly-tools.md) · [Workshop map](README.md) · [Next chapter](10-report-label.md)
 
 Build a six-unit project that reports a sum from two subsystems. One uses a shared Pascal array and checked references. The other passes a scalar result across the Assembly/Pascal boundary. Keep the same compiled root through two provider changes, a failed publication, a code release, and a cold load from disk. The results let you verify every step.
 
@@ -26,7 +26,7 @@ Grid owns the array. Native supplies the Assembly result.
 | 3 | [VIEWGRID.PAS](../../examples/viewgrid.pas) | `ViewGrid` | F3 returns `$122A`. |
 | 4 | [NATIVE.PAS](../../examples/native.pas) | `Native` | F3 returns `$2A`. |
 | 5 | [ASMUSE.PAS](../../examples/asmuse.pas) | `AsmUse` | F3 returns `$2B`. |
-| 6 | `SESSION.PAS` below | `Session` | F3 returns `$1255`. |
+| 6 | [SESSION.PAS](../../examples/session.pas) | `Session` | F3 returns `$1255`. |
 
 Write and save `SESSION.PAS` in a [new source buffer](01-editor.md#start-a-new-source-from-the-shell) or transfer it from the host. Its two calls supply a word and a byte. The compiler widens the byte for the sum with the word.
 
@@ -87,7 +87,7 @@ First identify whether you were editing, building, publishing a replacement, loa
 | Run `$06` | Check the named cached object or inactive gate. Restore the correct object or republish it from known source and verify the closure. |
 | Build `$07` | Trace private routine calls. Work can return to the caller or continue in a loop. A recursive local call graph is rejected. |
 | Run `$08` | The default export may need arguments. Use Ctrl-F, check its expected parameter form, and enter each prompted word in hex. |
-| Load or Save `$0C` | Check the current drive with Ctrl-D, the exact SEQ filename, and write access. Check for missing companion files if the loader names one. |
+| Load or Save `$0C` | Check the exact SEQ filename, write access and the configured drive. Standalone uses drive 8. ReadyOS uses its storage drive, with drive 8 as fallback. Check for missing companion files if the loader names one. |
 | Run `$10` | Trace the right operand of `div` or `mod`. A constant zero divisor may be diagnosed during Build. |
 | Ctrl-U `$11` | Find the registered caller that still imports the selected unit. Unload it first, then retry. |
 | Build `$14` or `$15` | `$14` calls for a qualification or alias. `$15` calls for the declared unit named in `uses` to be registered. |
@@ -109,4 +109,4 @@ The main Build, replacement, rejection, F6 and cold-load checkpoints were replay
 
 The source has now moved through editing and compilation into a signed-profile mixed-language DLL closure, then into portable disk files. The [language reference](../reference/README.md) gives the supported forms for other data shapes and directives. The [runtime architecture](../architecture/README.md) explains the phase, state, and ABI rules behind the checkpoints you ran.
 
-[Back to the workshop map](README.md)
+[Next chapter · Give the session a status label](10-report-label.md)

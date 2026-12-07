@@ -234,8 +234,9 @@ def replay(monitor, symbols, folder, fixtures):
     return empty, cycles
 
 
-def measure(products, profile, standard):
+def measure(products, profile, standard, reu_kib=None):
     host, kib = PROFILES[profile]
+    kib = reu_kib or kib
     with TemporaryDirectory(prefix="rp-call-timing-") as directory:
         folder = Path(directory)
         disk = folder / "timing.d81"
@@ -252,7 +253,7 @@ def measure(products, profile, standard):
                                  vice_args=(f"-{standard}",), log_directory=folder)
     hz = CPU_HZ[standard]
     cycles = result["cycles"]
-    result.update(profile=profile, standard=standard, cpu_hz=hz, iterations=ITERATIONS,
+    result.update(profile=profile, standard=standard, reu_kib=kib, cpu_hz=hz, iterations=ITERATIONS,
                   cycles_per_iteration={k: v / ITERATIONS for k, v in cycles.items()},
                   milliseconds={k: v * 1000 / hz for k, v in cycles.items()},
                   calls_per_second={k: ITERATIONS * hz / cycles[k]
@@ -266,11 +267,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("products", type=Path, help="release build directory containing runtimepascal.d81 and its symbols")
     parser.add_argument("--profile", choices=PROFILES, default="standalone")
+    parser.add_argument("--reu-kib", type=int)
     parser.add_argument("--standard", choices=(*CPU_HZ, "both"), default="both")
     args = parser.parse_args()
     standards = CPU_HZ if args.standard == "both" else (args.standard,)
     for standard in standards:
-        print(json.dumps(measure(args.products.resolve(), args.profile, standard), indent=2), flush=True)
+        print(json.dumps(measure(args.products.resolve(), args.profile, standard, args.reu_kib),
+                         indent=2), flush=True)
 
 
 if __name__ == "__main__":

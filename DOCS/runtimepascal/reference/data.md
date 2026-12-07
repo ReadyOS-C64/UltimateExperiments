@@ -28,7 +28,7 @@ end;
 
 Here both `a` and `b` start with three independent elements. Their final element is zero. `Nudge(a)` updates `a[300]`. The caller indexes an owned fixed array with its declared bounds. A borrowed open array starts at zero and carries the element count. An invalid read, write, or checked address reports `ERROR $16`. [Array provider](../examples/arrmath.pas) · [Array caller](../examples/arrcall.pas)
 
-A fixed-array value has a declared element type and bounds. Keep both consistent at a published call boundary. A value copy puts the elements into independent storage. Copying a pointer variable gives two handles to the same target cell. The compiler can also use supported fixed-array leaves of Records. The shared aggregate arena holds up to 512 bytes of owned array, string, and Record storage per DLL. Executable code and aggregate initializer data compete for the compiled payload limit. [Two-module fixed-array value example](../tutorial/05-contracts.md)
+A fixed-array value has a declared element type and bounds. Keep both consistent at a published call boundary. A value copy puts the elements into independent storage. Copying a pointer variable gives two handles to the same target cell. The compiler can also use supported fixed-array leaves of Records. The shared aggregate arena holds up to 512 bytes of owned array, string, and Record storage per DLL. A routine-local array uses the 128-byte packed allowance shared with other aggregates in that routine. Executable code and aggregate initializers also compete for the compiled payload. [Storage budgets and boundary checks](limits.md#count-aggregate-bytes-at-their-destination) · [Two-module fixed-array value example](../tutorial/05-contracts.md)
 
 ```text
 Caller owns a[300..302]
@@ -42,7 +42,7 @@ A left-hand subscript is evaluated before the value it will receive. Capture a d
 
 ## Bounded strings
 
-A `string[N]` has capacity from 1 to 255 bytes. The in-memory layout is a current-length byte followed by room for at most `N` characters. `Length(Text)` gives the current number of characters. Character indices start at 1 and end at the current length. Assign a whole string to build or resize it and assign a character at a valid index to replace that character.
+A `string[N]` has a declared capacity from 1 to 255 bytes in unit-owned storage. Its current-length byte is followed by room for up to `N` characters. A routine-local string uses its capacity plus that byte from the frame's 128-byte packed allowance. `Length(Text)` gives the current number of characters. Character indices start at 1 and end at the current length. Assign a whole string to build or resize it and assign a character at a valid index to replace that character.
 
 ```pascal
 type Caption = string[12];
@@ -76,9 +76,30 @@ var
 
 Each Record has an independent initializer. Lists follow field declaration order, and a nested Record uses a nested list. Missing trailing fields and rows start at zero. In this example `Table[6]` starts all zero. In `Table[7]` the nested `X` is 3 and the rest of the row is zero. Access paths such as `First.Position.Y` and `Table[i].Position.X` yield scalar cells. A whole supported child or row can also be copied or passed when the callee declares the same Record type. [Record initializers](../examples/recinit.pas) · [Initialized rows](../examples/rowseed.pas) · [Record assignment](../examples/recasgn.pas)
 
-A Record type has nominal identity. Two declarations with the same fields and packed width can have different identities. An alias of an existing type retains its identity. In a signed public declaration a `uses` clause and `Provider.Cell` allow a caller to refer to the provider's public type. Match that type in value, pointer, or reference parameters and results. With a value call, the parameters are independently staged and a managed result is committed after validation. Pass a `var` reference so a procedure can update the caller's Record directly.
+A Record type has nominal identity. Two declarations with the same fields and packed width can have different identities. An alias of an existing type retains its identity. A qualified name such as `Provider.Cell` refers to that provider's public type. Match that type in value or pointer parameters and results. With a value call, the parameters are independently staged and a managed result is committed after validation. Lend a whole Record through a checked pointer such as `^Cell`, or lend an eligible scalar field to a scalar `var` parameter. [Type and call forms](types-and-calls.md)
 
 Use a bounded index for a row first, then select its fields. Both operations preserve their width if the field crosses a page boundary. [Indexed records](../examples/recordar.pas) · [Record pointer](../examples/recptr.pas) · [Indexed row pointer](../examples/recrowp.pas)
+
+### Read a bounded string field at the Record width limit
+
+A single `string[31]` field occupies all 32 bytes of a Record, including the length byte. The following arrangement gives a routine a separate text value for inspection.
+
+```pascal
+type Sample = record Text: string[31] end;
+var Item: Sample;
+
+function Value: word;
+var Probe: string[31];
+begin
+  Item.Text := 'OK';
+  Probe := Item.Text;
+  Exit(Length(Probe))
+end;
+```
+
+With `Value` declared in the interface, this gives `$0002` on the tested standalone and ReadyOS disks. Increasing the field to `string[32]` gives `$03` at Build because the Record would occupy 33 bytes.
+
+The direct expression `Length(Item.Text)` returned `$0002` on the original demo in standalone and backed ReadyOS. In a PAL test at 256 KiB on the ReadyOS REU-cache disk, the direct expression instead printed `$00` for the same 31-character capacity. `Item.Text[1]` still read the character `O`. The separate copy above returned `$0002` on that build. [Aggregate capacity checks](limits.md#count-aggregate-bytes-at-their-destination)
 
 ## Checked pointers
 
@@ -113,7 +134,7 @@ end;
 | `p^` | Read or write the pointed scalar or select a Record target |
 | `p^.Count` | Select a scalar or supported nested field through a Record pointer |
 
-Use typed `var` formals to borrow eligible frame cells, string characters, scalar array elements, or projected fields. Keep those borrows within their activation. Long-lived pointer slots use supported owner-backed targets. An address-taking bounds failure reports `ERROR $16`. Access through an invalid pointer reports `ERROR $17`. Treat checked pointer values as typed designators. For separately allocated expansion memory use [Heap handles](providers.md#heap-blocks).
+Use typed `var` formals to borrow eligible frame cells, string characters, scalar array elements, or projected fields. Keep those borrows within their activation. Long-lived pointer slots use supported owner-backed targets. For `@cells[i]`, an invalid array index fails at capture with `ERROR $16`. For `p[offset]`, an invalid offset fails at access with `ERROR $17`, the same status as dereferencing nil. The originating view can be narrower than the full array when the address starts at a later element. [Update a live sample through a pointer result](../tutorial/17-grid-tune.md#count-from-the-cell-the-pointer-captured) · [Heap handles for allocated expansion memory](providers.md#heap-blocks)
 
 ## Lifetime across builds and runs
 

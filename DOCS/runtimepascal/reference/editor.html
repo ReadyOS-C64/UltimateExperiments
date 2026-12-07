@@ -136,7 +136,7 @@
 </tbody></table>
 <h3 id="running-a-named-export">Running a named export</h3>
 <p>Press Ctrl-F in the shell, type the export name, and press Return. Enter each scalar argument as one to four hexadecimal digits. For example, enter <code>ADD</code> followed by <code>0100</code> for an export with one word argument. The signature determines its result width. Hex input uses the digits alone, such as <code>2A</code>.</p>
-<p>Run accepts the arguments that the prompt can construct. Declared array references, string references, and other managed reference paths call through source-level routines, where the compiler can build and check the descriptor. A blank response or RUN/STOP cancels before execution. Ctrl-F runs one named export, so the next F3 again uses the first export.</p>
+<p>The hex prompt supports ordinary word value arguments, including the equivalent <code>integer</code> type. A signature with a typed argument kind, such as a byte value, a scalar <code>var</code> argument, or a managed array or string argument, can report <code>$08</code> as soon as you enter the export name. Call it from a source routine so the compiler can build the correct argument layout. For an interactive test, publish a parameterless probe with a known typed argument, or use a <code>word</code> parameter for the console interface as in <a href="../tutorial/11-report-snapshot.html#observe-a-saved-value-through-a-live-change">the report lab</a>. A blank response or RUN/STOP cancels before execution. Ctrl-F runs one named export, so the next F3 again uses the first export.</p>
 <h2 id="cursor-editor">Cursor editor</h2>
 <p>The editor shows 23 text rows, uses 40-column visual wrapping, and displays the caret&#39;s hexadecimal source-byte offset in the footer. Press Ctrl-E from the shell to enter it.</p>
 <table>
@@ -209,13 +209,42 @@
 </tbody></table>
 <p>Find starts at the caret. Find Next starts after it, so it can find overlapping matches. Both wrap at the end of the buffer. DEL edits the query, Return commits it, and RUN/STOP closes the prompt. An empty submission keeps the previous query. A miss reports <code>NOT FOUND</code> and leaves the caret in place. The query survives Build, Run, and ReadyOS resume. ReadyOS reconstructs the editor&#39;s viewport and row offsets from the retained caret after a Run because Run borrows that workspace.</p>
 <h3 id="source-files">Source files</h3>
-<p>Use filenames up to 16 characters. Accepted name characters include ASCII letters, digits, period, hyphen, and underscore. Use the C64 left-arrow key to enter an underscore. F2 and F4 prompt for the filename and Return submits it. RUN/STOP cancels the prompt. Standalone uses IEC drive 8. ReadyOS uses its configured storage drive, falling back to 8.</p>
+<p>At the F2 or F4 <code>NAME</code> prompt, enter the complete disk filename and press RETURN. The prompt accepts up to 16 typed characters, using letters, digits, period, hyphen, and underscore. Use the C64 left-arrow key to enter an underscore. DEL removes the last character and RUN/STOP cancels. Watch the name echoed on screen. Other keys and characters typed after the sixteenth are ignored. Standalone uses IEC drive 8. ReadyOS uses its configured storage drive, falling back to 8.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>What uses it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>D.PAS</code> or <code>MYD.PAS</code></td>
+<td>A source filename you can enter at F2. Use the exact name in the disk directory, with its extension if present.</td>
+</tr>
+<tr>
+<td><code>D</code></td>
+<td>The declared name on the <code>unit D;</code> line. Build publishes it as <code>UNIT D</code> regardless of the source filename. Existing callers import this name.</td>
+</tr>
+<tr>
+<td><code>D.RPD</code></td>
+<td>The filename Ctrl-L derives while looking for <code>D</code> as a missing dependency. Enter the complete filename when loading a compiled root or one compiled DLL yourself.</td>
+</tr>
+<tr>
+<td><code>,s</code> in <code>c1541 -write</code></td>
+<td>A host command suffix that sets the file&#39;s Commodore directory type to SEQ. At the C64 prompt, enter the filename alone.</td>
+</tr>
+</tbody></table>
+<p>F2 opens a SEQ file as text. CR, LF, and CRLF line endings become one CR each in the source buffer. Every tab becomes a single space. Other accepted bytes are printable ASCII <code>$20</code>–<code>$7E</code>. A UTF-8 byte-order mark, curly quote, or nonprinting control byte gives <code>$0D</code>. F4 writes the normalized text back as SEQ. Reported source offsets count these normalized bytes. A visual wrap leaves the stored bytes as they are.</p>
+<p>When F2 reports <code>$0C</code> for a missing file or <code>$0D</code> for unsupported text, use Ctrl-D to see the previous source name and selected DLL. The loader commits the new text and filename after it has read and checked the file, so you can return to the previous source and continue editing.</p>
 <p>F4 uses a fresh filename. Ctrl-K writes the replacement as <code>+RP.NEW</code>, renames the prior file to <code>+RP.BAK</code>, installs the new file under the original name, and removes the backup after success. A reserved-name collision preserves the preexisting file. If an interrupted update leaves a temporary or backup SEQ file, inspect it before choosing which contents to restore.</p>
-<p>Source offsets are bytes in the normalized buffer, including comments, line breaks, and long visual wraps. The on-screen offset is hexadecimal. Source files loaded through the disk path are SEQ text.</p>
+<p>A crowded D81 can run out of file entries while its directory still reports free blocks. If a host transfer reports <code>DISK FULL</code> with blocks available, make a fresh working copy for that lab. Keep the boot and compiler support files with the examples it needs.</p>
+<p>The <code>+</code> in the recovery names is reserved outside the ordinary filename prompt. On a host, detach the image from the emulator and use <code>c1541 -attach workshop.d81 -list</code> to see which recovery files exist. Extract an existing file with a command such as <code>c1541 -attach workshop.d81 -read &#39;+rp.bak,s&#39; backup.pas</code>. After you inspect it, copy the version you want to a fresh SEQ filename and open that name with F2. <a href="../tutorial/01-editor.html#transfer-a-source-file-from-your-host">Transfer steps</a></p>
 <h3 id="saved-dlls-and-reu">Saved DLLs and REU</h3>
 <p>An <code>.RPD</code> file contains generated 6510 code plus its declarations, import information, relocations and initial values as needed. Code release retains the registered DLL and its session state. A new load from disk creates a publication using the saved initializers. The code can run at a different CPU address because the linker binds it to the current session. Use compiled files from sources you trust.</p>
 <p>Ctrl-L looks for missing dependencies on the same disk under <code>UNIT.RPD</code>. The requested file becomes selected after successful publication. Existing dependencies keep their state. A load failure reports the name being processed, which can be a dependency. A source Build is a separate command. Register its providers before compiling.</p>
+<p>Try <a href="../tutorial/15-report-preset.html#save-a-full-object-and-a-compact-object">the compact preset lab</a> to save one unit with both Ctrl-O and Ctrl-P, compare the actual stream sizes, and reopen the compact file on a fresh boot.</p>
 <h2 id="diagnostics">Diagnostics</h2>
+<p>The <a href="diagnostic-labs.html">diagnostic labs</a> give small sources and keyboard sequences for checking whether an error came from input, Build, execution, or disk loading.</p>
 <table>
 <thead>
 <tr>
@@ -257,117 +286,186 @@
 </tr>
 </tbody></table>
 <p>Ctrl-G takes you to the latest source diagnostic. Build from the shell for the full binding message. Run and module selection keep that position available until an edit, load, clear, or another Build. Compiler errors from macro expansion can include a definition location while Ctrl-G takes you to the invocation. A disk or REU cache operation can report an object error without a source offset.</p>
+<h3 id="read-the-reason-after-a-link-error">Read the reason after a link error</h3>
+<p><code>ERROR $04</code> can identify an <code>IMPORT</code> the candidate needs or an <code>EXPECTED EXPORT</code> that an active unit already provides. Read both the name and the next line. For Ctrl-L, <code>FILE</code> is the current object being processed. It can name a dependency several steps from the file you entered.</p>
+<table>
+<thead>
+<tr>
+<th>Reason displayed</th>
+<th>What to inspect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>UNIT NOT LOADED</code></td>
+<td>Build the named provider before its source caller, or load it before using Ctrl-I on the caller. In a fresh session use Ctrl-L for a saved closure with its dependency files present.</td>
+</tr>
+<tr>
+<td><code>EXPORT NOT FOUND</code></td>
+<td>Check the name in the loaded provider&#39;s interface. If you meant to load a different revision, confirm which <code>.RPD</code> actually supplied the registered unit.</td>
+</tr>
+<tr>
+<td><code>SIGNATURE MISMATCH</code></td>
+<td>Compare argument modes, widths, order, return type and any public array shape, string capacity or nominal Record identity. For <code>EXPECTED EXPORT</code>, compare the candidate with the old declaration in the same export position.</td>
+</tr>
+<tr>
+<td><code>IMPORTS ITS OWN UNIT</code></td>
+<td>Use a local routine call for an internal helper. A candidate&#39;s external imports describe other registered units.</td>
+</tr>
+<tr>
+<td><code>DEPENDENCY CYCLE</code></td>
+<td>Draw arrows from the candidate to its providers and follow them back. Move shared work into a separate lower-level provider to break the cycle.</td>
+</tr>
+<tr>
+<td><code>INVALID DEPENDENCY FILENAME</code></td>
+<td>Check that the unit name in the saved import can be turned into a valid <code>UNIT.RPD</code> name. Rebuild the object from source where the import is declared.</td>
+</tr>
+<tr>
+<td><code>NAME OR ORDER CHANGED</code></td>
+<td>Put an existing export back at its original position with its original name. Place any new export at the end when there is space.</td>
+</tr>
+<tr>
+<td><code>EXPORT REMOVED</code></td>
+<td>Restore the old export or reconstruct the library with caller and provider built against the new interface.</td>
+</tr>
+</tbody></table>
 <p>The runtime reports the first error from a Run. Its checked providers may reject the faulting write, while effects that already occurred can remain visible. For diagnosis, rerun a small example with fresh state or add an explicit status check where the operation returns one.</p>
 <table>
 <thead>
 <tr>
 <th>Code</th>
 <th>Meaning and recovery</th>
+<th>Exercise</th>
 </tr>
 </thead>
 <tbody><tr>
 <td><code>$01</code></td>
 <td>REU or host allocation, mapping, or checked compiler stock unavailable. Check REU mode and the complete disk package.</td>
+<td><a href="diagnostic-labs.html#identify-a-startup-or-checked-compiler-stock-failure">Boot with insufficient REU or inspect the stock guard test</a></td>
 </tr>
 <tr>
 <td><code>$02</code></td>
 <td>Source syntax or static type error, including invalid Assembly syntax. Use Ctrl-G.</td>
+<td><a href="../tutorial/01-editor.html#recover-from-a-rejected-build">Make and repair an incomplete expression</a></td>
 </tr>
 <tr>
 <td><code>$03</code></td>
 <td>Source, table, object, directory, or cache capacity exceeded. Check the failing stage and reduce the relevant resource.</td>
+<td><a href="pascal.html#recognize-numeric-and-lexical-diagnostics">Build a literal larger than a word</a></td>
 </tr>
 <tr>
 <td><code>$04</code></td>
 <td>Unavailable or incompatible import, incompatible replacement exports, or a dependency cycle. Read the additional shell message.</td>
+<td><a href="../tutorial/05-contracts.html#publish-shared-data-and-borrow-a-piece-of-it">Try the incompatible Grid replacement</a></td>
 </tr>
 <tr>
 <td><code>$05</code></td>
 <td>No selected published DLL. Build, load, or select one.</td>
+<td><a href="diagnostic-labs.html#check-an-empty-selection-or-an-unnamed-buffer">Press F3 in an empty library</a></td>
 </tr>
 <tr>
 <td><code>$06</code></td>
-<td>Invalid cached DLL or a direct gate whose provider is inactive. Reload a trusted valid object or use normal Run.</td>
+<td>Invalid saved or cached DLL, or a direct gate whose provider is inactive. For a disk load, check the file and use a valid copy. For a direct gate, activate it through normal Run.</td>
+<td><a href="../tutorial/15-report-preset.html#check-that-a-damaged-copy-cannot-replace-the-working-preset">Load the damaged compact preset</a></td>
 </tr>
 <tr>
 <td><code>$07</code></td>
 <td>A detectable recursive local call graph.</td>
+<td><a href="diagnostic-labs.html#replace-a-recursive-routine-with-a-loop">Build the recursive staircase example</a></td>
 </tr>
 <tr>
 <td><code>$08</code></td>
 <td>The selected entry needs arguments or a typed call site, or the named-export hexadecimal input is invalid.</td>
+<td><a href="diagnostic-labs.html#separate-a-bad-entry-name-bad-hex-and-a-bad-runtime-value">Enter an invalid hexadecimal argument</a></td>
 </tr>
 <tr>
 <td><code>$09</code></td>
 <td>Heap space or handle slots exhausted.</td>
+<td><a href="diagnostic-labs.html#tell-heap-exhaustion-invalid-ranges-and-old-handles-apart">Fill the Heap with live page allocations</a></td>
 </tr>
 <tr>
 <td><code>$0A</code></td>
 <td>Invalid, stale, or freed Heap handle.</td>
+<td><a href="diagnostic-labs.html#tell-heap-exhaustion-invalid-ranges-and-old-handles-apart">Read through a handle after freeing it</a></td>
 </tr>
 <tr>
 <td><code>$0B</code></td>
 <td>Allocation size or Heap byte range outside the block.</td>
+<td><a href="diagnostic-labs.html#tell-heap-exhaustion-invalid-ranges-and-old-handles-apart">Read a word that crosses the end of a Heap block</a></td>
 </tr>
 <tr>
 <td><code>$0C</code></td>
 <td>Source disk or DOS I/O error. Check the selected drive, file and SEQ type.</td>
+<td><a href="diagnostic-labs.html#test-a-failure-at-another-boundary">Use F2 on a missing filename</a></td>
 </tr>
 <tr>
 <td><code>$0D</code></td>
 <td>Unsupported source text or empty save buffer.</td>
+<td><a href="diagnostic-labs.html#check-an-empty-selection-or-an-unnamed-buffer">Attempt to save an empty buffer</a></td>
 </tr>
 <tr>
 <td><code>$0E</code></td>
 <td>The requested source filename already exists.</td>
+<td><a href="diagnostic-labs.html#check-an-empty-selection-or-an-unnamed-buffer">Use F4 with an existing filename</a></td>
 </tr>
 <tr>
 <td><code>$0F</code></td>
-<td>Buffer access outside its 512-byte extent.</td>
+<td>Buffer access outside its 512-byte extent or a bulk transfer count greater than 512.</td>
+<td><a href="../tutorial/18-report-buffer.html#check-that-a-rejected-transfer-leaves-the-previous-bytes">Fetch with a count of 513</a></td>
 </tr>
 <tr>
 <td><code>$10</code></td>
 <td>Zero divisor in <code>div</code> or <code>mod</code>, during a Build for constant expressions or at runtime for live values.</td>
+<td><a href="pascal.html#recognize-numeric-and-lexical-diagnostics">Compare a zero divisor during Build and Run</a></td>
 </tr>
 <tr>
 <td><code>$11</code></td>
 <td>Another registered unit imports the selected DLL. Unload its callers first.</td>
+<td><a href="../tutorial/02-library.html#release-code-and-unload-deliberately">Try to unload a unit that still has a caller</a></td>
 </tr>
 <tr>
 <td><code>$12</code></td>
 <td>Update or Reload requested for an untitled source.</td>
+<td><a href="diagnostic-labs.html#check-an-empty-selection-or-an-unnamed-buffer">Use Ctrl-Y with an untitled buffer</a></td>
 </tr>
 <tr>
 <td><code>$13</code></td>
 <td>Ctrl-F could not find the named export in the selected unit.</td>
+<td><a href="diagnostic-labs.html#separate-a-bad-entry-name-bad-hex-and-a-bad-runtime-value">Enter a misspelled export name at Ctrl-F</a></td>
 </tr>
 <tr>
 <td><code>$14</code></td>
 <td>Ambiguous unqualified call through <code>uses</code>. Qualify it with its unit.</td>
+<td><a href="diagnostic-labs.html#separate-ambiguous-imports-from-a-missing-unit">Call an ambiguous unqualified name</a></td>
 </tr>
 <tr>
 <td><code>$15</code></td>
 <td>A listed <code>uses</code> unit is unavailable at Build time. Register it.</td>
+<td><a href="diagnostic-labs.html#separate-ambiguous-imports-from-a-missing-unit">List an unavailable unit in uses</a></td>
 </tr>
 <tr>
 <td><code>$16</code></td>
 <td>Array shape or index, string index or capacity, or checked byte value outside its valid range.</td>
+<td><a href="../tutorial/04-data.html#exercises-and-checks">Take an address outside array bounds</a></td>
 </tr>
 <tr>
 <td><code>$17</code></td>
-<td>Invalid pointer access, such as dereferencing <code>nil</code>.</td>
+<td>Invalid pointer access, including <code>nil</code> and offsets outside the originating view. Check the captured address, offset, and owner.</td>
+<td><a href="../tutorial/17-grid-tune.html#write-a-sample-and-test-the-end-of-the-grid">Use an out-of-range offset through a checked pointer</a></td>
 </tr>
 <tr>
 <td><code>$18</code></td>
 <td>Insufficient 6510 stack space or a runtime temporary allocation guarded by the same status.</td>
+<td><a href="diagnostic-labs.html#see-two-individually-valid-frames-run-out-of-stack">Nest two individually valid large frames</a></td>
 </tr>
 <tr>
 <td><code>$19</code></td>
-<td>Assembly construct outside the current implementation.</td>
+<td>Recognized Assembly construct outside the current implementation.</td>
+<td><a href="diagnostic-labs.html#distinguish-a-scalar-assembly-helper-from-a-checked-field-or-element-access">Try a scalar Assembly helper on an array</a></td>
 </tr>
 <tr>
 <td><code>$1A</code></td>
 <td>Signed ordinal range check failed. A checked out-of-range store keeps the prior value.</td>
+<td><a href="../tutorial/03-pascal.html#use-a-private-enum-or-subrange-for-a-checked-invariant">Put a word outside a declared subrange</a></td>
 </tr>
 </tbody></table>
 </main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

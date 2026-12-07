@@ -12,10 +12,16 @@ indexed_parse_driver_done:
 
 !zone read_indexed_parse_disk
 read_indexed_parse_disk:
+!ifdef stock_cache_enabled {
+    lda #stock_rpparh_page
+    ldx #stock_rpparh_pages
+    jsr open_cached_stock
+} else {
     lda #8
     ldx #<.filename
     ldy #>.filename
     jsr open_record_stock
+}
     bcs .failed
     lda #>indexed_parse_stage
     ldx #>indexed_parse_end

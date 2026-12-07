@@ -151,6 +151,21 @@ read_native_qualifier:
     bcc .done
 }
 .disk:
+!ifdef stock_rptype_page {
+    !if stock_rptype_pages <> (qualified_tool_end-qualified_stock_stage)/$100 {
+        !error "Native qualifier cache and checkout use different extents"
+    }
+    lda #stock_rptype_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>qualified_stock_stage
+    sta dma_c64+1
+    lda #stock_rptype_pages
+    sta dma_len+1
+    lda #$91
+    jsr dma
+} else {
     lda #.filename_end-.filename
     ldx #<.filename
     ldy #>.filename
@@ -162,6 +177,7 @@ read_native_qualifier:
 .close:
     jsr native_sign_close
     bcs .io
+}
 !ifdef qualified_type_disk_only {
     jmp check_native_type
 } else {
@@ -175,11 +191,13 @@ read_native_qualifier:
 .done:
     rts
 }
+!ifndef stock_rptype_page {
 .io:
     lda #err_source_io
     rts
 .filename: !text "RPTYPE,S"
 .filename_end:
+}
 
 ; Match Parse's packed cache in the owned compiler bank. The worker
 ; uses the late candidate page only after unpacking into CPU RAM.

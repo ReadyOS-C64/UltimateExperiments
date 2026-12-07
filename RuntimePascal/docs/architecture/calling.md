@@ -150,7 +150,9 @@ end;
 end.
 ```
 
-Here the public result is an ordinary word and the `Window` type stays private to the provider. `ORDLOCAL.PAS` returns `$0101`. A public declaration `function GetWindow: Window` or `procedure SetWindow(value: Window)` would require the DLL signature to preserve ordinal identity and bounds. The signed compiler closes that boundary at source checking. Private ordinal value arguments, private ordinal results, and private unit storage use checked lowering. Ordinal `var`, routine locals, loop controls, ordinal array index types, `Succ`, and `Pred` are deferred. [OrdLocal source](../../examples/ordlocal.pas) · [Language reference](../reference/README.md) · [Range-check relocation](objects.md#relocation-classes)
+Here the public result is an ordinary word and the `Window` type stays private to the provider. `ORDLOCAL.PAS` returns `$0101`. Private ordinal value arguments, results, and unit storage use checked lowering. Routine locals use native scalar stack slots and check the full assigned value before writing the slot. [OrdLocal source](../../examples/ordlocal.pas) · [Range-check relocation](objects.md#relocation-classes)
+
+The named ordinal preview supports public value signatures such as `function GetWindow: Window` and `procedure SetWindow(value: Window)` by storing enum identity or numeric bounds in the DLL signature. The standard build diagnoses these signatures during source checking. The combined preview also enables checked loop controls, ordinal array index types, `Succ`, and `Pred`. The private reference preview uses the ordinary scalar reference slot and keeps the ordinal descriptor in compiler metadata. Public ordinal writable-reference signatures require an extension to the shared object contract. [Ordinal language reference](../reference/pascal.md#ordinals) · [Preview build recipes](../build.md#build-the-ordinal-previews)
 
 ## Inspecting a call in a monitor
 

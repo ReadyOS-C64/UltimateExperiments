@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Verify a Runtime Pascal feature · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Verify a Runtime Pascal feature"><link rel="stylesheet" href="../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../supereditor/index.html">Overview and downloads</a></li><li><a href="../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../supereditor/BUILD.html">Build and package</a></li><li><a href="../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../readyfs/index.html">Overview and downloads</a></li><li><a href="../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../dos64/index.html">Overview and downloads</a></li><li><a href="../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../dos64/BUILD.html">Build and tests</a></li><li><a href="../dos64/STATUS.html">Current status and limits</a></li><li><a href="../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../dos64/examples/index.html">Example applications</a></li><li><a href="../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../reusql/index.html">Overview and downloads</a></li><li><a href="../reusql/performance.html">Performance and staged queries</a></li><li><a href="../reusql/shell.html">Interactive shell</a></li><li><a href="../reusql/sql-language.html">SQL language</a></li><li><a href="../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../reusql/architecture.html">Architecture</a></li><li><a href="../reusql/memory-map.html">Memory map</a></li><li><a href="../reusql/public-api.html">Public API</a></li><li><a href="../reusql/storage-format.html">Storage format</a></li><li><a href="../reusql/export-format.html">Export format</a></li><li><a href="../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../c77/index.html">Overview and downloads</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="index.html">Overview and downloads</a></li><li><a href="guide.html">Developer overview</a></li><li><a href="tutorial/README.html">Tutorial book</a></li><li><a href="reference/README.html">Language and editor reference</a></li><li><a href="architecture/README.html">Architecture and ABI</a></li><li><a href="architecture/timing.html">Measured performance</a></li><li><a href="build.html">Build and release</a></li><li><a href="gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../tiny21/index.html">Overview and downloads</a></li><li><a href="../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#tested-disk-editions">Tested disk editions</a></li><li><a href="#replays-for-the-normal-workflow">Replays for the normal workflow</a></li><li><a href="#signed-language-feature-index">Signed language feature index</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="verification.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="verify-a-runtime-pascal-feature">Verify a Runtime Pascal feature</h1>
+<p><a href="build.html">Build and release</a> · <a href="tutorial/README.html">Workshop map</a> · <a href="reference/README.html">Reference</a></p>
+<p>Use this page to pick a check when you change a compiler feature, a Handbook listing, or a disk package. Start with the exact D81 and its matching symbol map. For downloaded disks, record whether you started standalone or ReadyOS and which REU profile you used. The original download and the boot-time cache build can reenter the same compiler phase through different paths.</p>
+<h2 id="tested-disk-editions">Tested disk editions</h2>
+<p>The 25 complete source listings and their linked checks passed on the following PAL VICE configurations. Use the disk fixture tables for examples whose results depend on the compiler edition or the state of the session.</p>
+<table>
+<thead>
+<tr>
+<th>Disk edition</th>
+<th>Standalone</th>
+<th>ReadyOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Published signed demo</td>
+<td>128 KiB REU</td>
+<td>128 KiB and 1 MiB REU</td>
+</tr>
+<tr>
+<td>Boot-time REU demo</td>
+<td>256 KiB REU</td>
+<td>256 KiB REU</td>
+</tr>
+<tr>
+<td>Source build with the qualified Record alias fix</td>
+<td>256 KiB REU</td>
+<td>512 KiB REU</td>
+</tr>
+</tbody></table>
+<p>The focused typed Assembly replay also covered ReadyOS at 256 KiB with the optional work bank reserved. For the physical C64, the <a href="tutorial/01-editor.html">first chapter</a> gives the exact key sequence and expected screen output. <a href="reference/disk-examples.html#what-runs-on-the-module-session-disk">Disk fixture results</a></p>
+<h2 id="replays-for-the-normal-workflow">Replays for the normal workflow</h2>
+<table>
+<thead>
+<tr>
+<th>Change you want to check</th>
+<th>Start here</th>
+<th>What the replay observes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Boot, edit, select, find, update, or resume</td>
+<td><a href="tutorial/01-editor.html">Editor chapter</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/editor_session_vice.py">Editor replay</a></td>
+<td>Keyboard input, source and caret retention, Build and Run, diagnostic movement, source save and ReadyOS resume.</td>
+</tr>
+<tr>
+<td>File naming and source normalization</td>
+<td><a href="reference/editor.html#source-files">Source-file reference</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/readyos_vice.py">Disk regressions</a></td>
+<td>Source saves and update collisions, cancellation, and failed loads preserving the previous named buffer. Cross-profile checks also verified mixed CR, LF and CRLF, tab conversion, and the 16-character filename limit.</td>
+</tr>
+<tr>
+<td>DLL publication, replacement, or restoration</td>
+<td><a href="tutorial/02-library.html">Live DLL chapter</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/runtime_session_vice.py">Session replay</a></td>
+<td>The same <code>CheckD</code> caller sees the new provider, survives failed replacement, runs after releasing code, and opens a saved dependency graph on fresh boot.</td>
+</tr>
+<tr>
+<td>Complete source printed in the handbook</td>
+<td><a href="build.html#compile-the-handbooks-listings">Listing replay commands</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/handbook_examples_vice.py">Listing replay</a></td>
+<td>Extracts the complete code fences, starts disposable sessions with the stated providers, checks each displayed result or diagnostic, and fails if a listing has no replay.</td>
+</tr>
+<tr>
+<td>Numeric expression grouping and diagnostics</td>
+<td><a href="reference/pascal.html#count-full-chunks-and-a-remainder">Chunk-counting example</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/handbook_examples_vice.py">Listing replay</a></td>
+<td>Checks quotient, remainder, unsigned sign and grouping, byte wrap, invalid numeric and name tokens, and zero divisors during Build and Run. A rejected edit leaves the previous DLL usable.</td>
+</tr>
+<tr>
+<td>Error-code lookup and reproduction</td>
+<td><a href="reference/editor.html#diagnostics">Status table</a> · <a href="reference/diagnostic-labs.html">Diagnostic labs</a></td>
+<td>Each status has a linked exercise. The listing replay checks Heap exhaustion, invalid range, and stale handles, the nested frame stack guard, the Assembly scalar helper rejection, and an invalid scalar array write or descriptor.</td>
+</tr>
+<tr>
+<td>Report, Record values, or compile-and-save handoff</td>
+<td><a href="tutorial/15-report-preset.html">Compact preset chapter</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/workshop_vice.py">Workshop replay</a></td>
+<td>Live scalar and managed calls, compatible and rejected replacement, the cold report and inspector graphs, the full/compact object bytes, and rejection of a changed checksum.</td>
+</tr>
+<tr>
+<td>Replace a Pascal provider with Assembly at the same library slot</td>
+<td><a href="tutorial/16-preset-assembly.html">Native preset chapter</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/workshop_vice.py">Workshop replay</a></td>
+<td>The original Pascal caller previews and applies the new pair. It still works after F6, then calls the Pascal version again after the saved object replaces the Assembly provider.</td>
+</tr>
+<tr>
+<td>Read and write through a pointer result</td>
+<td><a href="tutorial/17-grid-tune.html">Grid update chapter</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/workshop_vice.py">Workshop replay</a></td>
+<td>An update changes the live total, an out-of-range write gives <code>$17</code> and preserves the valid cells, and the archive retains its saved value.</td>
+</tr>
+<tr>
+<td>Share Heap bytes across independent DLL Buffers</td>
+<td><a href="tutorial/18-report-buffer.html">Report transfer chapter</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/workshop_vice.py">Workshop replay</a></td>
+<td>An Assembly sender and a Pascal receiver share a five-byte block by handle. The replay checks rejected Stash and Fetch, Buffer ownership across F6, ReadyOS resume, and sender replacement. It checks stale access after freeing, allocation failure, and cleanup after an unsuccessful Pack.</td>
+</tr>
+<tr>
+<td>Promotion, named text, or retained pointer and Record results</td>
+<td><a href="reference/examples.html">Example finder</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/handbook_examples_vice.py">Listing replay</a></td>
+<td>Exercises both branches of the promoted comparisons, retained-result reads and writes, pointer equality and nil replacement, independent text copies, and <code>$16</code> at capture versus <code>$17</code> at access.</td>
+</tr>
+<tr>
+<td>Assembly encoding, relocation, or cache behavior</td>
+<td><a href="reference/instruction-set.html">Instruction set</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/build_timing_vice.py">Build timing and encoding replay</a></td>
+<td>Opcode encodings, Build times, and on the cache edition optional IEC entry guards with the disk detached.</td>
+</tr>
+<tr>
+<td>Typed Assembly cases supplied only on the demo disk</td>
+<td><a href="reference/disk-examples.html#what-runs-on-the-module-session-disk">Disk reference labs</a></td>
+<td>Observed Build and Run outcomes for all 36 disk-only sources across both launchers. Includes private and published Record borrows, cross-unit scalar forwarding, nil checks, and a macro that introduces a typed call.</td>
+</tr>
+<tr>
+<td>Session memory services</td>
+<td><a href="reference/providers.html">Provider reference</a> · <a href="tutorial/06-state.html">State chapter</a></td>
+<td>Different owners for near and REU scalars, per-DLL Buffer, and session Heap. The listing replay additionally tests a word at the Buffer boundary and a rejected out-of-range access.</td>
+</tr>
+<tr>
+<td>Release compatibility and object admission</td>
+<td><a href="architecture/objects.html">Saved object format</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/readyos_vice.py">Disk and invalid-object test fixtures</a></td>
+<td>Ordinary and compact streams, path resolution, incompatible signatures, missing providers, and a failed transaction that preserves registered state.</td>
+</tr>
+<tr>
+<td>First admission of compiler stock</td>
+<td><a href="requirements.html#no-code-loads-from-disk-after-startup">Residency requirement</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/stock_cache_vice.py">Stock admission replay</a></td>
+<td>Archive identity, layout, checksum and independent bank storage. Use the guarded timing replay for Build and Run after admission.</td>
+</tr>
+</tbody></table>
+<h2 id="signed-language-feature-index">Signed language feature index</h2>
+<p>The first column names the compiler stock directory. For a reader learning the language, the two links after it lead to the contract and a concrete exercise. Some Assembly fixtures need a particular launcher or edition. Check the compatibility notes in the linked exercise before quoting a result.</p>
+<table>
+<thead>
+<tr>
+<th>Shipped compiler family</th>
+<th>Contract</th>
+<th>Example or replay</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>bounded-string-values</code></td>
+<td>Capacity and lifetime for <a href="reference/data.html#bounded-strings">borrowed and by-value text</a></td>
+<td>Run <a href="tutorial/10-report-label.html#inspect-text-on-the-40-column-shell">the status label lab</a> to inspect length and the final character. Check the <a href="reference/assembly.html#managed-results-on-the-demo-disks">Assembly managed-result notes</a> for the tested destination forms.</td>
+</tr>
+<tr>
+<td><code>case-label-ranges</code></td>
+<td>Inclusive and comma-separated intervals under <a href="reference/pascal.html#statements-and-flow">statements and flow</a></td>
+<td>Follow <a href="tutorial/03-pascal.html#make-loop-endpoints-and-case-values-explicit">the classifier example</a>. Change intervals on a copy, then try an overlap.</td>
+</tr>
+<tr>
+<td><code>fixed-array-values</code></td>
+<td>Compare <a href="reference/data.html#fixed-arrays">shape, copy, and borrow semantics</a></td>
+<td>In <a href="tutorial/05-contracts.html#copy-a-fixed-array-across-a-value-boundary">the fixed-array lab</a>, let separate declarations match structurally, change one bound and confirm that the existing caller survives rejection.</td>
+</tr>
+<tr>
+<td><code>indexed-pointers</code></td>
+<td>Follow the originating view under <a href="reference/data.html#checked-pointers">checked pointers</a></td>
+<td>Build <a href="reference/examples.html#records-and-checked-references">the pointer provider and caller fixtures</a>. Compare a valid index, a captured cell, and a null address.</td>
+</tr>
+<tr>
+<td><code>named-string-constants</code></td>
+<td>Read-only text and <a href="reference/pascal.html#lexical-rules">lexical rules</a></td>
+<td>Use <a href="reference/examples.html#arrays-and-text">TXTINDEX.PAS and IDXCALL.PAS</a> to observe the index result and the number of evaluations.</td>
+</tr>
+<tr>
+<td><code>ordinal-types</code></td>
+<td>Private enum and subrange identity, checks and <a href="architecture/calling.html#private-ordinal-types-and-the-public-boundary">the scalar public boundary</a></td>
+<td>Run <a href="tutorial/03-pascal.html#use-a-private-enum-or-subrange-for-a-checked-invariant">the ordinal exercise</a> and <a href="tutorial/03-pascal.html#make-loop-endpoints-and-case-values-explicit">the counted step exercise</a>. The listing replay also runs the <code>OrdLocal</code> example.</td>
+</tr>
+<tr>
+<td><code>packed-local-arrays</code></td>
+<td>Stack-backed array shapes under <a href="reference/types-and-calls.html#storage-choices-before-a-call">storage choices</a></td>
+<td>Build <code>BIGFRAME.PAS</code> in the <a href="tutorial/04-data.html#choose-a-fixed-array-and-track-its-origin">array lab</a> and run it twice to see a fresh array on each call.</td>
+</tr>
+<tr>
+<td><code>public-record-abi</code></td>
+<td>Published nominal identity and <a href="reference/types-and-calls.html#values-writable-references-and-checked-pointers">managed type shapes</a></td>
+<td>Use <a href="tutorial/13-report-record.html#check-a-same-size-type-mismatch">the report Record result</a> and the separate <a href="reference/disk-examples.html#what-runs-on-the-module-session-disk">typed Assembly fixtures</a>.</td>
+</tr>
+<tr>
+<td><code>record-value-frames</code></td>
+<td>Caller-owned results and <a href="architecture/calling.html#references-follow-the-object-that-owns-the-bytes">frame values and references</a></td>
+<td>Follow <a href="tutorial/13-report-record.html#pass-the-copy-by-value-again">the second Record copy</a> from the result to the private routine. Check both the adjusted copy and the archive.</td>
+</tr>
+<tr>
+<td><code>routine-local-strings</code></td>
+<td><a href="reference/data.html#bounded-strings">Bounded text and local ownership</a></td>
+<td>Follow <a href="tutorial/10-report-label.html#inspect-text-on-the-40-column-shell">the formatter&#39;s local Ticket</a>, then use the <a href="tutorial/04-data.html#borrow-text-for-a-mutation-lab">borrowed text lab</a> to compare the state that survives a call.</td>
+</tr>
+<tr>
+<td><code>saved-function-result</code></td>
+<td>Function name, <code>Result</code> and <code>Exit</code> under <a href="reference/pascal.html#statements-and-flow">statements and flow</a></td>
+<td>Use the <a href="reference/examples.html#scalars-and-control-flow">scalar saved-result example</a> and the <a href="reference/examples.html#records-and-checked-references">checked pointer-result examples</a>.</td>
+</tr>
+<tr>
+<td><code>scalar-promotions</code></td>
+<td>Expression width, comparison and <a href="reference/pascal.html#scalars-constants-and-arithmetic">value versus writable reference</a></td>
+<td>Compile <a href="tutorial/03-pascal.html#write-a-routine-with-an-observable-result">Width</a> and then compare provider changes using <a href="reference/examples.html#scalars-and-control-flow">ORDLIB.PAS and ORDUSE.PAS</a>.</td>
+</tr>
+</tbody></table>
+<p>The <a href="build.html#compile-the-handbooks-listings">handbook audit</a> checks the presence of each signed compiler family in this table. The linked replays describe which inputs and outcomes are exercised. The <a href="reference/diagnostic-labs.html">diagnostic labs</a> offer small manual checks when you are at a physical C64.</p>
+<p>The listing replay checks the linked examples for an overlapping Case interval, an indexed pointer replacement, a named string constant with a side-effecting index, and retained function results with scalar and Record pointees. It replays the word and byte offsets from Assembly into Pascal and checks the first cell of the neighboring array after the rejected write. Together with the report replay, these exercises let you follow an observed result back to every family in the table.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../README.html">Build and publishing</a></footer></body></html>

@@ -21,6 +21,18 @@ def asm_bindings(symbols):
     return "\n".join(f"{name} = ${value:x}" for name, value in symbols.items())
 
 
+def stock_cache_bindings(layout, packet_name):
+    symbol = f"stock_{packet_name.lower()}"
+    page_symbol = f"{symbol}_page"
+    if page_symbol not in layout:
+        return {}
+    symbols = ("source_reu_setup", "stock_cache_bank", "dma", "dma_reu", "dma_c64", "dma_len")
+    return {name: layout[name] for name in symbols} | {
+        "run_stock_reu_page": layout[page_symbol],
+        "run_stock_reu_pages": layout[f"{symbol}_pages"],
+    }
+
+
 def assemble(output, name, source, acme):
     assembly = output / f"{name}.asm"
     program = assembly.with_suffix(".prg")
@@ -83,7 +95,8 @@ def build_run_stock(output, layout, hosted, acme="acme"):
             names.append("prepare_snapshot_pages")
         if "record_aggregate_run_loan" in layout:
             names.append("record_aggregate_run_loan")
-    bindings = asm_bindings({name: layout[name] for name in names})
+    file_name = "RPARRH" if hosted else "RPARRS"
+    bindings = asm_bindings({name: layout[name] for name in names} | stock_cache_bindings(layout, file_name))
     output.mkdir(parents=True, exist_ok=True)
     prg, workers = assemble(output, "fixed-array-run-worker", f"""{bindings}
 hosted = {int(hosted)}
@@ -122,7 +135,6 @@ hosted = {int(hosted)}
 !source "{HERE / 'run-checkout.asm'}"
 !source "{HERE / 'run-stock-adapters.asm'}"
 """, acme)
-    file_name = "RPARRH" if hosted else "RPARRS"
     (output / file_name).write_bytes(packet)
     checkout_origin = int.from_bytes(loader[:2], "little")
     checkout_raw = loader[2:]

@@ -41,6 +41,7 @@ allocate_parser_bank:
     ldx readyos_control
 .bank:
     inx
+parser_bank_ceiling = *+1
     cpx #$ff
     beq .unavailable
     lda load_stage,x

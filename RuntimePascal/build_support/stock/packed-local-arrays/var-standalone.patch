@@ -325,10 +325,10 @@
 +!source "src/pointers.asm"
 +!source "src/scanident.asm"
 +
-+!source "src/stateexports.asm"
-+!source "src/stringindex.asm"
 +; The cold reader and initial DMA parameters must remain in the raw prefix.
 +!if hosted = 0 { boot_resident_tail = * }
++!source "src/stateexports.asm"
++!source "src/stringindex.asm"
 +!source "src/stringcompiler.asm"
 +!source "src/stringconcat.asm"
 +!source "src/stringreference.asm"

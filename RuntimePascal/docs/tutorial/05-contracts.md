@@ -91,7 +91,7 @@ Build and run `ArrLib` for `$0041`. Build and run `ArrUse` for `$0042`. Each hig
 
 The two distinct `Row` aliases in this lab describe the same fixed-array shape. Change the provider's range to `array[6..8] of byte` and update its indices accordingly so its own source makes sense. The new public shape should be rejected as a replacement. `ArrUse` still returns `$0052`. Use F6 and run it again to see the same behavior after re-linking. A compatible contract works both through a published call gate and after the runtime rebinds it.
 
-This lab uses small arrays deliberately. Signed fixed-array value parameters and results have layout, signature, and size limits. Wider or longer data may be more appropriate as caller-owned storage passed by reference. Confirm the limits for the exact shape and call form before designing a protocol around the size of an array.
+This lab uses three-byte arrays deliberately. The input remains live while the callee works with its own copy and the caller reserves space for the result. Signed fixed-array calls check element width and both bounds. For larger data, choose the call form with the [owned storage, packed frame, and temporary copy budgets](../reference/limits.md#count-aggregate-bytes-at-their-destination) in view.
 
 ## Mix a nominal record with a bounded string
 

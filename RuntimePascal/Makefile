@@ -1,6 +1,19 @@
 ACME ?= acme
 PYTHON ?= python3
 READYOS_BASE ?=
+READYOS_STOCK_CACHE ?= 1
+STANDALONE_STOCK_CACHE ?= 1
+PUBLIC_ORDINAL_ABI ?= 0
+PUBLIC_ORDINAL_NAMES ?= 0
+RECORD_VALUE_SELECTORS ?= 0
+SIGNED_RUNTIME_ORDINAL_LOCALS ?= 1
+SIGNED_RUNTIME_ORDINAL_LOOPS ?= 0
+SIGNED_RUNTIME_ORDINAL_NOMINAL ?= $(PUBLIC_ORDINAL_NAMES)
+SIGNED_RUNTIME_ORDINAL_VAR ?= 0
+export SIGNED_RUNTIME_ORDINAL_LOCALS
+export SIGNED_RUNTIME_ORDINAL_LOOPS
+export SIGNED_RUNTIME_ORDINAL_NOMINAL
+export SIGNED_RUNTIME_ORDINAL_VAR
 
 SOURCE := $(wildcard src/*.asm)
 CODECS := tools/pack_boot.py tools/bootstrap_codec.py tools/phase_codec.py
@@ -14,8 +27,12 @@ RELEASE_FLAGS := --graph-stock --graph-cache --graph-qualify --transient-run-pro
 	--named-string-constants --frame-record-spans --assembly-record-value-forwarding --record-result-abi \
 	--string-value-run-loan --string-signature-preview --fixed-array-values --record-aggregate-stock \
 	--ordinal-parse-stock --ordinal-guard-abi --fixed-array-run-stock --public-record-values
+PUBLIC_ORDINAL_BUILD := $(filter 1,$(PUBLIC_ORDINAL_ABI) $(PUBLIC_ORDINAL_NAMES))
+RELEASE_FLAGS += $(if $(PUBLIC_ORDINAL_BUILD),--public-ordinal-stock --public-ordinal-abi)
+RELEASE_FLAGS += $(if $(filter 1,$(PUBLIC_ORDINAL_NAMES)),--public-ordinal-names)
+RELEASE_FLAGS += $(if $(filter 1,$(RECORD_VALUE_SELECTORS)),--record-value-selectors)
 
-.PHONY: all clean combined combined-disk release release-standalone release-readyos test-codec test-release
+.PHONY: all clean combined combined-disk release release-standalone release-readyos test-codec test-stock-cache test-release
 
 all: build/runtimepascal.prg build/runtimepascal-readyos.prg
 
@@ -68,29 +85,36 @@ test-app-wide: combined
 
 release-standalone: combined-disk
 	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(ORDINAL_STOCK)/ordinal_callable_qualifier_build.py \
-		--native-callable-parse $(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \
+		--native-callable-parse $(if $(PUBLIC_ORDINAL_BUILD),--public-ordinal-headers) \
+		$(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \
 		--standalone --indexed-boot-mount --indexed-parse-mount --indexed-catalog-mount --indexed-emit-mount \
 		--standalone-case-label-ranges --standalone-private-ordinals --standalone-private-record-values \
-		--standalone-saved-results --standalone-named-index "$(RELEASE_DIR)/standalone"
+		--standalone-saved-results --standalone-named-index \
+		$(if $(filter 1,$(STANDALONE_STOCK_CACHE)),--standalone-stock-cache) "$(RELEASE_DIR)/standalone"
 
 release-readyos: combined-disk
 	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(ORDINAL_STOCK)/ordinal_callable_readyos_stock.py \
-		--native-callable-parse --qualifier-refill $(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \
+		--native-callable-parse --qualifier-refill $(if $(PUBLIC_ORDINAL_BUILD),--public-ordinal-headers) \
+		$(RELEASE_BUILDER)/build_experiment.py $(RELEASE_FLAGS) \
 		--indexed-owned-mount --indexed-bankless-mount --indexed-bankless-build --indexed-readyos-catalog \
 		--indexed-readyos-emit --indexed-readyos-parse-cache --readyos-provider-prefix-return \
 		--readyos-case-label-ranges --readyos-saved-results --readyos-private-ordinals --readyos-bankless-named-index \
-		--readyos-private-record-values --readyos-macro-graph-spill "$(RELEASE_DIR)/readyos"
+		--readyos-private-record-values --readyos-macro-graph-spill \
+		$(if $(filter 1,$(READYOS_STOCK_CACHE)),--readyos-stock-cache) "$(RELEASE_DIR)/readyos"
 
 release: release-standalone release-readyos
-	PYTHONPATH="$(RELEASE_PATH)" $(PYTHON) $(RELEASE_BUILDER)/pack_signed_disk.py --fixed-array-run-stock \
+	PYTHONPATH="$(RELEASE_PATH)" ACME="$(ACME)" $(PYTHON) $(RELEASE_BUILDER)/pack_signed_disk.py --fixed-array-run-stock \
 		--record-aggregate-stock "$(RELEASE_DIR)/standalone" "$(RELEASE_DIR)/readyos" "$(RELEASE_DIR)/runtimepascal.d81"
 
 test-codec:
 	PYTHONPATH=tools $(PYTHON) tests/boot_codec.py
 
+test-stock-cache:
+	PYTHONPATH=tools ACME="$(ACME)" $(PYTHON) tests/stock_cache_vice.py
+
 test-release:
-	$(PYTHON) tests/editor_session_vice.py "$(RELEASE_DIR)"
-	$(PYTHON) tests/runtime_session_vice.py "$(RELEASE_DIR)"
+	$(PYTHON) tests/editor_session_vice.py "$(RELEASE_DIR)" --profile standalone --profile backed --reu-kib 256
+	$(PYTHON) tests/runtime_session_vice.py "$(RELEASE_DIR)" --profile standalone --profile backed --reu-kib 256
 
 clean:
 	rm -rf build

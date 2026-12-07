@@ -7,10 +7,16 @@ install_record_snapshot:
     lda last_error
     ora assembly_source
     bne .done
+!ifdef stock_cache_enabled {
+    lda #stock_rpvaleh_page
+    ldx #stock_rpvaleh_pages
+    jsr open_cached_stock
+} else {
     lda #.end-.name
     ldx #<.name
     ldy #>.name
     jsr open_record_stock
+}
     bcs .close
     lda #>record_value_emit_stage
 !ifdef native_pascal_record_results {

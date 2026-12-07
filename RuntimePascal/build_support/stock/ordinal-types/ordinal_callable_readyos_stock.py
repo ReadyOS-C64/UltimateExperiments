@@ -37,6 +37,8 @@ def build_checkout(stage, layout, acme="acme"):
     )
     if len(driver) > READYOS_DRIVER_BYTES or start + READYOS_DRIVER_BYTES > layout["branch_mode"]:
         raise ValueError("The ReadyOS callable driver crosses Pascal branch rows")
+    if "step_emit_bridge_base" in layout and start + len(driver) > layout["step_emit_bridge_base"]:
+        raise ValueError("The ReadyOS callable driver crosses the step bridge")
     payload = worker.ljust(SOURCE_LOAN_BYTES, b"\0") + driver.ljust(READYOS_DRIVER_BYTES, b"\0")
     wire = pack("<H", GATE_SEED) + pack_block(payload)
     stock = checked_header(wire, STOCK_BYTES, 0)
@@ -138,6 +140,11 @@ def main():
     native_parse = "--native-callable-parse" in argv
     if native_parse:
         argv.remove("--native-callable-parse")
+    public_headers = "--public-ordinal-headers" in argv
+    if public_headers:
+        argv.remove("--public-ordinal-headers")
+        if not native_parse:
+            raise SystemExit("Public ordinal headers require --native-callable-parse")
     refill = "--qualifier-refill" in argv
     if refill:
         argv.remove("--qualifier-refill")
@@ -157,12 +164,13 @@ def main():
                 configure_checkout(stage)
 """)
     if native_parse:
-        text = replace_once(text, "                configure_checkout(stage)\n", """                configure_checkout(stage)
+        text = replace_once(text, "                configure_checkout(stage)\n", f"""                configure_checkout(stage)
                 from ordinal_callable_readyos_parse_stock import configure_parse
-                configure_parse(stage)
+                configure_parse(stage, public_headers={public_headers!r})
 """)
     if refill:
-        text = replace_once(text, "                configure_parse(stage)\n", """                configure_parse(stage)
+        native_configuration = f"                configure_parse(stage, public_headers={public_headers!r})\n"
+        text = replace_once(text, native_configuration, native_configuration + """\
                 from ordinal_callable_readyos_refill import configure_refill
                 configure_refill(stage)
 """)

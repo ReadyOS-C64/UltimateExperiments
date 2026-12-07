@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Source syntax at a glance · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: Source syntax at a glance"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../architecture/timing.html">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#sections-of-a-source-file">Sections of a source file</a></li><li><a href="#pascal-word-index">Pascal word index</a></li><li><a href="#match-punctuation-to-its-position">Match punctuation to its position</a></li><li><a href="#native-assembly-directive-index">Native Assembly directive index</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="syntax.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="source-syntax-at-a-glance">Source syntax at a glance</h1>
+<p><a href="README.html">Reference home</a> · <a href="types-and-calls.html">Type and call forms</a> · <a href="examples.html">Example finder</a></p>
+<p>Start here when the editor highlights a token and you want to check what can appear at that position. The examples use the signed C64 compiler. The unit heading selects Pascal or native Assembly and the surrounding declaration syntax is shared by both.</p>
+<h2 id="sections-of-a-source-file">Sections of a source file</h2>
+<table>
+<thead>
+<tr>
+<th>Position</th>
+<th>Forms to use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>First line</td>
+<td><code>unit Name;</code> for Pascal or <code>assembly unit Name;</code> for a 6510 implementation.</td>
+</tr>
+<tr>
+<td><code>interface</code></td>
+<td><code>type</code> declarations, supported public <code>var</code> declarations, and <code>function</code> or <code>procedure</code> headings. A callable export or a public variable gives the unit an entry in the library.</td>
+</tr>
+<tr>
+<td>Immediately after <code>implementation</code></td>
+<td>One optional comma-separated <code>uses</code> list, followed by its terminating semicolon. Register those units before building. Built-in provider names can appear here too.</td>
+</tr>
+<tr>
+<td>Before routine definitions</td>
+<td>Private <code>type</code>, <code>const</code>, and <code>var</code> sections. Put a name before the declarations that rely on it. Use an <code>external</code> declaration to give a typed routine or state entry a local name, or qualify a call in the body.</td>
+</tr>
+<tr>
+<td>Routine heading</td>
+<td><code>function Name(args): Type;</code> or <code>procedure Name(args);</code>. A heading and its matching public or <code>forward</code> declaration use the same types in the same positions. The definition can use different parameter names.</td>
+</tr>
+<tr>
+<td>Pascal routine body</td>
+<td>Optional routine-local <code>var</code> declarations, then <code>begin ... end;</code>. Write a private forward declaration when a routine must call a later definition, and supply its body at unit scope.</td>
+</tr>
+<tr>
+<td>Assembly routine body</td>
+<td>Instructions, labels, and directives through a line beginning with <code>.endroutine</code>. A private <code>data Name;</code> block holds <code>.byte</code> and <code>.word</code> entries through <code>.enddata</code>.</td>
+</tr>
+<tr>
+<td>Last line</td>
+<td><code>end.</code> closes the unit. Each Pascal routine body or declaration before it has its own semicolon.</td>
+</tr>
+</tbody></table>
+<p>For a routine with no arguments, omit the parentheses or write <code>()</code>. In a parameter group, separate names of the same type with commas. A semicolon starts another group, which can have its own type and <code>var</code> marker. For instance, <code>procedure Calib(a, b: word; var outval: word);</code> has three logical parameters. A type that crosses a call may occupy several words in the native calling sequence.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Sum</span><span class="hljs-params">(x, y: word)</span>:</span> word; <span class="hljs-keyword">external</span> Math.Add;
+<span class="hljs-keyword">var</span> total: word; <span class="hljs-keyword">external</span> Shared.Count;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">ReadBand</span><span class="hljs-params">(n: word)</span>:</span> word; <span class="hljs-keyword">forward</span>;</code></pre>
+<p>Use the first two declarations in the implementation after their providers are registered. Supply the third with a matching local definition later in the same source. The punctuation before <code>external</code> and <code>forward</code> ends the heading, and the punctuation after the alias or <code>forward</code> ends that declaration. <a href="pascal.html#routines-and-calls">Routine lookup examples</a> · <a href="pascal.html#a-complete-unit">Whole-unit example</a></p>
+<h2 id="pascal-word-index">Pascal word index</h2>
+<p>The parser recognizes these words by context. For example, the <code>of</code> in an <code>array</code> type is followed by an element type, while <code>case ... of</code> is followed by arms. Contextual forms such as <code>Result</code> and <code>Length</code> also have their own rules. Identifiers are case-insensitive. Start an identifier with a letter and keep its letters, digits, and underscores within eight characters.</p>
+<table>
+<thead>
+<tr>
+<th>Words</th>
+<th>Where to find the rules</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>unit</code>, <code>interface</code>, <code>implementation</code></td>
+<td><a href="#sections-of-a-source-file">Sections of a source file</a></td>
+</tr>
+<tr>
+<td><code>function</code>, <code>procedure</code>, <code>forward</code>, <code>external</code>, <code>uses</code>, <code>Exit</code>, <code>Result</code></td>
+<td><a href="pascal.html#routines-and-calls">Routines and calls</a> and <a href="pascal.html#statements-and-flow">return statements</a></td>
+</tr>
+<tr>
+<td><code>type</code>, <code>var</code>, <code>const</code>, <code>reu</code></td>
+<td><a href="pascal.html#state-and-scope">Declarations and scope</a>. A <code>reu</code> scalar declaration owns expansion-memory storage.</td>
+</tr>
+<tr>
+<td><code>byte</code>, <code>char</code>, <code>word</code>, <code>integer</code>, <code>boolean</code>, <code>true</code>, <code>false</code></td>
+<td><a href="pascal.html#scalars-constants-and-arithmetic">Scalars and constants</a></td>
+</tr>
+<tr>
+<td><code>record</code>, <code>array</code>, <code>of</code>, <code>string</code>, <code>nil</code>, <code>Length</code></td>
+<td><a href="data.html">Array, string, Record, and pointer forms</a></td>
+</tr>
+<tr>
+<td><code>begin</code>, <code>end</code>, <code>if</code>, <code>then</code>, <code>else</code>, <code>while</code>, <code>do</code>, <code>repeat</code>, <code>until</code></td>
+<td><a href="pascal.html#statements-and-flow">Statements and flow</a></td>
+</tr>
+<tr>
+<td><code>for</code>, <code>to</code>, <code>downto</code>, <code>step</code>, <code>break</code>, <code>continue</code></td>
+<td><a href="pascal.html#statements-and-flow">Loop forms</a> and <a href="../tutorial/03-pascal.html#make-loop-endpoints-and-case-values-explicit">loop exercises</a></td>
+</tr>
+<tr>
+<td><code>case</code>, <code>of</code>, <code>else</code>, <code>Ord</code></td>
+<td><a href="pascal.html#statements-and-flow">Case forms</a> and <a href="pascal.html#ordinals">private ordinal types</a></td>
+</tr>
+<tr>
+<td><code>div</code>, <code>mod</code>, <code>not</code>, <code>and</code>, <code>or</code></td>
+<td><a href="pascal.html#scalars-constants-and-arithmetic">Arithmetic and Boolean precedence</a></td>
+</tr>
+<tr>
+<td><code>assembly</code>, <code>data</code></td>
+<td><a href="assembly.html#data-relocation-and-reachability">Native Assembly headers, private data, and relocation</a></td>
+</tr>
+</tbody></table>
+<p>Use a bare <code>break</code> or <code>continue</code> for loop control. <code>Break()</code> or <code>Continue()</code> instead requests a routine call if you have deliberately declared a routine with that name. <code>Exit</code> is intrinsic when normal routine lookup leaves the name unclaimed. <code>Length(...)</code> is recognized in an expression after ordinary call lookup. Prefer distinct names for your own routines so the meaning is visible at the call site.</p>
+<h2 id="match-punctuation-to-its-position">Match punctuation to its position</h2>
+<table>
+<thead>
+<tr>
+<th>Mark</th>
+<th>In context</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>;</code></td>
+<td>Ends a declaration or separates Pascal statements. A routine body closes with <code>end;</code>. In an Assembly body, a semicolon begins a comment after a label, operand, or instruction.</td>
+</tr>
+<tr>
+<td><code>.</code></td>
+<td>Ends the unit after <code>end</code>. Within a name such as <code>Grid.Cells</code> or <code>Item.Total</code>, it selects a member of a unit or a Record. At the start of an Assembly directive it introduces the directive name.</td>
+</tr>
+<tr>
+<td><code>..</code></td>
+<td>Inclusive bounds, as in <code>array[128..130] of word</code>, a subrange declaration, or a <code>case</code> label interval.</td>
+</tr>
+<tr>
+<td><code>:</code></td>
+<td>Separates a type or result type from a declaration, or a <code>case</code> label from its arm. It terminates a local Assembly label, as in <code>Done:</code>.</td>
+</tr>
+<tr>
+<td><code>:=</code>, <code>=</code></td>
+<td>Assignment uses <code>:=</code>. Type, constant and initializer declarations use <code>=</code>. In a condition, <code>=</code> compares two values.</td>
+</tr>
+<tr>
+<td><code>&lt;&gt;</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td>
+<td>Comparison operators. The types of the operands determine which comparisons are available.</td>
+</tr>
+<tr>
+<td><code>,</code>, <code>(</code>, <code>)</code></td>
+<td>Separate names, arguments and initializer items. Parentheses also group expressions, including Boolean conditions and whole-string concatenations. In <code>lda ($20),y</code>, they describe a 6502 indirect mode.</td>
+</tr>
+<tr>
+<td><code>[</code>, <code>]</code></td>
+<td>Declare fixed-array bounds or string capacity. In a designator they select an array element, a character, or a signed relative scalar-pointer element.</td>
+</tr>
+<tr>
+<td><code>^</code>, <code>@</code></td>
+<td><code>^word</code> declares a pointer type and <code>p^</code> dereferences a value. <code>@cells[i]</code> captures an eligible address. In native Assembly, <code>@Count</code> can also name near owned state in an instruction operand.</td>
+</tr>
+<tr>
+<td><code>+</code>, <code>-</code>, <code>*</code></td>
+<td>Arithmetic. In a bounded text expression, <code>+</code> can concatenate text and byte operands. The signed 6502 branch offsets <code>-2</code> and <code>+0</code> are relative to the next instruction.</td>
+</tr>
+<tr>
+<td><code>$</code>, <code>%</code>, <code>&#39;</code></td>
+<td>A dollar prefix starts hexadecimal, a percent prefix starts binary, and an apostrophe encloses text or a character. <code>&#39;&#39;&#39;&#39;</code> is one apostrophe and <code>&#39;&#39;</code> is an empty string in a string position.</td>
+</tr>
+<tr>
+<td><code>#</code>, <code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code> in Assembly</td>
+<td><code>#</code> makes an immediate operand or marks a constant in a directive. <code>&amp;Name</code> is a relocatable routine or data address. <code>&lt;</code> and <code>&gt;</code> select its low or high byte.</td>
+</tr>
+<tr>
+<td><code>(* ... *)</code>, <code>{ ... }</code></td>
+<td>Pascal comments. Each form closes at its own first matching delimiter. Comments count toward the editor&#39;s source offsets.</td>
+</tr>
+</tbody></table>
+<p>Try the <a href="pascal.html#recognize-numeric-and-lexical-diagnostics">numeric and lexical diagnostics lab</a> to see invalid radix digits, a literal outside its width, a misplaced sign, and an overlong identifier at Build.</p>
+<h2 id="native-assembly-directive-index">Native Assembly directive index</h2>
+<table>
+<thead>
+<tr>
+<th>Directives</th>
+<th>Where to find the rules</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.endroutine</code>, <code>.enddata</code>, <code>.byte</code>, <code>.word</code>, <code>.keep</code></td>
+<td><a href="assembly.html#data-relocation-and-reachability">Routine and data layout</a></td>
+</tr>
+<tr>
+<td><code>.bcc</code>, <code>.bcs</code>, <code>.beq</code>, <code>.bmi</code>, <code>.bne</code>, <code>.bpl</code>, <code>.bvc</code>, <code>.bvs</code></td>
+<td><a href="assembly.html#strict-and-widening-branches">Strict and widening branches</a></td>
+</tr>
+<tr>
+<td><code>.local</code>, <code>.loadarg</code>, <code>.load</code>, <code>.store</code>, <code>.return</code>, <code>.depth</code>, <code>.call</code></td>
+<td><a href="assembly.html#abi-frames-and-scalar-calls">Frames and scalar calls</a></td>
+</tr>
+<tr>
+<td><code>.prepare</code>, <code>.prepbyte</code>, <code>.prepbool</code>, <code>.prepref</code>, <code>.callprep</code></td>
+<td><a href="../architecture/calling.html#prepared-calls-from-assembly">Preparing a typed call</a></td>
+</tr>
+<tr>
+<td><code>.loadvar</code>, <code>.storevar</code>, <code>.loadref</code>, <code>.storeref</code>, <code>.setptr</code></td>
+<td><a href="assembly.html#owned-state-references-and-typed-values">Owned state, references and typed values</a></td>
+</tr>
+<tr>
+<td><code>.macro</code>, <code>.endmacro</code>, <code>.mcall</code>, <code>.if</code>, <code>.else</code>, <code>.endif</code>, <code>.repeat</code>, <code>.endrep</code>, <code>.assert</code>, <code>.mlib</code></td>
+<td><a href="assembly.html#macros-and-macro-libraries">Macros and macro libraries</a></td>
+</tr>
+</tbody></table>
+<p><code>.call Target =&gt; Output, Args</code> and <code>.callprep Target =&gt; Output</code> capture a supported managed result. <code>.return Value</code> supplies the declared Record or bounded-string result from a managed-result routine. Check the <a href="types-and-calls.html">type and call forms</a> for storage and lifetime. For raw instructions, look up the <a href="instruction-set.html">mnemonic and addressing mode tables</a>.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

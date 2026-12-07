@@ -123,13 +123,119 @@
 <td><code>not</code>, followed by <code>and</code>, then <code>or</code></td>
 </tr>
 </tbody></table>
-<p>Operators at the same arithmetic level associate left to right. A leading arithmetic sign applies to the first multiplicative chain. Division and remainder are unsigned. A zero divisor in a constant expression rejects the Build. A zero divisor at runtime records <code>$10</code>. Calls and other operands evaluate left to right. Logical terms short-circuit. A false left operand of <code>and</code> and a true left operand of <code>or</code> skip the right operand, including any calls there.</p>
+<p>Operators at the same arithmetic level associate left to right. A leading arithmetic sign applies to the first multiplicative chain. Division and remainder are unsigned. A zero divisor reports <code>$10</code>. Compile-time constant expressions check during Build, and routine expressions check when evaluated. Calls and other operands evaluate left to right. Logical terms short-circuit. A false left operand of <code>and</code> and a true left operand of <code>or</code> skip the right operand, including any calls there.</p>
 <p>The signed compiler zero-extends a byte when the context accepts a word, including a word value parameter. It retains each call&#39;s declared signature. A comparison with a word term or a literal magnitude above 255 can select word width. A wholly byte-width expression retains byte wrapping. Reference parameters require the actual storage width declared by the formal.</p>
 <pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">if</span> (p &lt;&gt; <span class="hljs-keyword">nil</span>) <span class="hljs-keyword">and</span> (p^ = <span class="hljs-number">0</span>) <span class="hljs-keyword">then</span>
   <span class="hljs-keyword">Exit</span>(<span class="hljs-number">1</span>)
 <span class="hljs-keyword">else</span>
   <span class="hljs-keyword">Exit</span>(<span class="hljs-number">0</span>)</code></pre>
 <p>Here the first comparison protects the dereference. <a href="data.html#checked-pointers">Pointer rules</a> · <a href="../examples/logic.pas">Logic example</a></p>
+<h3 id="count-full-chunks-and-a-remainder">Count full chunks and a remainder</h3>
+<p>Suppose you have 1,000 bytes to send in chunks of 32. Use <code>div</code> for the number of full chunks and <code>mod</code> for the bytes left over. Enter this unit and save it as <code>BATCH.PAS</code> using the <a href="../tutorial/01-editor.html#start-a-new-source-from-the-shell">source-entry steps</a>.</p>
+<pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">unit</span> Batch;
+<span class="hljs-keyword">interface</span>
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Full</span><span class="hljs-params">(Size: word)</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Spare</span><span class="hljs-params">(Size: word)</span>:</span> word;
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Adjust</span><span class="hljs-params">(N: word)</span>:</span> word;
+
+<span class="hljs-keyword">implementation</span>
+<span class="hljs-keyword">const</span> Total = <span class="hljs-number">1000</span>;
+      Chunk = <span class="hljs-number">%100000</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Value</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-comment">{ Pack the number of full chunks and the remaining bytes. }</span>
+  <span class="hljs-keyword">Exit</span>(Full(Chunk) * <span class="hljs-number">$100</span> + Spare(Chunk))
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Full</span><span class="hljs-params">(Size: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Total <span class="hljs-keyword">div</span> Size)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Spare</span><span class="hljs-params">(Size: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">Exit</span>(Total <span class="hljs-keyword">mod</span> Size)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">Adjust</span><span class="hljs-params">(N: word)</span>:</span> word;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-comment">(* The leading sign applies after the unsigned division. *)</span>
+  <span class="hljs-keyword">Exit</span>(-N <span class="hljs-keyword">div</span> <span class="hljs-number">2</span> + <span class="hljs-number">1</span>)
+<span class="hljs-keyword">end</span>;
+
+<span class="hljs-keyword">end</span>.</code></pre>
+<p>Build with <strong>F1</strong>. The shell ends with <code>UNIT BATCH</code>. F3 gives <strong><code>$1F08</code></strong>. The high byte <code>$1F</code> is 31 full chunks and the low byte <code>$08</code> is eight leftover bytes. <code>Value</code> uses that packing for the fixed sample size. The two named exports return complete words when you want to try another size.</p>
+<table>
+<thead>
+<tr>
+<th>Ctrl-F export</th>
+<th>Hex argument</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>FULL</code></td>
+<td><code>20</code></td>
+<td><code>$001F</code>, the unsigned quotient of 1,000 divided by 32</td>
+</tr>
+<tr>
+<td><code>SPARE</code></td>
+<td><code>20</code></td>
+<td><code>$0008</code>, the remainder</td>
+</tr>
+<tr>
+<td><code>FULL</code> or <code>SPARE</code></td>
+<td><code>0</code></td>
+<td><code>ERROR $10 0000</code> at Run</td>
+</tr>
+<tr>
+<td><code>ADJUST</code></td>
+<td><code>C</code></td>
+<td><code>$FFFB</code></td>
+</tr>
+</tbody></table>
+<p><code>ADJUST</code> illustrates a leading sign. With <code>N</code> equal to 12, <code>-N div 2 + 1</code> divides 12 by 2, negates the quotient in 16 bits, and then adds 1. The resulting word <code>$FFFB</code> is 65,531 in unsigned decimal. If you edit it to <code>(-N) div 2 + 1</code>, the grouped negation first produces <code>$FFF4</code>. The unsigned division gives <code>$7FFA</code> and the final addition gives <code>$7FFB</code>. Rebuild between trials. To check grouping at the same precedence, try <code>N - 3 - 2 + 4 * 2</code> with the same input. It returns <code>$000F</code>.</p>
+<h3 id="recognize-numeric-and-lexical-diagnostics">Recognize numeric and lexical diagnostics</h3>
+<p>Build the original <code>BATCH.PAS</code> source before each row, then change only the stated part and build again. When testing a Build error, use <strong>Ctrl-G</strong> from the shell to open the source at the diagnostic. After the failed Build, press <strong>F3</strong> for <code>$1F08</code> from the last successful publication.</p>
+<table>
+<thead>
+<tr>
+<th>Edit</th>
+<th>What the compiler or runtime reports</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Declare <code>Chunk = 32 div 0</code>.</td>
+<td>Build gives <code>$10</code> at the divisor. The compiler has to evaluate the constant to declare it.</td>
+</tr>
+<tr>
+<td>In the body of <code>Full</code>, write <code>Exit(32 div 0)</code>.</td>
+<td>Build succeeds. Invoke <code>FULL</code> with <code>20</code> for <code>ERROR $10 0000</code> at Run. The same check applies to <code>mod</code> in a routine body.</td>
+</tr>
+<tr>
+<td>Write the size as <code>% 100000</code>, <code>%100002</code>, or <code>$20G</code>.</td>
+<td>Build gives <code>$02</code>. The prefix needs an adjacent valid digit, and the token must end before any invalid digit or suffix.</td>
+</tr>
+<tr>
+<td>Write <code>Total = 65536</code> or <code>Total = $10000</code>.</td>
+<td>Build gives <code>$03</code>. A word literal must fit in 16 bits.</td>
+</tr>
+<tr>
+<td>Declare <code>Chunk: byte = $100</code>.</td>
+<td>Build gives <code>$03</code>. The literal itself must fit in a byte. Use <code>Chunk: byte = $FF + 2</code> and make <code>Value</code> return <code>Chunk</code> to see <code>$0001</code>. Each literal fits and the computed byte wraps.</td>
+</tr>
+<tr>
+<td>Rename every occurrence of <code>Chunk</code> to <code>VeryLongX</code> or <code>_Chunk</code>.</td>
+<td>Build gives <code>$03</code> for the nine-character name and <code>$02</code> for the leading underscore.</td>
+</tr>
+<tr>
+<td>Replace the expression in <code>Adjust</code> with <code>N + -1</code>.</td>
+<td>Build gives <code>$02</code> at the second sign. Use <code>N - 1</code> for this calculation.</td>
+</tr>
+</tbody></table>
+<p>The brace and parenthesis-star comments in the listing use different closing delimiters. A comment can span source lines. Keep its own closing marker, including when it mentions the other marker as text. <a href="syntax.html#match-punctuation-to-its-position">Source tokens</a> · <a href="editor.html#running-a-named-export">Hex input at the shell</a></p>
 <h3 id="ordinals">Ordinals</h3>
 <pre class="pascal-code" aria-label="pascal example"><code class="language-pascal hljs"><span class="hljs-keyword">type</span> Color = (Red, Green, Blue);
      Shade = Green..Blue;
@@ -228,6 +334,7 @@
 </tr>
 </tbody></table>
 <p>An owned byte or word can serve as a <code>for</code> control, including supported local scalars and owned REU state. Keep it unchanged in the body and called routines. The parser rejects direct mutation or nested reuse of an active control. An empty range leaves the initial value assigned. A normal run leaves the last visited value, and the bound check stops before wraparound. A constant step must fit the control width. Zero fails Build. A hidden final-value slot uses part of the unit&#39;s bounded work table. <a href="../examples/counted.pas">Counted loops</a> · <a href="../examples/loopjump.pas">Nested loop controls</a></p>
+<p>In PAL VICE on the downloadable and REU-cache standalone disks, a frame-local word control produced one iteration in the staircase lab&#39;s private <code>for I := 1 to n</code> variant. An owned unit control gave the expected four iterations. On the downloadable ReadyOS demo the private frame-local variant also completed all four. The <a href="diagnostic-labs.html#replace-a-recursive-routine-with-a-loop">staircase diagnostic lab</a> uses a frame-local <code>while</code> loop that gives <code>$000A</code> on both launchers.</p>
 <p>A <code>case</code> arm can contain several comma-separated constants and, in the signed build, inclusive ranges, such as <code>10..99, 500:</code>. Arms are separated with semicolons and an optional <code>else</code> can contain a sequence. Duplicate values or overlapping intervals fail at the later label. If nothing matches and there is no <code>else</code>, execution continues after the case. Checked nominal enum cases require labels from the selector&#39;s enum. <a href="../examples/caserng.pas">Case ranges</a></p>
 <p>A function must return a value on every reachable path. A final <code>Value := expression</code> where <code>Value</code> is the function name is also valid. The signed retained-result support permits a supported assignment to the function name or <code>Result</code> before its return, with later code still running. An explicit <code>Exit(expression)</code> pairs well with early branch exits. A procedure may complete at its closing <code>end</code>. <a href="../examples/exits.pas">Early exits</a> · <a href="../examples/saveres.pas">Retained results</a></p>
 <h2 id="routines-and-calls">Routines and calls</h2>

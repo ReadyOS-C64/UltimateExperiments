@@ -40,6 +40,56 @@ READY_COMPACT_GATE_OFFSETS = {
 }
 
 
+def configure_ordinal_locals(source, hosted):
+    locals_source = source / "routinelocals.asm"
+    body = locals_source.read_text()
+    ordinary_type = "pointer_named_kind" if hosted else "local_declared_kind"
+    for old, new in (
+        (f"    jsr {ordinary_type}\n",
+         "    jsr compact_ordinal_entry\nordinal_local_type_site = *-1\n"),
+        ("    jsr parse_initializer\n",
+         "    jsr compact_ordinal_entry\nordinal_local_init_site = *-1\n"),
+    ):
+        body = replace_once(body, old, new)
+    frame = source / "framerecordcopy.asm"
+    frame.write_text(replace_once(frame.read_text(), "    tya\n    jsr select_found_local_assignment\n",
+                                  "    tya\n    and #$ff-(ordinal_local_storage|var_string)\n"
+                                  "    jsr select_found_local_assignment\n"))
+    if hosted:
+        operands = source / "localarray.asm"
+        operands.write_text(replace_once(operands.read_text(), """    tya
+!if hosted { and #var_pointer }
+    jmp ordinary_local_operand
+""", """    tya
+    and #$ff-ordinal_local_storage
+!if hosted {
+    tay
+    and #var_pointer
+}
+    jmp ordinary_local_operand
+"""))
+        hooks = source / "recordparameterhooks.asm"
+        hooks.write_text(replace_once(hooks.read_text(),
+                                     "+record_patch record_local_decl_type_hook,$20,local_declared_kind",
+                                     "+record_patch record_local_decl_type_hook,$20,compact_ordinal_entry"))
+        layout = source / "main.asm"
+        # Early links do not emit the Record checkout body. The complete
+        # Record stock builder checks this entry against that linked body.
+        layout.write_text(replace_once(layout.read_text(), "    mount_bounded_signatures = $7ae4\n",
+                                       "    mount_bounded_signatures = $7ae9\n"))
+    else:
+        body = replace_once(body, "    tya\n    jsr require_operand_type\nstack_local_term:",
+                            "    tya\n    and #$ff-ordinal_local_storage\n"
+                            "    jsr require_operand_type\nstack_local_term:")
+        layout = source / "main.asm"
+        text = layout.read_text()
+        phase_budget = next(line for line in text.splitlines() if line.startswith("phase_token_budget = "))
+        layout.write_text(replace_once(text, phase_budget + "\n", phase_budget + "+1\n"))
+    locals_source.write_text(body)
+    with (source / "main.asm").open("a") as layout:
+        layout.write("\nordinal_local_variables = 1\nordinal_local_storage = var_external\n")
+
+
 def configure(source, hosted, *, visible=GATE_RAM):
     edits = {}
 

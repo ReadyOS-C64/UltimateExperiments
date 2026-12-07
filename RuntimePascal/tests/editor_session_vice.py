@@ -24,8 +24,9 @@ QUERY = b"SAMPLEX"
 PROFILES = {"standalone": ("standalone", 128), "bankless": ("readyos", 128), "backed": ("readyos", 1024)}
 
 
-def replay(products, profile, standard):
+def replay(products, profile, standard, reu_kib=None):
     host, reu = PROFILES[profile]
+    reu = reu_kib or reu
     layout = symbols_for(products / host / "probe.prg")
     # Backed sessions include a populated source extension to park across
     # phases. The same caret and search positions fit the bankless buffer.
@@ -134,11 +135,12 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("products", type=Path, help="signed products with a D81 and both probe maps")
     parser.add_argument("--profile", choices=PROFILES, action="append")
+    parser.add_argument("--reu-kib", type=int)
     parser.add_argument("--standard", choices=("pal", "ntsc"), action="append")
     args = parser.parse_args()
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        jobs = [pool.submit(replay, args.products.resolve(), profile, standard)
+        jobs = [pool.submit(replay, args.products.resolve(), profile, standard, args.reu_kib)
                 for standard in args.standard or ("pal", "ntsc")
                 for profile in args.profile or PROFILES]
         for job in jobs:

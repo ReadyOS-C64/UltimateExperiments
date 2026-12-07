@@ -1,3 +1,48 @@
+; The caller checks the packet's seal in CPU RAM before using it.
+!ifdef stock_cache_enabled {
+!zone phase_stock_memory
+read_catalog_file:
+    ldx #>catalog_file_stage
+!if hosted {
+    lda #stock_rpcath_page
+    ldy #stock_rpcath_pages
+} else {
+    lda #stock_rpcats_page
+    ldy #stock_rpcats_pages
+}
+    bne .copy
+
+!ifndef catalog_stock_only {
+read_indexed_run_file:
+    ldx #>indexed_string_stock_start
+!if hosted {
+    lda #stock_rpindh_page
+    ldy #stock_rpindh_pages
+} else {
+    lda #stock_rpinds_page
+    ldy #stock_rpinds_pages
+}
+}
+
+.copy:
+    sta dma_reu+1
+    stx dma_c64+1
+    sty dma_len+1
+    lda stock_cache_bank
+    beq .missing
+    sta dma_reu+2
+    lda #0
+    sta dma_reu
+    sta dma_c64
+    sta dma_len
+    lda #$91
+    jsr dma
+    clc
+    rts
+.missing:
+    sec
+    rts
+} else {
 ; Read exactly the described number of whole pages. The caller checks
 ; the packet's own checksum before decoding or saving it.
 !ifdef catalog_stock_only {
@@ -117,4 +162,5 @@ read_phase_stock_file:
     !ifdef catalog_stock_name_page {
         !if >.catalog <> >.indexed { !error "standalone phase stock names must share a page" }
     }
+}
 }

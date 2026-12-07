@@ -19,16 +19,35 @@ parse_ordinal_assignment:
 }
     lda statement_target,x
     cmp #max_vars
+!ifdef ordinal_locals_parse_storage {
+    bcc .unit
+    jsr select_ordinal_local_assignment
     bcs .ordinary
+    sta statement_mid,x
+    bne .typed
+.unit:
+} else {
+    bcs .ordinary
+}
     tay
     lda ordinal_var_refs,y
     beq .ordinary
+!ifdef ordinal_locals_parse_storage {
+.typed:
+}
     tay
     lda ordinal_buffer-1,y
     beq .numeric
     sta ordinal_assignment_owner
     lda #type_byte
+!ifdef ordinal_locals_parse_storage {
+    ldy statement_kind,x
+    bne +
+}
     sta statement_mid,x
+!ifdef ordinal_locals_parse_storage {
++
+}
 !ifdef parse_ordinal_flow_value {
     jmp parse_ordinal_flow_value
 } else {
@@ -39,7 +58,18 @@ parse_ordinal_assignment:
     ; Emit checks the result before it narrows to the storage width.
     lda #type_word
     sta expression_type
+!ifdef ordinal_locals_parse_storage {
+    ldy statement_kind,x
+    beq +
+    lda #stmt_assign|stmt_boolean_atom|stmt_word
+    sta statement_kind,x
+    bne ++
++
+}
     sta statement_mid,x
+!ifdef ordinal_locals_parse_storage {
+++
+}
     lda subscript_promotion
     pha
     lda #1
@@ -74,11 +104,26 @@ read_nominal_ordinal_name:
     bcs .local
     jmp read_nominal_ordinal_formal
 .local:
+read_nominal_ordinal_local_name = *
 } else {
     bcc .missing
 }
     jsr lookup_routine_local
+!ifdef ordinal_locals_parse_storage {
+    bcs .unit
+    and #ordinal_local_storage|var_string
+    cmp #ordinal_local_storage|var_string
+    bne .missing
+    ldy routine_local_record_first,x
+    lda ordinal_buffer-1,y
+    pha
+    jsr stack_local_term
+    tay
+    bne .found
+.unit:
+} else {
     bcc .missing
+}
     jsr lookup_unit_variable
     bcc .variable
     jsr lookup_constant

@@ -9,13 +9,12 @@ ordinal_callable_refill_stage = qualified_object+$100
 refill_readyos_callable_parse:
     lda active_overlay
     cmp #phase_parse
-    bne .skip
-    lda assembly_source
-    beq .pascal
-.skip:
+    beq .parse
     clc
     rts
-.pascal:
+.parse:
+    ; Pascal and Assembly use the same callable header parser, which
+    ; shares its high RAM window with the Record materializer.
     ; The next Record lookup reloads its image with its owner rows parked.
     lda #ordinal_qualifier_reload_flag
     sta record_qualifier_loaded
@@ -25,10 +24,16 @@ refill_readyos_callable_parse:
     and #$fe
     ora #6
     sta $01
+!ifdef stock_cache_enabled {
+    lda #stock_rpclh_page
+    ldx #stock_rpclh_pages
+    jsr open_cached_stock
+} else {
     lda #.name_end-.name
     ldx #<.name
     ldy #>.name
     jsr open_record_stock
+}
     bcs .error
     lda #0
     sta .index

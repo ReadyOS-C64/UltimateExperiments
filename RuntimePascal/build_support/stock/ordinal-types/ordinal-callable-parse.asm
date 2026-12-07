@@ -39,7 +39,11 @@ read_ordinal_formal_type:
     bcs .ordinary
     cmp #ordinal_constant_candidate
     beq .ordinary
+!ifdef ordinal_public_names {
+    ldy ordinal_decl_root
+} else {
     ldy ordinal_decl_refs,x
+}
     lda declaration_arity
     sec
     sbc #1
@@ -64,7 +68,11 @@ read_ordinal_result_type:
     bcs .ordinary
     cmp #ordinal_constant_candidate
     beq .ordinary
+!ifdef ordinal_public_names {
+    ldy ordinal_decl_root
+} else {
     ldy ordinal_decl_refs,x
+}
     sty ordinal_header_refs+3
     and #signature_type_mask
     rts
@@ -408,10 +416,9 @@ probe_ordinal_result_call:
     lda ordinal_buffer-1,y
     cmp ordinal_assignment_owner
     bne .bad
-    lda lookup_index
-    clc
-    adc #1
-    sta ordinal_nominal_call
+    ldx lookup_index
+    inx
+    stx ordinal_nominal_call
     clc
     bcc .restore
 .rewind:

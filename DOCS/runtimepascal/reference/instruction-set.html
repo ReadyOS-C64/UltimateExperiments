@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>NMOS 6502 instruction set · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: NMOS 6502 instruction set"><link rel="stylesheet" href="../../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout runtime-pascal-layout"><aside><nav aria-label="Documentation"><a href="../../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../supereditor/index.html">Overview and downloads</a></li><li><a href="../../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../../supereditor/BUILD.html">Build and package</a></li><li><a href="../../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../readyfs/index.html">Overview and downloads</a></li><li><a href="../../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../dos64/index.html">Overview and downloads</a></li><li><a href="../../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../../dos64/BUILD.html">Build and tests</a></li><li><a href="../../dos64/STATUS.html">Current status and limits</a></li><li><a href="../../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../../dos64/examples/index.html">Example applications</a></li><li><a href="../../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../reusql/index.html">Overview and downloads</a></li><li><a href="../../reusql/performance.html">Performance and staged queries</a></li><li><a href="../../reusql/shell.html">Interactive shell</a></li><li><a href="../../reusql/sql-language.html">SQL language</a></li><li><a href="../../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../../reusql/architecture.html">Architecture</a></li><li><a href="../../reusql/memory-map.html">Memory map</a></li><li><a href="../../reusql/public-api.html">Public API</a></li><li><a href="../../reusql/storage-format.html">Storage format</a></li><li><a href="../../reusql/export-format.html">Export format</a></li><li><a href="../../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../c77/index.html">Overview and downloads</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal" open><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../index.html">Overview and downloads</a></li><li><a href="../guide.html">Developer overview</a></li><li><a href="../tutorial/README.html">Tutorial book</a></li><li><a href="README.html">Language and editor reference</a></li><li><a href="../architecture/README.html">Architecture and ABI</a></li><li><a href="../architecture/timing.html">Measured performance</a></li><li><a href="../build.html">Build and release</a></li><li><a href="../gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../../tiny21/index.html">Overview and downloads</a></li><li><a href="../../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../../tiny21/FUTURE.html">Future versions</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#read-the-operand">Read the operand</a></li><li><a href="#opcode-bytes-by-mnemonic">Opcode bytes by mnemonic</a></li><li><a href="#follow-an-opcode-in-an-existing-dll">Follow an opcode in an existing DLL</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="instruction-set.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="nmos-6502-instruction-set">NMOS 6502 instruction set</h1>
+<p><a href="README.html">Reference home</a> · <a href="assembly.html">Native Assembly source</a> · <a href="../tutorial/08-assembly-tools.html">Relocation workshop</a></p>
+<p>Runtime Pascal assembles all 151 documented NMOS 6502 opcode forms for the C64&#39;s 6510. Use the first table to choose an operand form. The second table tells you which forms a mnemonic accepts and which byte the assembler emits. The ABI rules still apply when the code runs as a DLL. <a href="assembly.html#abi-frames-and-scalar-calls">Working with registers, frames, and typed calls</a></p>
+<h2 id="read-the-operand">Read the operand</h2>
+<table>
+<thead>
+<tr>
+<th>Mode in the opcode table</th>
+<th>How you write it</th>
+<th align="right">Bytes emitted</th>
+<th>How the operand is used</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Implied</td>
+<td><code>clc</code></td>
+<td align="right">1</td>
+<td>The instruction itself supplies any operand.</td>
+</tr>
+<tr>
+<td>A</td>
+<td><code>asl a</code></td>
+<td align="right">1</td>
+<td>Operate on the accumulator.</td>
+</tr>
+<tr>
+<td>#</td>
+<td><code>lda #$2A</code></td>
+<td align="right">2</td>
+<td>Use the following literal byte.</td>
+</tr>
+<tr>
+<td>zp</td>
+<td><code>lda $21</code></td>
+<td align="right">2</td>
+<td>Use the address in page zero.</td>
+</tr>
+<tr>
+<td>zp,X</td>
+<td><code>lda $21,x</code></td>
+<td align="right">2</td>
+<td>Add X and wrap the address within page zero.</td>
+</tr>
+<tr>
+<td>zp,Y</td>
+<td><code>ldx $21,y</code></td>
+<td align="right">2</td>
+<td>Add Y and wrap the address within page zero.</td>
+</tr>
+<tr>
+<td>abs</td>
+<td><code>lda $1234</code></td>
+<td align="right">3</td>
+<td>Use the following 16-bit address.</td>
+</tr>
+<tr>
+<td>abs,X</td>
+<td><code>lda $1234,x</code></td>
+<td align="right">3</td>
+<td>Add X to a 16-bit address.</td>
+</tr>
+<tr>
+<td>abs,Y</td>
+<td><code>lda $1234,y</code></td>
+<td align="right">3</td>
+<td>Add Y to a 16-bit address.</td>
+</tr>
+<tr>
+<td>(abs)</td>
+<td><code>jmp ($1234)</code></td>
+<td align="right">3</td>
+<td>Read the destination address from the given memory location.</td>
+</tr>
+<tr>
+<td>(zp,X)</td>
+<td><code>lda ($21,x)</code></td>
+<td align="right">2</td>
+<td>Add X within page zero, then read the pointer at that location.</td>
+</tr>
+<tr>
+<td>(zp),Y</td>
+<td><code>lda ($21),y</code></td>
+<td align="right">2</td>
+<td>Read the pointer from page zero, then add Y to its 16-bit value.</td>
+</tr>
+<tr>
+<td>rel</td>
+<td><code>bne Loop</code> or <code>bne -2</code></td>
+<td align="right">2</td>
+<td>Add a signed byte to the address immediately after the branch.</td>
+</tr>
+</tbody></table>
+<p>Every instruction begins with one opcode byte. For a word operand the low byte comes first. <code>lda $1234,x</code> becomes <code>BD 34 12</code>. <code>asl a</code> becomes <code>0A</code>. In <code>bne -2</code> the second byte is <code>FE</code>, so a taken branch goes back to the same instruction. A named branch to the next instruction and the explicit <code>bne +0</code> both emit displacement zero.</p>
+<p>A numeric address below <code>$0100</code> first tries the matching zero-page mode. If that mode is absent for the mnemonic, the assembler tries the corresponding absolute mode. This is why <code>lda $21,x</code> emits <code>B5 21</code> while <code>lda $21,y</code> emits <code>B9 21 00</code>. Writing more leading zeroes leaves the value the same. When a label contributes a movable address, the assembler starts with a word operand and records the fixup. An immediate such as <code>#&lt;Table+1</code> explicitly selects a byte of that address.</p>
+<p>Use the register that the addressing mode permits. <code>ldx $21,y</code> fits the row for LDX, but <code>ldx $21,x</code> has no opcode. Indirection through a zero-page pointer requires a fixed location in page zero. Long dotted branches are assembler directives with their own size and relocation rules. <a href="assembly.html#strict-and-widening-branches">Symbols and strict or widening branches</a></p>
+<h2 id="opcode-bytes-by-mnemonic">Opcode bytes by mnemonic</h2>
+<p>Only the allowed modes appear. A missing mode gives a Build diagnostic unless a short numeric address can use the absolute form described above. All byte values in this table are hexadecimal.</p>
+<table>
+<thead>
+<tr>
+<th>Mnemonic</th>
+<th>Mode and opcode byte</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ADC</code></td>
+<td># <code>$69</code> · zp <code>$65</code> · zp,X <code>$75</code> · abs <code>$6D</code> · abs,X <code>$7D</code> · abs,Y <code>$79</code> · (zp,X) <code>$61</code> · (zp),Y <code>$71</code></td>
+</tr>
+<tr>
+<td><code>AND</code></td>
+<td># <code>$29</code> · zp <code>$25</code> · zp,X <code>$35</code> · abs <code>$2D</code> · abs,X <code>$3D</code> · abs,Y <code>$39</code> · (zp,X) <code>$21</code> · (zp),Y <code>$31</code></td>
+</tr>
+<tr>
+<td><code>ASL</code></td>
+<td>A <code>$0A</code> · zp <code>$06</code> · zp,X <code>$16</code> · abs <code>$0E</code> · abs,X <code>$1E</code></td>
+</tr>
+<tr>
+<td><code>BCC</code></td>
+<td>rel <code>$90</code></td>
+</tr>
+<tr>
+<td><code>BCS</code></td>
+<td>rel <code>$B0</code></td>
+</tr>
+<tr>
+<td><code>BEQ</code></td>
+<td>rel <code>$F0</code></td>
+</tr>
+<tr>
+<td><code>BIT</code></td>
+<td>zp <code>$24</code> · abs <code>$2C</code></td>
+</tr>
+<tr>
+<td><code>BMI</code></td>
+<td>rel <code>$30</code></td>
+</tr>
+<tr>
+<td><code>BNE</code></td>
+<td>rel <code>$D0</code></td>
+</tr>
+<tr>
+<td><code>BPL</code></td>
+<td>rel <code>$10</code></td>
+</tr>
+<tr>
+<td><code>BRK</code></td>
+<td>Implied <code>$00</code></td>
+</tr>
+<tr>
+<td><code>BVC</code></td>
+<td>rel <code>$50</code></td>
+</tr>
+<tr>
+<td><code>BVS</code></td>
+<td>rel <code>$70</code></td>
+</tr>
+<tr>
+<td><code>CLC</code></td>
+<td>Implied <code>$18</code></td>
+</tr>
+<tr>
+<td><code>CLD</code></td>
+<td>Implied <code>$D8</code></td>
+</tr>
+<tr>
+<td><code>CLI</code></td>
+<td>Implied <code>$58</code></td>
+</tr>
+<tr>
+<td><code>CLV</code></td>
+<td>Implied <code>$B8</code></td>
+</tr>
+<tr>
+<td><code>CMP</code></td>
+<td># <code>$C9</code> · zp <code>$C5</code> · zp,X <code>$D5</code> · abs <code>$CD</code> · abs,X <code>$DD</code> · abs,Y <code>$D9</code> · (zp,X) <code>$C1</code> · (zp),Y <code>$D1</code></td>
+</tr>
+<tr>
+<td><code>CPX</code></td>
+<td># <code>$E0</code> · zp <code>$E4</code> · abs <code>$EC</code></td>
+</tr>
+<tr>
+<td><code>CPY</code></td>
+<td># <code>$C0</code> · zp <code>$C4</code> · abs <code>$CC</code></td>
+</tr>
+<tr>
+<td><code>DEC</code></td>
+<td>zp <code>$C6</code> · zp,X <code>$D6</code> · abs <code>$CE</code> · abs,X <code>$DE</code></td>
+</tr>
+<tr>
+<td><code>DEX</code></td>
+<td>Implied <code>$CA</code></td>
+</tr>
+<tr>
+<td><code>DEY</code></td>
+<td>Implied <code>$88</code></td>
+</tr>
+<tr>
+<td><code>EOR</code></td>
+<td># <code>$49</code> · zp <code>$45</code> · zp,X <code>$55</code> · abs <code>$4D</code> · abs,X <code>$5D</code> · abs,Y <code>$59</code> · (zp,X) <code>$41</code> · (zp),Y <code>$51</code></td>
+</tr>
+<tr>
+<td><code>INC</code></td>
+<td>zp <code>$E6</code> · zp,X <code>$F6</code> · abs <code>$EE</code> · abs,X <code>$FE</code></td>
+</tr>
+<tr>
+<td><code>INX</code></td>
+<td>Implied <code>$E8</code></td>
+</tr>
+<tr>
+<td><code>INY</code></td>
+<td>Implied <code>$C8</code></td>
+</tr>
+<tr>
+<td><code>JMP</code></td>
+<td>abs <code>$4C</code> · (abs) <code>$6C</code></td>
+</tr>
+<tr>
+<td><code>JSR</code></td>
+<td>abs <code>$20</code></td>
+</tr>
+<tr>
+<td><code>LDA</code></td>
+<td># <code>$A9</code> · zp <code>$A5</code> · zp,X <code>$B5</code> · abs <code>$AD</code> · abs,X <code>$BD</code> · abs,Y <code>$B9</code> · (zp,X) <code>$A1</code> · (zp),Y <code>$B1</code></td>
+</tr>
+<tr>
+<td><code>LDX</code></td>
+<td># <code>$A2</code> · zp <code>$A6</code> · zp,Y <code>$B6</code> · abs <code>$AE</code> · abs,Y <code>$BE</code></td>
+</tr>
+<tr>
+<td><code>LDY</code></td>
+<td># <code>$A0</code> · zp <code>$A4</code> · zp,X <code>$B4</code> · abs <code>$AC</code> · abs,X <code>$BC</code></td>
+</tr>
+<tr>
+<td><code>LSR</code></td>
+<td>A <code>$4A</code> · zp <code>$46</code> · zp,X <code>$56</code> · abs <code>$4E</code> · abs,X <code>$5E</code></td>
+</tr>
+<tr>
+<td><code>NOP</code></td>
+<td>Implied <code>$EA</code></td>
+</tr>
+<tr>
+<td><code>ORA</code></td>
+<td># <code>$09</code> · zp <code>$05</code> · zp,X <code>$15</code> · abs <code>$0D</code> · abs,X <code>$1D</code> · abs,Y <code>$19</code> · (zp,X) <code>$01</code> · (zp),Y <code>$11</code></td>
+</tr>
+<tr>
+<td><code>PHA</code></td>
+<td>Implied <code>$48</code></td>
+</tr>
+<tr>
+<td><code>PHP</code></td>
+<td>Implied <code>$08</code></td>
+</tr>
+<tr>
+<td><code>PLA</code></td>
+<td>Implied <code>$68</code></td>
+</tr>
+<tr>
+<td><code>PLP</code></td>
+<td>Implied <code>$28</code></td>
+</tr>
+<tr>
+<td><code>ROL</code></td>
+<td>A <code>$2A</code> · zp <code>$26</code> · zp,X <code>$36</code> · abs <code>$2E</code> · abs,X <code>$3E</code></td>
+</tr>
+<tr>
+<td><code>ROR</code></td>
+<td>A <code>$6A</code> · zp <code>$66</code> · zp,X <code>$76</code> · abs <code>$6E</code> · abs,X <code>$7E</code></td>
+</tr>
+<tr>
+<td><code>RTI</code></td>
+<td>Implied <code>$40</code></td>
+</tr>
+<tr>
+<td><code>RTS</code></td>
+<td>Implied <code>$60</code></td>
+</tr>
+<tr>
+<td><code>SBC</code></td>
+<td># <code>$E9</code> · zp <code>$E5</code> · zp,X <code>$F5</code> · abs <code>$ED</code> · abs,X <code>$FD</code> · abs,Y <code>$F9</code> · (zp,X) <code>$E1</code> · (zp),Y <code>$F1</code></td>
+</tr>
+<tr>
+<td><code>SEC</code></td>
+<td>Implied <code>$38</code></td>
+</tr>
+<tr>
+<td><code>SED</code></td>
+<td>Implied <code>$F8</code></td>
+</tr>
+<tr>
+<td><code>SEI</code></td>
+<td>Implied <code>$78</code></td>
+</tr>
+<tr>
+<td><code>STA</code></td>
+<td>zp <code>$85</code> · zp,X <code>$95</code> · abs <code>$8D</code> · abs,X <code>$9D</code> · abs,Y <code>$99</code> · (zp,X) <code>$81</code> · (zp),Y <code>$91</code></td>
+</tr>
+<tr>
+<td><code>STX</code></td>
+<td>zp <code>$86</code> · zp,Y <code>$96</code> · abs <code>$8E</code></td>
+</tr>
+<tr>
+<td><code>STY</code></td>
+<td>zp <code>$84</code> · zp,X <code>$94</code> · abs <code>$8C</code></td>
+</tr>
+<tr>
+<td><code>TAX</code></td>
+<td>Implied <code>$AA</code></td>
+</tr>
+<tr>
+<td><code>TAY</code></td>
+<td>Implied <code>$A8</code></td>
+</tr>
+<tr>
+<td><code>TSX</code></td>
+<td>Implied <code>$BA</code></td>
+</tr>
+<tr>
+<td><code>TXA</code></td>
+<td>Implied <code>$8A</code></td>
+</tr>
+<tr>
+<td><code>TXS</code></td>
+<td>Implied <code>$9A</code></td>
+</tr>
+<tr>
+<td><code>TYA</code></td>
+<td>Implied <code>$98</code></td>
+</tr>
+</tbody></table>
+<h2 id="follow-an-opcode-in-an-existing-dll">Follow an opcode in an existing DLL</h2>
+<p>For this exercise use ReadyOS on the downloadable demo, or either launcher with the boot-time cache disk. Open <a href="../examples/asmaddr.pas">ASMADDR.PAS</a> and find <code>lda Data-1,x</code>. It uses absolute X indexing and starts with <code>$BD</code>. Its next two bytes form the relocated address of <code>Data-1</code>. With X set to 2, the instruction reads the second byte at <code>Data</code>, which is 42. Build and run for <code>$2A</code>. Press F6 and run again. The table address is fixed up for the restored placement and the result is still <code>$2A</code>. <a href="../tutorial/08-assembly-tools.html#pick-the-lab-for-your-launcher">Launcher and disk compatibility for this lab</a></p>
+<p>If you change the instruction to <code>ldx Data-1,x</code>, Build should give <code>$02</code> because the LDX row has no absolute X mode. F3 can still run the previous publication. Restore <code>lda</code> to make the source build again. This is a convenient way to distinguish an encoding error from a bad value at runtime.</p>
+<p>The <a href="../architecture/timing.html#reproduce-the-measurements">Build timing replay</a> accepts <code>--fixture opcode-forms</code>. It assembles all 151 forms into one DLL, checks every emitted byte, then runs its first export for <code>$2A</code>. Its test returns before the machine can execute the opcode probes. <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/src/asmopcodes.asm">Assembler table</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/build_timing_vice.py">VICE encoding fixture</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../../README.html">Build and publishing</a></footer></body></html>

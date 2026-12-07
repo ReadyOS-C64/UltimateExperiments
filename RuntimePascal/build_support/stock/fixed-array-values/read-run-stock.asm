@@ -1,4 +1,4 @@
-; Read exactly the staged extent from an unheaded sequential file.
+; Fill the fixed Run staging range. Callers validate their packet seal.
 !ifndef array_value_set_name {
     array_value_set_name = $ffbd
     array_value_set_file = $ffba
@@ -11,6 +11,23 @@
 }
 !zone read_run_stock
 read_run_stock:
+!ifdef run_stock_reu_page {
+    !if <run_stock_start | <run_stock_end | run_stock_reu_pages <> (run_stock_end-run_stock_start)/$100 {
+        !error "Run stock REU packet has the wrong extent"
+    }
+    lda #run_stock_reu_page
+    jsr source_reu_setup
+    lda stock_cache_bank
+    sta dma_reu+2
+    lda #>run_stock_start
+    sta dma_c64+1
+    lda #run_stock_reu_pages
+    sta dma_len+1
+    lda #$91
+    jsr dma
+    clc
+    rts
+} else {
 !ifdef run_stock_name_address {
     lda #run_stock_name_length
     ldx #<run_stock_name_address
@@ -69,4 +86,5 @@ read_run_stock:
 .name:
     !text run_stock_name
 .end_name:
+}
 }

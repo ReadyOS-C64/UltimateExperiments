@@ -52,7 +52,7 @@ Decimal, dollar-prefixed hexadecimal, percent-prefixed binary, Pascal scalar con
 | Status | `CLC CLD CLI CLV SEC SED SEI` |
 | System and idle | `BRK NOP` |
 
-Each mnemonic accepts the modes documented for that instruction. For example, `LDX` can read an absolute address indexed by Y, `STX` has a zero-page Y mode, and `BIT` accepts zero page or absolute. Raw code uses the active C64 memory map and the documented NMOS behavior. Keep its machine-state and stack responsibilities in view when writing raw instructions within a typed routine. [Instruction and local-symbol example](../../examples/asmaddr.pas)
+Each mnemonic accepts the modes documented for that instruction. For example, `LDX` can read an absolute address indexed by Y, `STX` has a zero-page Y mode, and `BIT` accepts zero page or absolute. Raw code uses the active C64 memory map and the documented NMOS behavior. Keep its machine-state and stack responsibilities in view when writing raw instructions within a typed routine. [Complete opcode and mode table](instruction-set.md) · [Instruction and local-symbol example](../../examples/asmaddr.pas)
 
 ### Strict and widening branches
 
@@ -94,7 +94,7 @@ A carries a byte result. A carries the low byte and X the high byte for a word. 
 | `.return` | Release the frame and return the declared scalar result, normalizing a Boolean. Helper-aware scalar fallthrough emits the same sequence |
 | `.depth N` | Assert the current temporary stack depth above the frame, from 0 through 64 bytes |
 
-The assembler tracks pushes, pulls, known local branches and the argument queue. Complete a prepared call before a label, branch, raw JSR or return. Use `.depth` after an opaque transfer or stack operation, such as TXS, before further stack-relative helpers. Raw RTS inside a framed body raises a diagnostic. The runtime guards frame allocation and can report `ERROR $18`. [Frame and Boolean return example](../../examples/asmframe.pas) · [Calling a Pascal export](../../examples/abicall.pas) · [Mixed call modes](../../examples/asmcall.pas)
+The assembler tracks pushes, pulls, known local branches and the argument queue. Complete a prepared call before a label, branch, raw JSR or return. Use `.depth` after an opaque transfer or stack operation, such as TXS, before further stack-relative helpers. Raw RTS inside a framed body raises a diagnostic. The runtime guards frame allocation and can report `ERROR $18`. `.store` uses working registers to index the frame. Test a returned word in A and X before storing it, or reload the local to test it later. [Frame and Boolean return example](../../examples/asmframe.pas) · [Calling a Pascal export](../../examples/abicall.pas) · [Packing the report in Assembly](../tutorial/18-report-buffer.md#pack-the-two-words-and-pass-the-handle)
 
 ## Owned state, references and typed values
 
@@ -113,6 +113,8 @@ Use `.loadvar Name` and `.storevar Name` for typed state, including eligible REU
 
 Use `#constant`, a scalar local, or a scalar parameter for a helper index. A checked selector such as `Items[Index]` can serve as a matching scalar `var` actual. A frame cell or a by-value word formal can be borrowed for a call. A nominal pointer borrows a matching Record target. Use `.loadarg` or `.prepref` for its handle and the checked field helpers for a projection. Include `nil` in a typed call when the signature expects a null pointer. Bounds and pointer checks use the same `$16` and `$17` statuses as Pascal. [Reference helpers](../../examples/asmrefs.pas) · [Owned aggregates](../../examples/asmagg.pas) · [Indexed pointers](../../examples/asmindex.pas) · [Runtime memory services](../../examples/asmbuf.pas)
 
+For a runnable boundary check, try `.loadvar` on an owned array and then use `.loadref` on one of its elements. The scalar helper gives `$19` for the array operand. [Assembly helper diagnostic](diagnostic-labs.md#distinguish-a-scalar-assembly-helper-from-a-checked-field-or-element-access)
+
 The signed ABI also supports typed managed arguments and results for supported Record and bounded-string layouts.
 
 | Feature | Syntax and contract |
@@ -123,6 +125,18 @@ The signed ABI also supports typed managed arguments and results for supported R
 | Bounded-string result | `.return Text` supplies an eligible formal or owned string. `.call Target => Output, Text` or `.callprep Target => Output` commits to the bounded destination after validation |
 
 Managed-result routines use an explicit `.return Value`. Argument and destination checks use the declared shape and access path. Keep source types and public signatures compatible across replacement. [Pascal data shapes](data.md) · [DLL publication and lifetimes](pascal.md#publication-and-lifetimes)
+
+### Managed results on the demo disks
+
+The formatter in chapter 10 declares `Make(Prefix: string[8]; Total: word): string[8]`. Its Pascal caller assigns the result to bounded text and checks it successfully. A VICE probe using owned Assembly variables `Prefix` and `Output`, both `string[8]`, stopped at Build with `ERROR $06 0000` on the following call.
+
+```asm
+    .call TagFmt.Make => Output, Prefix, #$2055
+```
+
+The prepared form using `.prepref Prefix`, a word argument, and `.callprep TagFmt.Make => Output` gave the same error. These checks used standalone and ReadyOS on both the downloadable demo and the boot-time cache disk. A separate probe successfully read the fourth character of an initialized `Output` with `.loadref Output, #4` on those same builds.
+
+For this report, let Pascal receive the managed result. `Report.Tag` already exposes the length and final character as a word, so an Assembly client can use the scalar call pattern. The Record inspection chapter uses the same approach with `Inspect`. For a working checked Record borrow in either launcher, start with `LOCALCH.PAS`, where the Record and pointer type stay private to one Assembly unit. [Pascal formatter and scalar result](../tutorial/10-report-label.md#inspect-text-on-the-40-column-shell) · [Assembly scalar bridge and direct Record result probe](../tutorial/14-report-assembly.md#direct-managed-destinations-and-the-released-disk) · [Private child Record lab](disk-examples.md#read-a-private-child-record)
 
 ## Macros and macro libraries
 
@@ -147,11 +161,13 @@ A remains `$2A` after the expansion executes. A nested macro can forward operand
 | `.if Value`, `.else`, `.endif` | Include the nonzero or zero arm at Build |
 | `.repeat Count`, `.endrep` | Include the body up to 255 times |
 | `.assert Value` | Report a compiler error when the expression is zero |
-| `.mlib SAMPLE.MAC` | Read another file's macro definitions from the current source drive during Build |
+| `.mlib SAMPLE.MAC` | Use another file's macro definitions from the boot-staged REU cache |
 
 Conditional operands accept unsigned 16-bit decimal, hex, binary, Pascal scalar constants, or substituted parameters, with an optional `#`. Control blocks can nest four levels and the prepass can apply up to 1,024 control directives. A disabled arm is skipped.
 
-A macro library is a SEQ file containing definitions and comments. A unit can import two libraries of up to 768 bytes each. Names accept up to 16 letters, digits, periods, hyphens or underscores. Put the import between routine statements. The assembler reports source-library offsets starting at `$4000` and `$4300`. Ctrl-G can jump to the import site for a library catalog error or to the invocation for an expansion error. Keep the library beside the source when rebuilding. A saved DLL needs its runtime DLL dependencies for loading and running. [Nested macros](../../examples/asmmac.pas) · [Conditional expansion](../../examples/asmctl.pas) · [Library caller](../../examples/asmlib.pas) · [Library file](../../examples/sample.mac)
+A macro library is a SEQ file containing definitions and comments. A unit can import two libraries of up to 768 bytes each. Names accept up to 16 letters, digits, periods, hyphens or underscores. Put the import between routine statements. The assembler reports source-library offsets starting at `$4000` and `$4300`. Ctrl-G can jump to the import site for a library catalog error or to the invocation for an expansion error. A saved DLL needs its runtime DLL dependencies for loading and running. [Nested macros](../../examples/asmmac.pas) · [Conditional expansion](../../examples/asmctl.pas) · [Library caller](../../examples/asmlib.pas) · [Library file](../../examples/sample.mac)
+
+Package up to two project libraries with the signed disk builder's repeatable `--macro-library NAME=FILE` option. It stages `SAMPLE.MAC` by default. The cold launcher checks the archive and places the named inputs into separate REU slots. During F1, `.mlib` looks up the name and reads its source from those slots. A name missing from the staged inputs gives `ERROR $0C` at the import. To change the staged macro text, update the boot archive and start a new session. The previously published disk reads macro libraries from the source drive during Build. [Diskless requirement](../requirements.md#no-code-loads-from-disk-after-startup) · [Signed disk builder](../../build_support/stock/public-record-abi/implicit-assembly-handoff/pack_signed_disk.py)
 
 ## Errors and disk workflow
 

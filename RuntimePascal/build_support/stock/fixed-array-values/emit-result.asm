@@ -3,16 +3,24 @@
 !ifndef array_value_reserve_result_entry { array_value_reserve_result_entry = reserve_array_result }
 !ifndef array_value_copy_result_entry { array_value_copy_result_entry = copy_array_result }
 emit_array_result_reservation:
+!ifdef native_fixed_array_admission {
+    +emit_fixed_array_extent array_value_reserve_result_entry
+} else {
     jsr emit_array_value_extent_inputs
     lda #<array_value_reserve_result_entry
     ldx #>array_value_reserve_result_entry
     jmp emit_array_value_target
+}
 
 emit_array_result_copy:
+!ifdef native_fixed_array_admission {
+    +emit_fixed_array_extent array_value_copy_result_entry
+} else {
     jsr emit_array_value_extent_inputs
     lda #<array_value_copy_result_entry
     ldx #>array_value_copy_result_entry
     jmp emit_array_value_target
+}
 
 !ifdef native_fixed_array_results {
 ; A result statement emits the two hidden words and the two source
@@ -31,14 +39,11 @@ emit_fixed_array_result_write:
     pla
     tax
     jsr .copy
-    txa
-    pha
     dec expression_stack
     dec expression_stack
     lda #emit_string_release
     jsr emit_string_value_operation
-    pla
-    tax
+    ldx emit_term_index        ; .copy advanced the term, release only emits bytes
     clc
     rts
 .copy:
@@ -82,10 +87,9 @@ emit_fixed_array_result_call:
     jsr .shape
     jsr emit_array_result_checkpoint_reference
     jsr emit_arguments
-    lda emitted_args
+    inc emitted_args
+    inc emitted_args
     clc
-    adc #2
-    sta emitted_args
     lda #type_procedure
     sta emit_type
     txa
@@ -95,22 +99,19 @@ emit_fixed_array_result_call:
     pla
     tax
     jsr emit_call_target
-    stx .next+1
     lda #emit_string_release
     jsr emit_string_value_operation
-    pla
-    sta .result_low+1
-    pla
+    tsx
+    lda $0102,x
     tax
-.result_low:
-    lda #0
+    pla
     jsr emit_array_result_reference
+    pla                         ; discard the shape high byte
     pla
     sta expression_stack
     pla
     sta emit_type
-.next:
-    ldx #0
+    ldx emit_term_index        ; the call target advanced the term
     lda #2
     clc
     rts
