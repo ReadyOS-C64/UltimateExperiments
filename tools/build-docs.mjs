@@ -65,6 +65,13 @@ tree('Tiny21/screenshots','tiny21/screenshots');
 register('Tiny21/releases/Tiny21-v0.7-C64PROGINFO.zip','downloads/Tiny21-v0.7-C64PROGINFO.zip');
 register('Tiny21/releases/Tiny21-v0.8-English-Japanese.zip','downloads/Tiny21-v0.8-English-Japanese.zip');
 register('Tiny21/releases/Tiny21-v0.8-BASIC.zip','downloads/Tiny21-v0.8-BASIC.zip');
+register('COW64/README.md','cow64/index.md');
+tree('COW64/docs','cow64',p=>p.endsWith('.md'));
+tree('COW64/examples','cow64/examples',p=>p.endsWith('.moo'));
+register('COW64/release/pasture-hop.png','cow64/screenshots/pasture-hop.png');
+for(const name of ['cow64-workshop.zip','cow64.d64','cow64.prg','pasture.prg']){
+ register('COW64/release/'+name,'downloads/'+name);
+}
 const downloads=[
  ['ReadyFS/artifacts/readyfs/readyfs-overlay-lab.d81','downloads/readyfs-overlay-lab.d81'],
  ['ReadyFS/artifacts/readyfs/readyfs-lab.d81','downloads/readyfs-lab.d81'],
@@ -162,6 +169,11 @@ const experiments=[
   ['Download and setup','DOWNLOAD.html'],
   ['Technical details','TECHNICAL.html'],
   ['Future versions','FUTURE.html']
+ ]},
+ {label:'COW64',directory:'cow64',children:[
+  ['Compiler and language reference','compiler.html'],
+  ['C64 runtime and I/O','runtime.html'],
+  ['Pasture Hop','pasture-hop.html']
  ]}
 ];
 function navigation(page){

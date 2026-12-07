@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>COW64 compiler and language reference · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: COW64 compiler and language reference"><link rel="stylesheet" href="../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout"><aside><nav aria-label="Documentation"><a href="../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../supereditor/index.html">Overview and downloads</a></li><li><a href="../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../supereditor/BUILD.html">Build and package</a></li><li><a href="../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../readyfs/index.html">Overview and downloads</a></li><li><a href="../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../dos64/index.html">Overview and downloads</a></li><li><a href="../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../dos64/BUILD.html">Build and tests</a></li><li><a href="../dos64/STATUS.html">Current status and limits</a></li><li><a href="../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../dos64/examples/index.html">Example applications</a></li><li><a href="../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../reusql/index.html">Overview and downloads</a></li><li><a href="../reusql/performance.html">Performance and staged queries</a></li><li><a href="../reusql/shell.html">Interactive shell</a></li><li><a href="../reusql/sql-language.html">SQL language</a></li><li><a href="../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../reusql/architecture.html">Architecture</a></li><li><a href="../reusql/memory-map.html">Memory map</a></li><li><a href="../reusql/public-api.html">Public API</a></li><li><a href="../reusql/storage-format.html">Storage format</a></li><li><a href="../reusql/export-format.html">Export format</a></li><li><a href="../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../c77/index.html">Overview and downloads</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal"><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../runtimepascal/index.html">Overview and downloads</a></li><li><a href="../runtimepascal/guide.html">Developer overview</a></li><li><a href="../runtimepascal/tutorial/README.html">Tutorial book</a></li><li><a href="../runtimepascal/reference/README.html">Language and editor reference</a></li><li><a href="../runtimepascal/architecture/README.html">Architecture and ABI</a></li><li><a href="../runtimepascal/architecture/timing.html">Measured performance</a></li><li><a href="../runtimepascal/build.html">Build and release</a></li><li><a href="../runtimepascal/gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../tiny21/index.html">Overview and downloads</a></li><li><a href="../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../tiny21/FUTURE.html">Future versions</a></li></ul></details><details class="project-nav" data-project="cow64" open><summary aria-label="COW64 guides">COW64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="index.html">Overview and downloads</a></li><li><a href="compiler.html" aria-current="page">Compiler and language reference</a></li><li><a href="runtime.html">C64 runtime and I/O</a></li><li><a href="pasture-hop.html">Pasture Hop</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#source-on-drive-8">Source on drive 8</a></li><li><a href="#compile-save-and-run">Compile, save, and run</a></li><li><a href="#tape-and-instructions">Tape and instructions</a></li><li><a href="#how-code-is-emitted">How code is emitted</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="compiler.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="cow64-compiler-and-language-reference">COW64 compiler and language reference</h1>
+<p>COW64 compiles the twelve original COW instructions on a stock Commodore 64. The compiler lives in 6510 assembly and emits machine code that calls a small runtime in the resulting PRG. A BASIC <code>SYS</code> line launches the result. <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/COW64/native/compiler.asm">Native compiler source</a> · <a href="https://bigzaphod.github.io/COW/">Original COW language reference</a></p>
+<h2 id="source-on-drive-8">Source on drive 8</h2>
+<p>Put source in a sequential file containing case-sensitive ASCII command spellings. Source filenames on the workshop disk end with <code>.MOO</code>. Copy a file from the host into the D64 with VICE’s disk utility.</p>
+<pre><code class="language-sh">c1541 -attach cow64.d64 -write my.moo my.moo,s
+</code></pre>
+<p>The compiler recognizes tokens anywhere in the byte stream and ignores intervening text. Tokens can be adjacent or separated by whitespace. A comment must avoid the exact instruction spellings, even as part of a word. A first-line <code>; @C64</code> or <code>; @PASTURE</code> comment selects an I/O adapter. Both adapters use the same instruction set and tape. <a href="runtime.html">C64 runtime guide</a></p>
+<h2 id="compile-save-and-run">Compile, save, and run</h2>
+<p>Mount the workshop on drive 8 and type <code>LOAD&quot;COW64&quot;,8,1</code> followed by <code>RUN</code>. Enter the complete source filename, then enter a new output name of up to 16 characters. The filename prompt accepts letters, digits, spaces, periods, and hyphens. The 1541 refuses an existing output name. After a successful save, press <strong>Y</strong> to load the result from disk and run it, or <strong>N</strong> or <strong>Return</strong> to keep compiling. An empty source name returns to BASIC.</p>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>NO COW INSTRUCTIONS</code></td>
+<td>The source contains no recognized case-sensitive tokens.</td>
+</tr>
+<tr>
+<td><code>UNMATCHED LOOP AT RECORD</code></td>
+<td>A loop search could not resolve its destination. The number is a zero-based record index. Consecutive identical moves or arithmetic instructions can share a record.</td>
+</tr>
+<tr>
+<td><code>SOURCE HAS TOO MANY TOKEN RUNS</code></td>
+<td>The source exceeded the 4,095-record limit.</td>
+</tr>
+<tr>
+<td><code>COMPILED CODE DOES NOT FIT</code></td>
+<td>The runtime and emitted code exceeded the space from <code>$0801</code> up to <code>$4000</code>.</td>
+</tr>
+<tr>
+<td><code>DRIVE 8 ERROR</code></td>
+<td>The following status is from the drive. <code>62</code> means file not found and <code>63</code> means file exists.</td>
+</tr>
+</tbody></table>
+<h2 id="tape-and-instructions">Tape and instructions</h2>
+<p>The C64 implementation has 256 unsigned byte cells, initially zero, with the position at cell zero. Arithmetic wraps at 256. Moving beyond either end exits the program. The save register starts empty and holds one byte.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Instruction</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><code>moo</code></td>
+<td>Searches backward for the matching <code>MOO</code>, skipping the immediately preceding instruction, then executes the opener.</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>mOo</code></td>
+<td>Moves one cell left.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>moO</code></td>
+<td>Moves one cell right.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>mOO</code></td>
+<td>Executes the current cell as an instruction number. Value 3 and values above 11 exit the program.</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>Moo</code></td>
+<td>Prints the current cell as a PETSCII character when it is nonzero. On zero, reads a character from the keyboard.</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>MOo</code></td>
+<td>Subtracts one from the current cell.</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>MoO</code></td>
+<td>Adds one to the current cell.</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>MOO</code></td>
+<td>Continues if the cell is nonzero. On zero, skips the immediately following instruction while searching for the matching <code>moo</code>, then resumes after the closer.</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>OOO</code></td>
+<td>Clears the current cell.</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>MMM</code></td>
+<td>Copies the cell into the save register if empty. Otherwise writes the saved byte into the cell and empties the register.</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>OOM</code></td>
+<td>Writes the current byte through the selected runtime’s numeric output.</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>oom</code></td>
+<td>Reads through the selected runtime’s numeric input and replaces the current cell.</td>
+</tr>
+</tbody></table>
+<p>Give a loop at least one body instruction between the opener and closer. A common pattern is <code>MOO OOM MOo moo</code>, which prints a countdown and stops when the cell reaches zero. The workshop’s <code>COUNT.MOO</code> starts at three.</p>
+<pre><code class="language-text">MoO MoO MoO
+MOO OOM MOo moo
+</code></pre>
+<h2 id="how-code-is-emitted">How code is emitted</h2>
+<p>The native compiler streams the source from disk, scans tokens, and combines consecutive identical tape moves or arithmetic operations. A first pass assigns a 6510 address to each record. A second pass emits runtime calls, relative tests, and absolute loop jumps. The compiler saves the completed program to disk after successful compilation. A separate copy of the selected runtime travels with each output PRG.</p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../README.html">Build and publishing</a></footer></body></html>

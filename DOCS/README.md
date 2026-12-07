@@ -16,6 +16,8 @@ The builder reads the project READMEs, SuperEditor public docs/screenshots/relea
 
 Runtime Pascal adds its project Markdown, tutorial, reference, ABI guides, curated screenshots, example source, and two approved D81s. The site builder copies those public paths directly from `RuntimePascal/`.
 
+COW64 adds its compiler and C64 I/O guides, original COW example sources, the gameplay screenshot, and the workshop ZIP, D64, and standalone PRGs.
+
 Both generated HTML and copied Markdown are committed so a checkout already contains a readable site. The renderer rewrites local document links for HTML, gives headings stable anchors, and adds common navigation. SQL code blocks are syntax-highlighted at build time with the pinned highlight.js dependency, so the published site needs no runtime highlighter or CDN. Performance notes use a dedicated callout style, and ReuSQL64 diagrams are local SVG assets. `npm run check:docs` checks local destinations and anchors, rejects bundled media and unapproved embeds and personal home paths, and verifies downloads match their project originals. `python3 tools/audit_public.py` checks the tracked publication surface, package allowlists, personal paths and excluded vendor/working files.
 
 To preview over HTTP:

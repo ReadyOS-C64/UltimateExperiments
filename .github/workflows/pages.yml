@@ -11,6 +11,7 @@ on:
       - 'ReuSQL64/**'
       - 'RuntimePascal/**'
       - 'C77Cyberpunk77/**'
+      - 'COW64/**'
       - 'tools/**'
       - 'package*.json'
       - '.github/workflows/pages.yml'

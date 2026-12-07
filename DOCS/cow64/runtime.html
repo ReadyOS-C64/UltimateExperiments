@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>COW64 runtime and C64 I/O · Ultimate Experiments</title><meta name="description" content="Commodore 64 Ultimate experiments: COW64 runtime and C64 I/O"><link rel="stylesheet" href="../style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ULTIMATE<span>EXPERIMENTS</span></a><span class="tag">Commodore 64 · Work in progress</span></header><div class="layout"><aside><nav aria-label="Documentation"><a href="../index.html">All experiments</a><details class="project-nav" data-project="supereditor"><summary aria-label="SuperEditor guides">SuperEditor<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../supereditor/index.html">Overview and downloads</a></li><li><a href="../supereditor/USER_GUIDE.html">Complete user guide</a></li><li><a href="../supereditor/SCREENSHOTS.html">Screenshot gallery</a></li><li><a href="../supereditor/GEOS_PREVIEW.html">GEOS preview and settings</a></li><li><a href="../supereditor/STANDALONE_KEYS.html">Standalone keys</a></li><li><a href="../supereditor/BUILD.html">Build and package</a></li><li><a href="../supereditor/CAPACITY.html">Capacity and limits</a></li><li><a href="../supereditor/PERFORMANCE.html">Performance</a></li><li><a href="../supereditor/OPTIMIZATION_PLAN.html">Optimization plan</a></li><li><a href="../supereditor/MEMORY_AND_ADAPTERS.html">Memory and adapters</a></li></ul></details><details class="project-nav" data-project="readyfs"><summary aria-label="ReadyFS guides">ReadyFS<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../readyfs/index.html">Overview and downloads</a></li><li><a href="../readyfs/READYFS_USER_GUIDE.html">Illustrated user guide</a></li><li><a href="../readyfs/READYFS_INTERACTIVE_UI.html">Editor and history</a></li><li><a href="../readyfs/READYFS_RUN_GUIDE.html">RUN / batch scripting</a></li><li><a href="../readyfs/READYFS_SOFTWAREIEC_GUIDE.html">SoftwareIEC mappings</a></li><li><a href="../readyfs/READYFS_SD2IEC_TUTORIAL.html">SD2IEC walkthrough</a></li><li><a href="../readyfs/READYFS_IEC_CONFIGURATION.html">IEC configuration</a></li><li><a href="../readyfs/SD2IEC_NATIVE.html">Native SD2IEC reference</a></li><li><a href="../readyfs/tours/editor.html">Editor screenshot tour</a></li><li><a href="../readyfs/tours/sd2iec.html">SD2IEC screenshot tour</a></li><li><a href="../readyfs/READYFS_SAFETY.html">Safety</a></li><li><a href="../readyfs/READYFS_ACCEPTANCE.html">Acceptance and limits</a></li><li><a href="../readyfs/READYFS_MASTER_PLAN.html">Design plan</a></li><li><a href="../readyfs/READYFS_PATH_RESEARCH.html">Path research</a></li></ul></details><details class="project-nav" data-project="dos64"><summary aria-label="DOS64 Ultimate guides">DOS64 Ultimate<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../dos64/index.html">Overview and downloads</a></li><li><a href="../dos64/INSTALL.html">Install the prebuilt preview</a></li><li><a href="../dos64/BUILD.html">Build and tests</a></li><li><a href="../dos64/STATUS.html">Current status and limits</a></li><li><a href="../dos64/SCREENSHOTS.html">Physical screenshots</a></li><li><a href="../dos64/examples/index.html">Example applications</a></li><li><a href="../dos64/TECHNICAL.html">Technical documentation</a></li><li><a href="../dos64/AUDIT.html">Publication audit</a></li></ul></details><details class="project-nav" data-project="reusql"><summary aria-label="ReuSQL64 guides">ReuSQL64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../reusql/index.html">Overview and downloads</a></li><li><a href="../reusql/performance.html">Performance and staged queries</a></li><li><a href="../reusql/shell.html">Interactive shell</a></li><li><a href="../reusql/sql-language.html">SQL language</a></li><li><a href="../reusql/tested-queries.html">Tested SQL examples</a></li><li><a href="../reusql/architecture.html">Architecture</a></li><li><a href="../reusql/memory-map.html">Memory map</a></li><li><a href="../reusql/public-api.html">Public API</a></li><li><a href="../reusql/storage-format.html">Storage format</a></li><li><a href="../reusql/export-format.html">Export format</a></li><li><a href="../reusql/dependencies.html">Build dependencies</a></li></ul></details><details class="project-nav" data-project="c77"><summary aria-label="C77 Cyberpunk 77 guides">C77 Cyberpunk 77<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../c77/index.html">Overview and downloads</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-charrom/README.html">Clean character-ROM gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77-crt/README.html">CRT gallery</a></li><li><a href="../c77/screenshots/c77-cyberpunk-77/README.html">Earlier palette gallery</a></li></ul></details><details class="project-nav" data-project="runtimepascal"><summary aria-label="Runtime Pascal guides">Runtime Pascal<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../runtimepascal/index.html">Overview and downloads</a></li><li><a href="../runtimepascal/guide.html">Developer overview</a></li><li><a href="../runtimepascal/tutorial/README.html">Tutorial book</a></li><li><a href="../runtimepascal/reference/README.html">Language and editor reference</a></li><li><a href="../runtimepascal/architecture/README.html">Architecture and ABI</a></li><li><a href="../runtimepascal/architecture/timing.html">Measured performance</a></li><li><a href="../runtimepascal/build.html">Build and release</a></li><li><a href="../runtimepascal/gallery.html">Screenshot gallery</a></li></ul></details><details class="project-nav" data-project="tiny21"><summary aria-label="C64 LLM guides">C64 LLM<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="../tiny21/index.html">Overview and downloads</a></li><li><a href="../tiny21/DOWNLOAD.html">Download and setup</a></li><li><a href="../tiny21/TECHNICAL.html">Technical details</a></li><li><a href="../tiny21/FUTURE.html">Future versions</a></li></ul></details><details class="project-nav" data-project="cow64" open><summary aria-label="COW64 guides">COW64<span class="nav-chevron" aria-hidden="true"></span></summary><ul><li><a href="index.html">Overview and downloads</a></li><li><a href="compiler.html">Compiler and language reference</a></li><li><a href="runtime.html" aria-current="page">C64 runtime and I/O</a></li><li><a href="pasture-hop.html">Pasture Hop</a></li></ul></details></nav><details class="contents" open><summary>On this page</summary><ul><li><a href="#console-adapter">Console adapter</a></li><li><a href="#c64-adapter">C64 adapter</a></li><li><a href="#pasture-hop-adapter">Pasture Hop adapter</a></li></ul></details></aside><main id="content"><div class="page-actions"><a href="runtime.md" download>Markdown source ↓</a><button type="button" onclick="window.print()">Print</button></div><h1 id="cow64-runtime-and-c64-io">COW64 runtime and C64 I/O</h1>
+<p>The output PRG includes the tape, keyboard character I/O, and one numeric I/O adapter. Choose an adapter with the first comment in the source file.</p>
+<table>
+<thead>
+<tr>
+<th>First line</th>
+<th>Numeric input and output</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Ordinary COW source</td>
+<td>Decimal input and output through the C64 screen editor.</td>
+</tr>
+<tr>
+<td><code>; @C64</code></td>
+<td>Commands for the screen and VIC-II, plus keyboard or joystick polling.</td>
+</tr>
+<tr>
+<td><code>; @PASTURE</code></td>
+<td>Pasture Hop’s frame input and rendering protocol.</td>
+</tr>
+</tbody></table>
+<p><code>Moo</code> uses the C64 screen editor in all three modes. A nonzero cell prints as PETSCII, and value 10 prints as Return. A zero cell reads the first character of a line entered with <strong>Return</strong> and consumes the rest of that line. A bare Return becomes value 10. <code>ECHO.MOO</code> on the workshop disk demonstrates the character path with <code>Moo Moo</code>.</p>
+<h2 id="console-adapter">Console adapter</h2>
+<p><code>OOM</code> prints the unsigned byte in decimal, followed by Return. <code>oom</code> reads a line from the keyboard, accumulates decimal digits, and wraps the result at 256. <code>ONE.MOO</code> prints <code>1</code> and <code>COUNT.MOO</code> prints a countdown. <a href="compiler.html">Compiler and language reference</a></p>
+<h2 id="c64-adapter">C64 adapter</h2>
+<p><code>OOM</code> sends the current byte as a command. Commands 1 through 3 take a second byte, which is consumed by the next <code>OOM</code>. Unknown command numbers are ignored. <code>oom</code> polls the selected device and replaces the current cell.</p>
+<table>
+<thead>
+<tr>
+<th>Command sent with <code>OOM</code></th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0</code></td>
+<td>Clears the screen through the KERNAL screen editor.</td>
+</tr>
+<tr>
+<td><code>1</code>, then a byte</td>
+<td>Sets the border color at <code>$D020</code>. The low four bits select the color.</td>
+</tr>
+<tr>
+<td><code>2</code>, then a byte</td>
+<td>Sets the background color at <code>$D021</code>. The low four bits select the color.</td>
+</tr>
+<tr>
+<td><code>3</code>, then a byte</td>
+<td>Sends one PETSCII byte to the KERNAL, including screen-editor controls.</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>Waits for raster line 249 and then for the raster to leave it. Repeated calls pace at the display’s frame rate.</td>
+</tr>
+<tr>
+<td><code>5</code></td>
+<td>Selects keyboard polling, the default. <code>oom</code> returns a PETSCII key code or zero when the queue is empty.</td>
+</tr>
+<tr>
+<td><code>6</code></td>
+<td>Selects joystick port 2. <code>oom</code> returns an active-high state mask.</td>
+</tr>
+</tbody></table>
+<h3 id="set-vic-ii-colors">Set VIC-II colors</h3>
+<p><code>BORDER.MOO</code> sends command 1 with color 7 (yellow), then command 2 with color 6 (blue). The first <code>OOM</code> sends command 1. The next six increments turn 1 into its argument, 7.</p>
+<pre><code class="language-text">; @C64
+MoO OOM
+MoO MoO MoO MoO MoO MoO OOM
+OOO MoO MoO OOM
+MoO MoO MoO MoO OOM
+</code></pre>
+<h3 id="clear-print-and-wait">Clear, print, and wait</h3>
+<p>This program sends command 0 to clear the screen, command 3 with PETSCII 33 to print <code>!</code>, and command 4 twice to wait two frames before returning. Keep the adapter comment on the first line so the compiler selects C64 I/O.</p>
+<pre><code class="language-text">; @C64
+OOO OOM
+MoO MoO MoO OOM
+MoO MoO MoO MoO MoO MoO MoO MoO MoO MoO
+MoO MoO MoO MoO MoO MoO MoO MoO MoO MoO
+MoO MoO MoO MoO MoO MoO MoO MoO MoO MoO OOM
+OOO MoO MoO MoO MoO OOM OOM
+</code></pre>
+<h3 id="poll-the-keyboard-and-joystick">Poll the keyboard and joystick</h3>
+<p><code>KEY.MOO</code> polls with <code>oom</code> until the result is nonzero and then prints that key using <code>Moo</code>. It does not wait for Return. <code>JOY.MOO</code> selects port 2 by sending 6 with <code>OOM</code>. It polls with <code>oom</code> and turns the border green when any direction or fire is down. Sequential polls return the held joystick state, so a game that needs a single action per press should remember the previous state.</p>
+<table>
+<thead>
+<tr>
+<th>Mask</th>
+<th>Joystick input</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>1</code></td>
+<td>Up</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>Down</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>Left</td>
+</tr>
+<tr>
+<td><code>8</code></td>
+<td>Right</td>
+</tr>
+<tr>
+<td><code>16</code></td>
+<td>Fire</td>
+</tr>
+</tbody></table>
+<p>Multiple active inputs add together. A value of 20 means left and fire. Zero means idle. <a href="examples/key.moo">KEY.MOO source</a> · <a href="examples/joy.moo">JOY.MOO source</a></p>
+<h2 id="pasture-hop-adapter">Pasture Hop adapter</h2>
+<p>The <code>; @PASTURE</code> adapter wires the same numeric instructions to the game’s display and controls. The COW source owns jump timing, scoring, and game state. The runtime owns the screen buffers, VIC-II register writes, raster split, and input sampling. <a href="examples/pasture.moo">Pasture Hop source</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/COW64/pasture.asm">Display adapter source</a></p>
+<p>At startup, <code>OOM</code> emits 724 asset bytes in this order.</p>
+<table>
+<thead>
+<tr>
+<th>Bytes</th>
+<th>Data</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>64 + 64</td>
+<td>Sprite 0 ink and sprite 1 body, each with a 63-byte mask and one padding byte.</td>
+</tr>
+<tr>
+<td>32</td>
+<td>Sprite height by remaining jump frame.</td>
+</tr>
+<tr>
+<td>4 × 30</td>
+<td>Mixed-case header rows, including the greeting, credits, and score label.</td>
+</tr>
+<tr>
+<td>2 × 30</td>
+<td>Ready and retry messages.</td>
+</tr>
+<tr>
+<td>6 × 64</td>
+<td>PETSCII strips for the upper and lower clouds, hills, fence, grass, and soil.</td>
+</tr>
+</tbody></table>
+<p>Each frame reads two bytes with <code>oom</code>. The first reports a new <strong>Space</strong> or joystick fire press, and the second reports the previous frame’s sprite/background collision. Both use <code>0</code> for false and <code>1</code> for true. It then sends six values with <code>OOM</code> in this order.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mode</td>
+<td><code>0</code> ready, <code>1</code> playing, <code>2</code> crashed.</td>
+</tr>
+<tr>
+<td>Reset</td>
+<td><code>1</code> redraws the start of the pasture.</td>
+</tr>
+<tr>
+<td>Jump</td>
+<td>Index into the height table, from <code>0</code> to <code>31</code>.</td>
+</tr>
+<tr>
+<td>Phase</td>
+<td>Fine-scroll phase <code>0</code> through <code>3</code>, rendered at <code>0</code>, <code>2</code>, <code>4</code>, or <code>6</code> pixels.</td>
+</tr>
+<tr>
+<td>Shift</td>
+<td><code>1</code> advances the map by one character column.</td>
+</tr>
+<tr>
+<td>Distance</td>
+<td>Score byte displayed as three decimal digits.</td>
+</tr>
+</tbody></table>
+<p>The VIC-II uses the mixed-case font above the raster split and the graphics font below it. Register <code>$D016</code> moves the pasture smoothly while the greeting and score stay fixed. Two monochrome sprites share one set of coordinates. The runtime feeds the VIC-II collision latch back into the next COW frame. <a href="https://c64.wiki/wiki/VIC-II">VIC-II register reference</a></p>
+</main></div><footer>Independent experiments for the Commodore 64 Ultimate. <a href="../README.html">Build and publishing</a></footer></body></html>

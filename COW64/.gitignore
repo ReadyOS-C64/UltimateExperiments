@@ -1,0 +1,2 @@
+# Local builds, test disks, and packaging output. Published files live in release/.
+/build/

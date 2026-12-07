@@ -44,6 +44,12 @@ The Ultimate and REU editions run Tiny 2.1, C64PROGINFO, and English-to-Japanese
 
 [Project README](Tiny21/README.md) · [Technical details](Tiny21/docs/TECHNICAL.md) · [Download and setup](Tiny21/docs/DOWNLOAD.md) · [Japanese translation demo and examples](Tiny21/README.md#try-english-to-japanese)
 
+## COW64
+
+A native C64 compiler for COW on a D64 workshop disk, with Pasture Hop, a one-button jumper with a two-layer cow sprite and a hardware-scrolled PETSCII pasture.
+
+[Project README](COW64/README.md) · [Workshop ZIP](COW64/release/cow64-workshop.zip) · [Compiler and runtime guides](https://readyos-c64.github.io/UltimateExperiments/cow64/index.html)
+
 ## Documentation and repository
 
 [DOCS/index.html](DOCS/index.html) is the static documentation site, with Markdown and HTML editions, screenshots, command references, walkthroughs and the main disk downloads on each experiment's child pages. See [publishing instructions](DOCS/README.md) to build or maintain it.

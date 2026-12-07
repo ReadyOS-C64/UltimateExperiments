@@ -102,7 +102,7 @@ def check_ref(file, url, anchors=False):
 
 for file, page in pages.items():
     html = file.read_text()
-    if file != DOCS / 'readyfs/portable-guide.html' and re.findall(r'data-project="([^"]+)"', html) != ['supereditor', 'readyfs', 'dos64', 'reusql', 'c77', 'runtimepascal', 'tiny21']:
+    if file != DOCS / 'readyfs/portable-guide.html' and re.findall(r'data-project="([^"]+)"', html) != ['supereditor', 'readyfs', 'dos64', 'reusql', 'c77', 'runtimepascal', 'tiny21', 'cow64']:
         errors.append(f'{file.relative_to(DOCS)}: experiment navigation order')
     markdown = file.with_suffix('.md')
     if markdown.exists():
@@ -121,7 +121,7 @@ for file in DOCS.rglob('*'):
         text = file.read_text()
         if re.search(r'/(?:Users/[^/\s]+|home/(?!web_user)[^/\s]+)', text):
             errors.append(f'Personal home path: {file.relative_to(DOCS)}')
-if re.findall(r'^## (.+)$', (DOCS / 'index.md').read_text(), re.M)[:7] != ['SuperEditor', 'ReadyFS', 'DOS64 Ultimate', 'ReuSQL64', 'C77 Cyberpunk 77', 'Runtime Pascal', 'C64 LLM']:
+if re.findall(r'^## (.+)$', (DOCS / 'index.md').read_text(), re.M) != ['SuperEditor', 'ReadyFS', 'DOS64 Ultimate', 'ReuSQL64', 'C77 Cyberpunk 77', 'Runtime Pascal', 'C64 LLM', 'COW64']:
     errors.append('Landing-page experiment order')
 for original, download in [
     ('ReadyFS/artifacts/readyfs/readyfs-overlay-lab.d81', 'readyfs-overlay-lab.d81'),
@@ -140,6 +140,29 @@ for original, download in [
 ]:
     if (ROOT / original).read_bytes() != (DOCS / 'downloads' / download).read_bytes():
         errors.append(f'Download differs from source: {download}')
+cow64 = ROOT / 'COW64'
+cow64_release = cow64 / 'release'
+for name in ('cow64-workshop.zip', 'cow64.d64', 'cow64.prg', 'pasture.prg'):
+    if (cow64_release / name).read_bytes() != (DOCS / 'downloads' / name).read_bytes():
+        errors.append(f'COW64 download differs from the project release: {name}')
+if (cow64_release / 'cow64.d64').stat().st_size != 174848:
+    errors.append('Unexpected COW64 D64 size')
+with zipfile.ZipFile(cow64_release / 'cow64-workshop.zip') as archive:
+    members = {
+        'README.txt': cow64_release / 'README.txt',
+        'Cow64.d64': cow64_release / 'cow64.d64',
+        'Cow64.prg': cow64_release / 'cow64.prg',
+        'Pasture-Hop.prg': cow64_release / 'pasture.prg',
+        'Pasture-Hop.txt': cow64 / 'examples/pasture.moo',
+        'Pasture-Hop.png': cow64_release / 'pasture-hop.png',
+    }
+    if set(archive.namelist()) != set(members) or len(archive.namelist()) != len(members):
+        errors.append('COW64 workshop ZIP member list')
+    if archive.testzip() is not None:
+        errors.append('COW64 workshop ZIP CRC failure')
+    for name, original in members.items():
+        if name in archive.namelist() and archive.read(name) != original.read_bytes():
+            errors.append(f'COW64 workshop ZIP member differs from source: {name}')
 super_source = ROOT / 'SuperEditor/releases/SuperEditor-preview.zip'
 super_download = DOCS / 'downloads/SuperEditor-preview.zip'
 if super_source.read_bytes() != super_download.read_bytes():

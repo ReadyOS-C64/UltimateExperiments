@@ -1,4 +1,6 @@
 *.d81 binary
+*.d64 binary
+*.prg binary
 *.png binary
 *.jpg binary
 *.bin binary

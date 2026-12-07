@@ -94,3 +94,11 @@ The Ultimate and REU editions run Tiny 2.1, C64PROGINFO, and English-to-Japanese
 ![The v0.7 console displays a two-line BASIC program from C64PROGINFO](tiny21/screenshots/c64proginfo-basic.png)
 
 [Explore C64 LLM](tiny21/index.md) · [Video](tiny21/index.md#video) · [C64PROGINFO examples](tiny21/index.md#try-c64proginfo) · [Technical details](tiny21/TECHNICAL.md) · [Download and setup](tiny21/DOWNLOAD.md)
+
+## COW64
+
+Compile the twelve original COW instructions to native 6510 code on the C64. The workshop disk includes small keyboard, joystick, and VIC-II examples plus Pasture Hop, a one-button jumper with a hardware-scrolled PETSCII pasture.
+
+![Pasture Hop running in VICE](cow64/screenshots/pasture-hop.png)
+
+[Explore COW64](cow64/index.md) · [Workshop ZIP](downloads/cow64-workshop.zip) · [Compiler reference](cow64/compiler.md) · [C64 I/O guide](cow64/runtime.md) · [Pasture Hop](cow64/pasture-hop.md)
