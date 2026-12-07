@@ -28,6 +28,10 @@ end;
 
 Here both `a` and `b` start with three independent elements. Their final element is zero. `Nudge(a)` updates `a[300]`. The caller indexes an owned fixed array with its declared bounds. A borrowed open array starts at zero and carries the element count. An invalid read, write, or checked address reports `ERROR $16`. [Array provider](../examples/arrmath.pas) · [Array caller](../examples/arrcall.pas)
 
+The array domains preview accepts a private named numeric subrange such as `type Index = 300..302; Slots = array[Index] of word;`. An alias of `Slots` keeps the same inclusive bounds in unit variables and in routine locals.
+
+The enum-array preview also accepts a private scalar array indexed by an enum or an enum subrange. For example, `type Shade = (Red, Green, Blue); Tint = Green..Blue; Palette = array[Tint] of byte;` can declare unit variables and routine locals. Aliases of `Palette` keep the `Shade` identity and the `Green..Blue` bounds. Use a member such as `A[Green]` or a directly named ordinal scalar such as `A[Tone]`. An index of a different enum type or a raw number produces a syntax diagnostic. `Red` belongs to `Shade` and produces `ERROR $16` at Run because it lies outside `Tint`. A valid element can be passed as a scalar `var` argument. This preview defers general index expressions, enum-indexed public arrays, Record shapes, and whole-array copies, arguments, and results. [Build the previews](../build.md#build-the-ordinal-previews)
+
 A fixed-array value has a declared element type and bounds. Keep both consistent at a published call boundary. A value copy puts the elements into independent storage. Copying a pointer variable gives two handles to the same target cell. The compiler can also use supported fixed-array leaves of Records. The shared aggregate arena holds up to 512 bytes of owned array, string, and Record storage per DLL. A routine-local array uses the 128-byte packed allowance shared with other aggregates in that routine. Executable code and aggregate initializers also compete for the compiled payload. [Storage budgets and boundary checks](limits.md#count-aggregate-bytes-at-their-destination) · [Two-module fixed-array value example](../tutorial/05-contracts.md)
 
 ```text
@@ -80,6 +84,10 @@ A Record type has nominal identity. Two declarations with the same fields and pa
 
 Use a bounded index for a row first, then select its fields. Both operations preserve their width if the field crosses a page boundary. [Indexed records](../examples/recordar.pas) · [Record pointer](../examples/recptr.pas) · [Indexed row pointer](../examples/recrowp.pas)
 
+### Select a field from a Record value result
+
+Build with `RECORD_VALUE_SELECTORS=1` to select a scalar field from a local function's Record result. For example, if `MakeRow` returns a Record with a nested `Position` field, the expression `MakeRow(1).Position.X + 1` evaluates `MakeRow` once, reads `X` from its result and releases the temporary. A direct field such as `MakeRow(1).Tag` works the same way. The selected field keeps its declared byte or word type. [Build and verify the preview](../build.md#build-record-value-selectors) · [Word and byte field fixtures](https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/record_selector_vice.py)
+
 ### Read a bounded string field at the Record width limit
 
 A single `string[31]` field occupies all 32 bytes of a Record, including the length byte. The following arrangement gives a routine a separate text value for inspection.
@@ -104,6 +112,8 @@ The direct expression `Length(Item.Text)` returned `$0002` on the original demo 
 ## Checked pointers
 
 Declare `^byte` or `^word` for scalar cells, with `^char` and `^integer` available through the scalar type rules. For a named Record, declare `^Entry` and use `p^.Field`. Owned and supported local slots start at `nil` unless given a supported initializer. A dereference of `nil` reports `ERROR $17`. Assign or compare pointers with compatible pointee types, or use `nil`. Boolean `and` short-circuits, so a nil check can guard the dereference.
+
+A compatible Record pointer result also supports chained fields, as in `Pick()^.Position.X`. A caller can use a qualified alias for the provider's Record type and declare an external function that returns a pointer to that type. The selector still works after F6 releases the linked code. [Record pointer result replay](https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/record_selector_vice.py)
 
 ```pascal
 var cells: array[5..7] of word = ($1234, $5678);

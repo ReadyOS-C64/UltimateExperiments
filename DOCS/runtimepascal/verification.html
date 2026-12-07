@@ -119,6 +119,16 @@
 <td><a href="requirements.html#no-code-loads-from-disk-after-startup">Residency requirement</a> · <a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/stock_cache_vice.py">Stock admission replay</a></td>
 <td>Archive identity, layout, checksum and independent bank storage. Use the guarded timing replay for Build and Run after admission.</td>
 </tr>
+<tr>
+<td>Fixed-array results and managed Run stock</td>
+<td><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/fixed_array_results_vice.py">Fixed-array result replay</a></td>
+<td>Verifies returned frame and unit arrays, ordinary scalar objects, an inter-unit array ABI call, and F6 restore with the drive detached. Checks the managed object version and Run provider bit.</td>
+</tr>
+<tr>
+<td>Checked private ordinal references</td>
+<td><a href="https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/ordinal_private_var_vice.py">Private ordinal reference replay</a></td>
+<td>Checks enum and subrange reads and writes, unit and frame cells, forwarding, incompatible arguments, and preservation of the destination after a range fault.</td>
+</tr>
 </tbody></table>
 <h2 id="signed-language-feature-index">Signed language feature index</h2>
 <p>The first column names the compiler stock directory. For a reader learning the language, the two links after it lead to the contract and a concrete exercise. Some Assembly fixtures need a particular launcher or edition. Check the compatibility notes in the linked exercise before quoting a result.</p>

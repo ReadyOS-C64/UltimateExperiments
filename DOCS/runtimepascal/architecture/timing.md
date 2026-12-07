@@ -6,7 +6,7 @@ Build time and runtime call time measure different paths. F1 enters the compiler
 
 The original fixtures ran on the previously published signed Runtime Pascal disk in VICE 3.10's cycle-accurate C64 emulator. Use the PAL clock of 985,248 cycles per second to convert the emulated measurements on this page. A host running VICE at warp speed can finish the test in a different amount of wall time. [VICE C64 clock rates](https://vice-emu.sourceforge.io/vice_17.html)
 
-The [current diskless Build results](#pinned-readyos-nested-record-compiler) include both 500-line fixtures and the latest cold startup measurements.
+The [current diskless Build results](#default-disk-with-fixed-array-results) include both 500-line fixtures. The [pinned stock measurements](#pinned-readyos-nested-record-compiler) include cold startup.
 
 ## Compiling a 500-line module
 
@@ -250,6 +250,31 @@ ReadyOS now checks out its nested Record compiler from boot-admitted REU stock f
 For the PAL timings above, boot and explicit input staging used an emulated 1581 in true-drive mode. VICE then detached drive 8 and monitored IEC throughout Build, rebuild, Run, F6 restore and ReadyOS resume. On backed ReadyOS, the first arithmetic Pascal Build took **1.56 s**, the small staged Assembly macro took **1.78 s**, and the 151-opcode comparison with symbolic branches took **3.03 s**. The dense Pascal and Assembly fixtures first built in **1.96 s** and **1.86 s** in NTSC. Corruption in either the primary or mirrored nested Record stock produced `ERROR $0C` before publication. Restoring the damaged byte restored Build and Run.
 
 Cold startup from application entry to the prompt on the emulated 1581 took **106.08 s** on standalone and **169.79 s** on backed ReadyOS. These readings exclude the initial PRG load. The 4 KiB mirror addition is copied from REU at startup and adds zero disk reads.
+
+### Default disk with fixed-array results
+
+The guarded PAL replay measured the default disk with the fixed-array result stock request. It staged source first, detached drive 8, then verified Build, rebuild, Run, and F6 with zero IEC activity. ReadyOS also returned through the launcher and rebuilt with the drive detached.
+
+| Profile | 500-line fixture | First F1 | Immediate rebuild |
+| --- | --- | ---: | ---: |
+| Standalone, 256 KiB | Pascal | 1,732,917 cycles · **1.76 s** | 1,500,571 cycles · **1.52 s** |
+| Standalone, 256 KiB | Native Assembly | 1,796,657 cycles · **1.82 s** | 1,797,461 cycles · **1.82 s** |
+| ReadyOS, 512 KiB, backed | Pascal | 1,986,525 cycles · **2.02 s** | 1,983,984 cycles · **2.01 s** |
+| ReadyOS, 512 KiB, backed | Native Assembly | 1,883,262 cycles · **1.91 s** | 1,922,053 cycles · **1.95 s** |
+
+[Build timing replay](https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/build_timing_vice.py) · [Fixed-array result replay](https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/fixed_array_results_vice.py)
+
+### Combined ordinal preview
+
+The mixed `STEPMIX.PAS` replay builds a checked counted loop with `Succ` in its endpoint. The same unit uses a fixed-array index, a qualified public enum call, and a Record value result selector. These timings use the combined disk with checked private ordinal references enabled. Every measured build ran with drive 8 detached and zero IEC activity. The unit returned `$3458` after Build and after F6. ReadyOS also returned through the launcher and rebuilt with the drive still detached.
+
+| Profile | Build cycles | Emulated C64 time | DLL payload |
+| --- | ---: | ---: | ---: |
+| Standalone PAL, 256 KiB | 5,759,480 | 5.85 s | 447 B |
+| ReadyOS PAL, 256 KiB | 7,699,452 | 7.81 s | 443 B |
+| ReadyOS NTSC, 512 KiB | 7,012,913 | 6.86 s | 443 B |
+
+[Fixture and stopwatch](https://github.com/ReadyOS-C64/UltimateExperiments/blob/main/RuntimePascal/tests/ordinal_steps_vice.py) · [Build the combined preview](../build.md#build-checked-private-ordinal-references)
 
 ## Repeated DLL calls
 

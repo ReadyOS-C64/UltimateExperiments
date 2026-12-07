@@ -1,4 +1,4 @@
-"""Validate the two distributable D81s and the tracked publication paths."""
+"""Validate the distributable D81s and the tracked publication paths."""
 
 import hashlib
 from pathlib import Path
@@ -8,14 +8,18 @@ import subprocess
 
 PROJECT = Path(__file__).resolve().parents[1]
 REPO = PROJECT.parent
+DESKTOP_DISK = "runtimepascal-desktop-preview.d81"
 DISKS = {
     "runtimepascal.d81": "75ee01091e49c24ee0ac9f7eea68138b68772def8450d8ec39c4d869a4b5b137",
     "module-session.d81": "ebb227266c8bfae20ec7c548c8e1de19d75a1d6d8a96bdcdbeac8bbfc145f5da",
+    DESKTOP_DISK: "7c0d3c06918c7824d0e3a77d4c8eda27610c16d882e3a9202c9fe2ce3de50541",
 }
 PROGRAMS = set("PREBOOT SHOWCFG BOOT LAUNCHER RTPASCAL RPSTAND".split())
 STOCK = set("""APPS.CFG RPTOOLS RPCMPZ RPNEST2 RPSCOMP RPSCOMN RPTYPE RPNABI RPRSTJ
 RPSLINK RPCATS RPCATH RPMACR RPPARH RPVALH RPVALEH RPCLH RPSCAN RPSCNR RPSIGN RPAVS
 RPAVH RPINDS RPINDH RPARRS RPARRH RPAGGS RPAGLS RPAGGH RPAGLH RPSAGH""".split())
+DESKTOP_STOCK = set("""APPS.CFG RPCMPD RPTOOLS RPEDIT RPEDITH RPEXPH RPEXPS RPINPH RPINSH
+RPMENH RPMENU RPPASCH RPPASCS RPPRJH RPPRJS RPREUBH RPREUBS RPREUHH RPREUHS RPWORKH RPWORKS""".split())
 DLLS = set("A.RPD B.RPD C.RPD D.RPD CHECKD.RPD".split())
 PRIVATE = re.compile(
     rb"/Users/[A-Za-z0-9_.-]+/|/home/[A-Za-z0-9_.-]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -24,8 +28,12 @@ PRIVATE = re.compile(
     rb"|\bsk-(?:proj-)?[A-Za-z0-9_-]{30,}\b|\bAIza[A-Za-z0-9_-]{35}\b"
 )
 EXAMPLE_NAME = re.compile(r"[A-Z0-9_-]{1,12}\.(?:PAS|MAC)")
-SOURCE_SUFFIXES = {".asm", ".inc", ".py", ".patch", ".pas", ".mac", ".md", ".png", ".svg", ".txt"}
-SOURCE_FOLDERS = {"src", "tools", "build_support", "tests", "examples", "screenshots", "docs", "third_party"}
+DESKTOP_EXAMPLE_NAME = re.compile(r"[A-Z0-9_-]{1,12}\.(?:PAS|MAC|ASM|RPA)")
+SOURCE_SUFFIXES = {".asm", ".inc", ".py", ".patch", ".pas", ".mac", ".rpa", ".md", ".png", ".svg", ".txt"}
+SOURCE_FOLDERS = {"src", "tools", "build_support", "tests", "examples", "screenshots", "docs", "third_party",
+                  "appimage", "applib", "ui"}
+BENCHMARK_DIR = Path("benchmarks/moddouble")
+BENCHMARK_SUFFIXES = {".bas", ".c", ".h", ".ini", ".json", ".ras", ".tru", ".trse"}
 
 
 def entries(image):
@@ -63,11 +71,13 @@ def verify_disks():
         if PRIVATE.search(body):
             raise ValueError(f"Private path or credential pattern inside {name}")
         files = entries(body)
+        stock = DESKTOP_STOCK if name == DESKTOP_DISK else STOCK
+        example_name = DESKTOP_EXAMPLE_NAME if name == DESKTOP_DISK else EXAMPLE_NAME
         allowed_dlls = DLLS if name == "module-session.d81" else set()
-        required = {**dict.fromkeys(PROGRAMS, 2), **dict.fromkeys(STOCK | allowed_dlls, 1)}
+        required = {**dict.fromkeys(PROGRAMS, 2), **dict.fromkeys(stock | allowed_dlls, 1)}
         if any(files.get(item) != kind for item, kind in required.items()):
             raise ValueError(f"Missing boot, stock or demo file in {name}")
-        if any(not EXAMPLE_NAME.fullmatch(item) or files[item] != 1 for item in files.keys() - required.keys()):
+        if any(not example_name.fullmatch(item) or files[item] != 1 for item in files.keys() - required.keys()):
             raise ValueError(f"Unexpected file in {name}")
 
 
@@ -84,8 +94,11 @@ def verify_publication():
             relative = path.relative_to("RuntimePascal")
             root_file = str(relative) in {"Makefile", "README.md", ".gitignore"}
             code_or_doc = relative.parts[0] in SOURCE_FOLDERS and path.suffix in SOURCE_SUFFIXES
+            benchmark = relative.parent == BENCHMARK_DIR and (
+                path.suffix in SOURCE_SUFFIXES | BENCHMARK_SUFFIXES or path.name == "moddouble.d64"
+            )
             release = relative.parent == Path("releases") and path.name in DISKS
-            if not (root_file or code_or_doc or release):
+            if not (root_file or code_or_doc or benchmark or release):
                 raise ValueError(f"Path outside the Runtime Pascal source/release allowlist: {name}")
         if PRIVATE.search((REPO / path).read_bytes()):
             raise ValueError(f"Private path or credential pattern in {name}")
