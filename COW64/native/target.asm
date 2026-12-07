@@ -165,6 +165,5 @@ amount: !byte 0
 
 !source "tape.asm"
 !if DEVICE = 0 { !source "console.asm" }
-!if DEVICE = 1 { !source "pasture.asm" }
-!if DEVICE = 2 { !source "native/c64_io.asm" }
+!if DEVICE = 1 { !source "native/c64_io.asm" }
 native_code:

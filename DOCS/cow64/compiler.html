@@ -6,7 +6,7 @@
 <p>Put source in a sequential file containing case-sensitive ASCII command spellings. Source filenames on the workshop disk end with <code>.MOO</code>. Copy a file from the host into the D64 with VICE’s disk utility.</p>
 <pre><code class="language-sh">c1541 -attach cow64.d64 -write my.moo my.moo,s
 </code></pre>
-<p>The compiler recognizes tokens anywhere in the byte stream and ignores intervening text. Tokens can be adjacent or separated by whitespace. A comment must avoid the exact instruction spellings, even as part of a word. A first-line <code>; @C64</code> or <code>; @PASTURE</code> comment selects an I/O adapter. Both adapters use the same instruction set and tape. <a href="runtime.html">C64 runtime guide</a></p>
+<p>The compiler recognizes tokens anywhere in the byte stream and ignores intervening text. Tokens can be adjacent or separated by whitespace. A comment must avoid the exact instruction spellings, even as part of a word. A first-line <code>; @C64</code> comment selects the C64 hardware adapter. Both modes use the same instruction set and tape. <a href="runtime.html">C64 runtime guide</a></p>
 <h2 id="compile-save-and-run">Compile, save, and run</h2>
 <p>Mount the workshop on drive 8 and type <code>LOAD&quot;COW64&quot;,8,1</code> followed by <code>RUN</code>. Enter the complete source filename, then enter a new output name of up to 16 characters. The filename prompt accepts letters, digits, spaces, periods, and hyphens. The 1541 refuses an existing output name. After a successful save, press <strong>Y</strong> to load the result from disk and run it, or <strong>N</strong> or <strong>Return</strong> to keep compiling. An empty source name returns to BASIC.</p>
 <table>

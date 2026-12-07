@@ -5,7 +5,7 @@ COW64 runs on the Commodore 64 and compiles Sean Heber’s COW language to nativ
 ## Downloads
 
 - [Workshop ZIP](../downloads/cow64-workshop.zip) with the D64, both PRGs, the game source, a quick README, and the VICE screenshot.
-- [Workshop D64](../downloads/cow64.d64) with the compiler, Pasture Hop, and six example programs.
+- [Workshop D64](../downloads/cow64.d64) with the compiler, Pasture Hop, and seven example programs.
 - [Compiler PRG](../downloads/cow64.prg) and [Pasture Hop PRG](../downloads/pasture.prg) for direct loading.
 
 ## Compile on the C64
@@ -26,7 +26,7 @@ The program prints `1`. The compiler uses drive 8 for both input and output and 
 ## Guides
 
 - [Compiler and COW language reference](compiler.md) explains the twelve instructions, the tape, source file format, and diagnostics.
-- [C64 runtime guide](runtime.md) covers console I/O, PETSCII, VIC-II colors, raster timing, keyboard, joystick, and the Pasture Hop display protocol.
+- [C64 runtime guide](runtime.md) covers console I/O, PETSCII, VIC-II colors, raster timing, keyboard, joystick, memory access, and how Pasture Hop uses these operations.
 - [Play or build Pasture Hop](pasture-hop.md) has the screenshot, controls, and source.
 
 ## Build and test

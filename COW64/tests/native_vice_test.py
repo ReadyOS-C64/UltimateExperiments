@@ -1,6 +1,7 @@
 """Compile source files from a disposable D64 through the emulated 1541."""
 
 import os
+import re
 from pathlib import Path
 import shutil
 from struct import pack, unpack, unpack_from
@@ -14,7 +15,8 @@ from runtime_session_vice import capture_screen
 
 
 C1541 = os.environ.get("C1541", "c1541")
-TOKENS = frozenset("moo mOo moO mOO Moo MOo MoO MOO OOO MMM OOM oom".split())
+TOKENS = "moo mOo moO mOO Moo MOo MoO MOO OOO MMM OOM oom".split()
+TOKEN_RUN = re.compile("(?:" + "|".join(TOKENS) + ")+")
 
 
 def checkpoint(monitor, address, condition=None):
@@ -52,81 +54,97 @@ def advance(monitor, address, *, condition=None, key=None):
     monitor.command(0x13, pack("<I", number))
 
 
-def verify_game(monitor, symbols):
+def verify_game(monitor, symbols, screenshot=None):
+    cells = {"state": 5, "jump_remaining": 7, "next_column": 9, "fire_latch": 11, "fine": 13}
+    tape = symbols["cow_tape"]
+    # Match the game’s two generic raster writes by the requested scanline.
+    frame = symbols["io_raster_write_done"]
+    args = symbols["io_args"]
+    split = f"@ram:${args:04x} == $7d"
+
+    def at_frame(condition=None, key=None):
+        match = split if condition is None else f"({split}) && ({condition})"
+        advance(monitor, frame, condition=match, key=key)
+
     def value(name):
-        return monitor.memory(symbols[name])[0]
+        return monitor.memory(tape + cells[name])[0]
 
     def match_byte(name, expected):
-        return f"@ram:${symbols[name]:04x} == ${expected:02x}"
+        return f"@ram:${tape + cells[name]:04x} == ${expected:02x}"
 
-    frame = symbols["frame_drawn"]
-    sprite_x, sprite_y = symbols["COW_X"], symbols["COW_Y"]
+    sprite_x, sprite_y = 64, 198
     monitor.command(0xA2, pack("<HH", 1, 0xFF))  # Set the simulated port idle before boot finishes.
-    advance(monitor, frame)
-    assert monitor.memory(0xD018)[0] & 0xFE == symbols["PASTURE_FONT"]
+    at_frame()
+    assert monitor.memory(0xD018)[0] & 0xFE == 0x14
     credits = ("GREETZ TO EVERYTHING64 DISCORD", "To the MOOHeads:", "VanessaE & Rad Restoration")
     for row, expected in enumerate(credits):
         screen_codes = bytes(ord(c) - 96 if c.islower() else ord(c) for c in expected)
-        assert monitor.memory(symbols["HUD"] + 40 * row, len(expected)) == screen_codes
+        assert monitor.memory(0x0454 + 40 * row, len(expected)) == screen_codes
     assert "SPACE / FIRE TO HOP THE FENCE!" in monitor.screen(), monitor.screen()
     assert monitor.memory(0xD015) == b"\x03"
     assert monitor.memory(0xD000, 4) == bytes([sprite_x, sprite_y] * 2)
     pointers = monitor.memory(0x07F8, 2)
-    assert pointers == bytes(symbols[layer] // 64 for layer in ("cow_ink", "cow_body"))
+    assert pointers == b"\xfe\xff"
     ink, body = (monitor.memory(pointer * 64, 63) for pointer in pointers)
     assert any(ink) and any(body) and not any(a & b for a, b in zip(ink, body))
-    initial_fence = monitor.memory(symbols["FENCE"], 40)
+    initial_fence = monitor.memory(0x0720, 40)
     assert initial_fence.index(b"\x5b") == 33   # PETSCII ┼ in screen memory.
-    assert monitor.memory(symbols["CLOUD_TOP"] + 6, 4) == bytes([0x55, 0x43, 0x43, 0x49])
-    assert monitor.memory(symbols["GRASS"], 40) == b"\x63" * 40
+    assert monitor.memory(0x0590 + 6, 4) == bytes([0x55, 0x43, 0x43, 0x49])
+    assert monitor.memory(0x0748, 40) == b"\x63" * 40
 
     # Space arrives through the KERNAL keyboard queue. Inspect the VIC after
     # the raster split, first during pixel movement and then at a tile wrap.
-    advance(monitor, symbols["read_button"])
-    assert monitor.memory(0xD018)[0] & 0xFE == symbols["HUD_FONT"]
-    advance(monitor, frame, condition=match_byte("state", 1), key=b" ")
+    advance(monitor, frame, condition=f"@ram:${args:04x} == $eb")
+    assert monitor.memory(0xD018)[0] & 0xFE == 0x16
+    at_frame(condition=match_byte("state", 1), key=b" ")
     for fine in (4, 2, 0, 6):
         assert value("fine") == fine
         assert monitor.memory(0xD016)[0] & 15 == fine
         coords = monitor.memory(0xD000, 4)
         assert coords[0] == coords[2] == sprite_x
         assert coords[1] == coords[3] < sprite_y, coords
-        row = monitor.memory(symbols["FENCE"], 40)
+        row = monitor.memory(0x0720, 40)
         if fine == 6:
             assert row[:-1] == initial_fence[1:]
-            assert monitor.memory(symbols["SCORE"], 3) == b"001"
+            assert monitor.memory(0x04D2, 3) == b"001"
         else:
             assert row == initial_fence
-            advance(monitor, frame)
+            at_frame()
 
     # Jump a second time while the first fence approaches, then let the next
     # fence hit the cow. Only the VIC collision latch can trigger the crash.
-    advance(monitor, frame, condition=match_byte("next_column", 63))
+    at_frame(condition=match_byte("next_column", 63))
     assert value("jump_remaining") == 0
-    advance(monitor, frame, condition=match_byte("jump_remaining", 31), key=b" ")
+    at_frame(condition=match_byte("jump_remaining", 31), key=b" ")
+    if screenshot:
+        bottom = f"@ram:${args:04x} == $eb"
+        number = checkpoint(monitor, frame, f"({bottom}) && ({match_byte('jump_remaining', 16)})")
+        capture_screen(monitor, screenshot)
+        assert value("jump_remaining") == 16
+        monitor.command(0x13, pack("<I", number))
     fence_cleared = match_byte("next_column", (40 + 31) % 64)
     crashed = match_byte("state", 2)
-    advance(monitor, frame, condition=f"({fence_cleared}) || ({crashed})")
+    at_frame(condition=f"({fence_cleared}) || ({crashed})")
     assert value("state") == 1, monitor.screen()
-    assert monitor.memory(symbols["SCORE"], 3) == b"031"
+    assert monitor.memory(0x04D2, 3) == b"031"
     missed_second_fence = match_byte("next_column", (40 + 56) % 64)
-    advance(monitor, frame, condition=f"({crashed}) || ({missed_second_fence})")
+    at_frame(condition=f"({crashed}) || ({missed_second_fence})")
     assert "BUMP!   SPACE / FIRE TO RETRY" in monitor.screen()
-    crashed_score = monitor.memory(symbols["SCORE"], 3)
+    crashed_score = monitor.memory(0x04D2, 3)
     assert 50 <= int(crashed_score) < 56, crashed_score
-    advance(monitor, frame)
-    assert monitor.memory(symbols["SCORE"], 3) == crashed_score
+    at_frame()
+    assert monitor.memory(0x04D2, 3) == crashed_score
     # Press and hold the simulated port 2 fire line, then release it.
     monitor.command(0xA2, pack("<HH", 1, 0xEF))
-    advance(monitor, frame, condition=match_byte("state", 1))
-    assert monitor.memory(symbols["SCORE"], 3) == b"000"
-    assert monitor.memory(symbols["FENCE"], 40) == initial_fence
+    at_frame(condition=match_byte("state", 1))
+    assert monitor.memory(0x04D2, 3) == b"000"
+    assert monitor.memory(0x0720, 40) == initial_fence
     assert value("fire_latch") == 1
-    advance(monitor, frame, condition=match_byte("jump_remaining", 0))
-    advance(monitor, frame)
+    at_frame(condition=match_byte("jump_remaining", 0))
+    at_frame()
     assert value("jump_remaining") == 0, "holding fire should not repeat the jump"
     monitor.command(0xA2, pack("<HH", 1, 0xFF))
-    advance(monitor, frame)
+    at_frame()
     assert value("fire_latch") == 0
 
 
@@ -167,7 +185,15 @@ def exercise(monitor, _):
     run_result(monitor)
     assert bytes(value & 15 for value in monitor.memory(0xD020, 2)) == b"\x07\x06"
 
-    c64 = symbols_for(BUILD / "target-2.bin")
+    compile_file(monitor, "MEMORY.MOO", "MEMORY")
+    assert "A" in [line.strip() for line in run_result(monitor).splitlines()]
+    assert monitor.memory(0xC000, 2) == b"UU"
+    assert monitor.memory(0xC0FE, 4) == b"ABCD"
+    assert monitor.memory(0xC110, 2) == b"AB"
+    assert monitor.memory(0xC114, 2) == b"CD"
+    assert monitor.memory(0xC120) == b"\xc1"
+
+    c64 = symbols_for(BUILD / "target-1.bin")
     compile_file(monitor, "KEY.MOO", "KEYBOARD")
     advance(monitor, c64["cow_read"], key=b"Y")
     # Z is the runtime's input, and appears after the run response.
@@ -195,7 +221,7 @@ def main():
         if line.startswith(";"):
             assert not any(word in line for word in TOKENS), f"{source.name}:{number}: COW token in comment"
         else:
-            assert all(word in TOKENS for word in line.split()), f"{source.name}:{number}: non-COW token"
+            assert all(TOKEN_RUN.fullmatch(word) for word in line.split()), f"{source.name}:{number}: non-COW token"
 
     with TemporaryDirectory(prefix="cow64-vice-") as directory:
         tmp = Path(directory)

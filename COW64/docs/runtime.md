@@ -6,9 +6,8 @@ The output PRG includes the tape, keyboard character I/O, and one numeric I/O ad
 | --- | --- |
 | Ordinary COW source | Decimal input and output through the C64 screen editor. |
 | `; @C64` | Commands for the screen and VIC-II, plus keyboard or joystick polling. |
-| `; @PASTURE` | Pasture Hop’s frame input and rendering protocol. |
 
-`Moo` uses the C64 screen editor in all three modes. A nonzero cell prints as PETSCII, and value 10 prints as Return. A zero cell reads the first character of a line entered with **Return** and consumes the rest of that line. A bare Return becomes value 10. `ECHO.MOO` on the workshop disk demonstrates the character path with `Moo Moo`.
+`Moo` uses the C64 screen editor in both modes. A nonzero cell prints as PETSCII, and value 10 prints as Return. A zero cell reads the first character of a line entered with **Return** and consumes the rest of that line. A bare Return becomes value 10. `ECHO.MOO` on the workshop disk demonstrates the character path with `Moo Moo`.
 
 ## Console adapter
 
@@ -16,17 +15,27 @@ The output PRG includes the tape, keyboard character I/O, and one numeric I/O ad
 
 ## C64 adapter
 
-`OOM` sends the current byte as a command. Commands 1 through 3 take a second byte, which is consumed by the next `OOM`. Unknown command numbers are ignored. `oom` polls the selected device and replaces the current cell.
+`OOM` sends one byte at a time. Start with the command number, then send its arguments in order. An address is two bytes, low byte first. An unknown command number is ignored. `oom` reads the selected input, or returns the result of a pending masked read.
 
-| Command sent with `OOM` | Effect |
-| --- | --- |
-| `0` | Clears the screen through the KERNAL screen editor. |
-| `1`, then a byte | Sets the border color at `$D020`. The low four bits select the color. |
-| `2`, then a byte | Sets the background color at `$D021`. The low four bits select the color. |
-| `3`, then a byte | Sends one PETSCII byte to the KERNAL, including screen-editor controls. |
-| `4` | Waits for raster line 249 and then for the raster to leave it. Repeated calls pace at the display’s frame rate. |
-| `5` | Selects keyboard polling, the default. `oom` returns a PETSCII key code or zero when the queue is empty. |
-| `6` | Selects joystick port 2. `oom` returns an active-high state mask. |
+| Command | Arguments | Effect |
+| --- | --- | --- |
+| `0` | None | Clear the screen through the KERNAL screen editor. |
+| `1` | Color | Set the border at `$D020` from the low four bits. |
+| `2` | Color | Set the background at `$D021` from the low four bits. |
+| `3` | PETSCII byte | Send one character or control code to KERNAL `CHROUT`. |
+| `4` | None | Wait for raster line 249 and then for the raster to leave it. |
+| `5` | None | Select KERNAL `GETIN`, the default. `oom` returns a PETSCII key or zero. |
+| `6` | None | Select joystick port 2. `oom` returns its active-high state mask. |
+| `7` | Address, byte | Write one byte to RAM or an I/O register. |
+| `8` | Address, mask | On the next `oom`, read one byte, AND it with the mask, and resume the selected input after that read. Use mask `255` for an unfiltered read. |
+| `9` | Address, length low, length high, data bytes | Upload that many bytes to consecutive addresses. Each subsequent `OOM` supplies one data byte until the upload is complete. |
+| `10` | Source, destination, width, height, source stride, destination stride | Copy a byte rectangle from left to right and top to bottom. Zero width or height copies nothing. |
+| `11` | Address, byte, count | Fill consecutive addresses. An 8-bit count of zero fills 256 bytes. |
+| `12` | Line | Wait for the specified raster line from 0 through 255. |
+| `13` | Address, number | Write three decimal digits with leading zeroes to consecutive addresses. |
+| `14` | Line, address, byte, address, byte | Wait for the raster line, then perform both writes. |
+
+The `MEMORY.MOO` example fills one RAM page, uploads text across a page boundary, copies a rectangle into a buffer with a different stride, and prints `A` after a masked read. [Memory example source](../examples/memory.moo) · [C64 shim source](../native/c64_io.asm)
 
 ### Set VIC-II colors
 
@@ -68,29 +77,11 @@ OOO MoO MoO MoO MoO OOM OOM
 
 Multiple active inputs add together. A value of 20 means left and fire. Zero means idle. [KEY.MOO source](../examples/key.moo) · [JOY.MOO source](../examples/joy.moo)
 
-## Pasture Hop adapter
+## How Pasture Hop uses the shim
 
-The `; @PASTURE` adapter wires the same numeric instructions to the game’s display and controls. The COW source owns jump timing, scoring, and game state. The runtime owns the screen buffers, VIC-II register writes, raster split, and input sampling. [Pasture Hop source](../examples/pasture.moo) · [Display adapter source](../pasture.asm)
+Pasture Hop selects `; @C64`. Its COW source supplies the screen and sprite addresses, bitmap data, PETSCII map, raster lines, and every VIC-II register value. The same commands are available to any `@C64` program. [Pasture Hop source](../examples/pasture.moo)
 
-At startup, `OOM` emits 724 asset bytes in this order.
-
-| Bytes | Data |
-| --- | --- |
-| 64 + 64 | Sprite 0 ink and sprite 1 body, each with a 63-byte mask and one padding byte. |
-| 32 | Sprite height by remaining jump frame. |
-| 4 × 30 | Mixed-case header rows, including the greeting, credits, and score label. |
-| 2 × 30 | Ready and retry messages. |
-| 6 × 64 | PETSCII strips for the upper and lower clouds, hills, fence, grass, and soil. |
-
-Each frame reads two bytes with `oom`. The first reports a new **Space** or joystick fire press, and the second reports the previous frame’s sprite/background collision. Both use `0` for false and `1` for true. It then sends six values with `OOM` in this order.
-
-| Field | Meaning |
-| --- | --- |
-| Mode | `0` ready, `1` playing, `2` crashed. |
-| Reset | `1` redraws the start of the pasture. |
-| Jump | Index into the height table, from `0` to `31`. |
-| Phase | Fine-scroll phase `0` through `3`, rendered at `0`, `2`, `4`, or `6` pixels. |
-| Shift | `1` advances the map by one character column. |
-| Distance | Score byte displayed as three decimal digits. |
-
-The VIC-II uses the mixed-case font above the raster split and the graphics font below it. Register `$D016` moves the pasture smoothly while the greeting and score stay fixed. Two monochrome sprites share one set of coordinates. The runtime feeds the VIC-II collision latch back into the next COW frame. [VIC-II register reference](https://c64.wiki/wiki/VIC-II)
+- **Set up the sprites and scenery.** Command 9 uploads sprite masks to `$3F80` and `$3FC0`. Command 7 sets the VIC sprite pointers and coordinates. The header, prompt text, and terrain strips are character data in RAM.
+- **Read controls and collisions.** `oom` polls the KERNAL for Space. Command 8 reads the fire bit from `$DC00` and the sprite/background collision bits from `$D01F`. The COW program remembers the previous fire state to produce one jump per press.
+- **Scroll and draw.** Command 14 writes `$D016` and `$D018` at lines 235 and 125. The upper part of the screen uses the mixed-case font with zero scroll. The pasture uses the graphics font and scroll offsets of `0`, `2`, `4`, or `6` pixels. When the offset wraps, the COW program copies the terrain one column left and inserts the next map column with command 10.
+- **Update the cow and score.** The COW program looks up the sprite Y position using the remaining jump frames, writes the same Y to both sprite registers, and uses command 13 to display its distance as three digits.

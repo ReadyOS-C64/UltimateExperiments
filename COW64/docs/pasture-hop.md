@@ -15,4 +15,4 @@ RUN
 
 ## Compile it yourself
 
-From the D64, load `COW64` and run it. Enter `PASTURE.MOO` at the source prompt and give the output a new name such as `MY PASTURE`. Press **Y** after the compiler saves the PRG to drive 8. The initial asset upload and the game loop are part of the original COW program. [Pasture Hop source](../examples/pasture.moo) · [C64 runtime guide](runtime.md)
+From the D64, load `COW64` and run it. Enter `PASTURE.MOO` at the source prompt and give the output a new name such as `MY PASTURE`. Press **Y** after the compiler saves the PRG to drive 8. The COW source uses the shared C64 commands to install sprites, draw the scenery, poll controls, and drive the VIC-II. [Pasture Hop source](../examples/pasture.moo) · [C64 runtime guide](runtime.md)

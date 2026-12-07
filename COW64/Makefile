@@ -8,15 +8,15 @@ all: disk
 disk: build/cow64.d64
 release: build/cow64-workshop.zip
 
-build/target-%.bin: native/target.asm tape.asm console.asm pasture.asm native/c64_io.asm Makefile
+build/target-%.bin: native/target.asm tape.asm console.asm native/c64_io.asm Makefile
 	mkdir -p build
 	$(ACME) -DDEVICE=$* -l build/target-$*.sym -o $@ $<
 
-build/cow64.prg: native/compiler.asm build/target-0.bin build/target-1.bin build/target-2.bin Makefile
+build/cow64.prg: native/compiler.asm build/target-0.bin build/target-1.bin Makefile
 	$(ACME) -f cbm -l build/cow64.sym -o $@ $<
 
 DISK_EXAMPLES = examples/one.moo examples/count.moo examples/echo.moo examples/border.moo \
-	examples/key.moo examples/joy.moo examples/pasture.moo
+	examples/key.moo examples/joy.moo examples/memory.moo examples/pasture.moo
 
 build/cow64.d64: build/cow64.prg native/disk-readme.txt $(DISK_EXAMPLES) tools/workshop_disk.py Makefile
 	tr '\n' '\r' < native/disk-readme.txt > build/start-here.seq
@@ -25,7 +25,7 @@ build/cow64.d64: build/cow64.prg native/disk-readme.txt $(DISK_EXAMPLES) tools/w
 		-write examples/one.moo one.moo,s -write examples/count.moo count.moo,s \
 		-write examples/echo.moo echo.moo,s -write examples/border.moo border.moo,s \
 		-write examples/key.moo key.moo,s -write examples/joy.moo joy.moo,s \
-		-write examples/pasture.moo pasture.moo,s
+		-write examples/memory.moo memory.moo,s -write examples/pasture.moo pasture.moo,s
 	VICE="$(VICE)" $(PYTHON) tools/workshop_disk.py $@.tmp.d64
 	mv $@.tmp.d64 $@
 

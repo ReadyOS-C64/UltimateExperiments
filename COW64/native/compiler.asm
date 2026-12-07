@@ -528,18 +528,6 @@ letters_third: !text "ooOOooOOOMMm"
 ; Select the I/O peripheral from an optional comment at the top of the file.
 choose_template:
     lda prefix_count
-    cmp #10
-    bcc try_hardware
-    ldx #9
--   lda prefix,x
-    cmp tag_pasture,x
-    bne try_hardware
-    dex
-    bpl -
-    lda #1
-    bne copy_template
-try_hardware:
-    lda prefix_count
     cmp #6
     bcc console_template
     ldx #5
@@ -548,7 +536,7 @@ try_hardware:
     bne console_template
     dex
     bpl -
-    lda #2
+    lda #1
     bne copy_template
 console_template:
     lda #0
@@ -960,7 +948,6 @@ text_read_error: !text "COULD NOT READ SOURCE"
     !byte 0
 text_read_error_end:
 read_suffix: !text ",S,R"
-tag_pasture: !text "; @PASTURE"
 tag_hardware: !text "; @C64"
 
 filename: !fill 16, 0
@@ -992,15 +979,13 @@ token_end: !word 0
 code_start: !word 0
 copy_limit: !word 0
 
-templates_lo: !byte <console_image,<pasture_image,<hardware_image
-templates_hi: !byte >console_image,>pasture_image,>hardware_image
-templates_end_lo: !byte <console_end,<pasture_end,<hardware_end
-templates_end_hi: !byte >console_end,>pasture_end,>hardware_end
+templates_lo: !byte <console_image,<hardware_image
+templates_hi: !byte >console_image,>hardware_image
+templates_end_lo: !byte <console_end,<hardware_end
+templates_end_hi: !byte >console_end,>hardware_end
 console_image: !bin "build/target-0.bin"
 console_end:
-pasture_image: !bin "build/target-1.bin"
-pasture_end:
-hardware_image: !bin "build/target-2.bin"
+hardware_image: !bin "build/target-1.bin"
 hardware_end:
 resident_end:
 !if resident_end > $a000 { !error "resident compiler overlaps BASIC ROM" }

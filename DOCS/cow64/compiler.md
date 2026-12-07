@@ -10,7 +10,7 @@ Put source in a sequential file containing case-sensitive ASCII command spelling
 c1541 -attach cow64.d64 -write my.moo my.moo,s
 ```
 
-The compiler recognizes tokens anywhere in the byte stream and ignores intervening text. Tokens can be adjacent or separated by whitespace. A comment must avoid the exact instruction spellings, even as part of a word. A first-line `; @C64` or `; @PASTURE` comment selects an I/O adapter. Both adapters use the same instruction set and tape. [C64 runtime guide](runtime.md)
+The compiler recognizes tokens anywhere in the byte stream and ignores intervening text. Tokens can be adjacent or separated by whitespace. A comment must avoid the exact instruction spellings, even as part of a word. A first-line `; @C64` comment selects the C64 hardware adapter. Both modes use the same instruction set and tape. [C64 runtime guide](runtime.md)
 
 ## Compile, save, and run
 
